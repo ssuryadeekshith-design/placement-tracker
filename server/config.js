@@ -17,7 +17,7 @@ function numeric(value, fallback, min, max, name) {
 
 function loadConfig(env = process.env) {
     const production = env.NODE_ENV === 'production';
-    const attendanceViewerEmails = (env.ATTENDANCE_VIEWER_EMAILS ?? 'hr@shikshavertex.in,surya_deekshith@shikshavertex.in,hr_pallavi@shikshavertex.in').split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
+    const attendanceViewerEmails = (env.ATTENDANCE_VIEWER_EMAILS ?? 'hr@shikshavertex.in,surya_deekshith@shikshavertex.in,hr_pallavi@shikshavertex.in,hr_abhimanyu@shikshavertex.in,hr_kowshik@shikshavertex.in').split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
     if (attendanceViewerEmails.some(v => !/^[^\s/@]+@shikshavertex\.in$/.test(v))) throw new Error('Invalid ATTENDANCE_VIEWER_EMAILS');
     // Opening the workspace is unrestricted. Physical checks apply only to attendance.
     // Retired setup-mode environment overrides must never relax these checks.
@@ -53,11 +53,11 @@ function loadConfig(env = process.env) {
         if (!normalized) throw new Error('Invalid WIFI_ATTENDANCE_ALLOWED_IPS');
         return normalized;
     });
-    const bootstrapHrEmail = (env.HR_ADMIN_EMAIL ?? 'hr@shikshavertex.in').trim().toLowerCase();
+    const bootstrapHrEmail = (env.HR_ADMIN_EMAIL ?? 'hr@shikshavertex.in,hr_abhimanyu@shikshavertex.in,hr_kowshik@shikshavertex.in').trim().toLowerCase();
     if (bootstrapHrEmail && !/^[^\s/@]+@shikshavertex\.in$/.test(bootstrapHrEmail)) throw new Error('Invalid HR_ADMIN_EMAIL');
     // Additional administrator explicitly authorized by the application owner.
     // These mailboxes get the same role, after verified ownership, once per UID.
-    const additionalHrAdminEmails = (env.HR_ADDITIONAL_ADMIN_EMAILS ?? 'hr_kowshik@shikshavertex.in,surya_deekshith@shikshavertex.in').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
+    const additionalHrAdminEmails = (env.HR_ADDITIONAL_ADMIN_EMAILS ?? 'hr_kowshik@shikshavertex.in,hr@shikshavertex.in').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
     if (additionalHrAdminEmails.some(value => !/^[^\s/@]+@shikshavertex\.in$/.test(value))) throw new Error('Invalid HR_ADDITIONAL_ADMIN_EMAILS');
     return {
         production,
