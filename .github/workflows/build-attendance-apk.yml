@@ -220,27 +220,40 @@ jobs:
           SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
         run: |
           set -euo pipefail
+          release_command() {
+            local output
+            if output="$(gh release "$@" 2>&1)"; then
+              printf '%s\n' "$output"
+            else
+              output="$(printf '%s' "$output" | sed -E 's#(https?://[^ ?]+)\?[^ ]+#\1?[redacted]#g' | tr '\r\n' ' ')"
+              printf '::error::GitHub release %s failed. %s\n' "$1" "${output:0:500}" >&2
+              return 1
+            fi
+          }
           version="$(jq -er '.versionName' release/attendance-update.json)"
           code="$(jq -er '.versionCode' release/attendance-update.json)"
-          if [ "$PUBLISH_PREVIEW" = 'true' ]; then
+          if [ "${PUBLISH_PREVIEW,,}" = 'true' ]; then
             preview_tag="attendance-preview-v${version}-${SOURCE_COMMIT:0:7}"
             preview_state="$(gh release view "$preview_tag" --json isDraft --jq .isDraft 2>/dev/null || true)"
             preview_assets=(release/attendance.apk release/SHA256SUMS release/certificate.txt release/build-info.txt)
             if [ "$preview_state" = 'true' ]; then
-              gh release upload "$preview_tag" "${preview_assets[@]}" --clobber
+              release_command upload "$preview_tag" "${preview_assets[@]}" --clobber
             elif [ "$preview_state" != 'false' ]; then
-              gh release create "$preview_tag" "${preview_assets[@]}" --target "$SOURCE_COMMIT" \
+              release_command create "$preview_tag" "${preview_assets[@]}" --target "$SOURCE_COMMIT" \
                 --title "Shikshavertex Attendance $version test build" \
                 --notes "Signed Android installer for testing. This preview connects to the current hosted service and does not change the employee update channel." \
-                --draft --prerelease --latest=false
+                --draft --prerelease
             fi
             if [ "$preview_state" != 'false' ]; then
-              gh release edit "$preview_tag" --draft=false --prerelease --latest=false
+              release_command edit "$preview_tag" --draft=false --prerelease
             fi
             printf 'Test APK: https://github.com/%s/releases/download/%s/attendance.apk\n' "$GITHUB_REPOSITORY" "$preview_tag" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          [ "$GITHUB_REF" = 'refs/heads/main' ]
+          if [ "$GITHUB_REF" != 'refs/heads/main' ]; then
+            echo '::error::A non-main build can only publish an explicitly requested preview.' >&2
+            exit 1
+          fi
           release_tag="attendance-v${version}-${SOURCE_COMMIT:0:7}"
           existing="$(gh release view "$release_tag" --json isDraft --jq .isDraft 2>/dev/null || true)"
           if [ "$existing" = 'false' ]; then
@@ -249,7 +262,7 @@ jobs:
           fi
           stable="$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json isLatest,tagName --jq '.[] | select(.isLatest) | .tagName')"
           if [ -n "$stable" ]; then
-            gh release download "$stable" --pattern build-info.txt --output "$RUNNER_TEMP/latest-build-info.txt"
+            release_command download "$stable" --pattern build-info.txt --output "$RUNNER_TEMP/latest-build-info.txt"
             published_code="$(sed -n "1s/.* versionCode='\([0-9][0-9]*\)'.*/\1/p" "$RUNNER_TEMP/latest-build-info.txt")"
             if [[ ! "$published_code" =~ ^[1-9][0-9]*$ ]] || [ "$code" -le "$published_code" ]; then
               echo 'Raise the Android versionCode before publishing a new update.' >&2
@@ -258,10 +271,10 @@ jobs:
           fi
           assets=(release/attendance.apk release/attendance-update.json release/SHA256SUMS release/certificate.txt release/build-info.txt)
           if [ "$existing" = 'true' ]; then
-            gh release upload "$release_tag" "${assets[@]}" --clobber
+            release_command upload "$release_tag" "${assets[@]}" --clobber
           else
-            gh release create "$release_tag" "${assets[@]}" --target "$SOURCE_COMMIT" \
+            release_command create "$release_tag" "${assets[@]}" --target "$SOURCE_COMMIT" \
               --title "Shikshavertex Attendance $version" --notes-file release/release-notes.md --draft
           fi
-          gh release edit "$release_tag" --draft=false --latest
+          release_command edit "$release_tag" --draft=false --latest
           printf 'Direct Android installer: https://github.com/%s/releases/latest/download/attendance.apk\n' "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
