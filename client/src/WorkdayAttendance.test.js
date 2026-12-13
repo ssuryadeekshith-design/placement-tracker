@@ -1,0 +1,33 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import WorkdayAttendance from './WorkdayAttendance';
+import api from './api';
+
+jest.mock('./api', () => ({ get: jest.fn() }));
+jest.mock('./firebase', () => ({ auth: { currentUser: { getIdToken: async () => 'fixture-firebase-token' } } }));
+
+const uid = 'employee-1';
+const user = { uid, fullName: 'Alex Rao', email: 'alex@example.org', employeeId: 'SV001' };
+const checkIn = '2026-11-04T06:01:00.000Z';
+const checkOut = '2026-11-04T07:30:00.000Z';
+const start = { record: { checkIn, status: 'Late' }, date: '2026-11-04', serverTime: Date.parse(checkOut), offices: [] };
+
+afterEach(() => { delete window.webkit; jest.clearAllMocks(); });
+
+test('an existing check-in is shown and early check-out only submits after confirmation', async () => {
+  api.get.mockResolvedValue({ data: start });
+  const native = jest.fn(async ({ action }) => ({ status: 200, data: action === 'markWorkday' ? { record: { ...start.record, checkOut, workedSeconds: 5340 } } : { pending: false } }));
+  window.webkit = { messageHandlers: { attendance: { postMessage: native } } };
+  render(<WorkdayAttendance user={user} />);
+  expect(await screen.findByText('Attendance marked')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /mark your attendance/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Mark check-out' }));
+  expect(screen.getByRole('alertdialog', { name: 'Early Check-Out?' })).toBeInTheDocument();
+  await waitFor(() => expect(native).toHaveBeenCalledWith(expect.objectContaining({ action: 'checkoutAlert' })));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(native.mock.calls.some(([body]) => body.action === 'markWorkday')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Mark check-out' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Yes, Check Out' }));
+  expect(await screen.findByText(/1h 29m worked/)).toBeInTheDocument();
+  expect(native).toHaveBeenCalledWith(expect.objectContaining({ action: 'markWorkday', kind: 'out', confirmedEarly: true }));
+  expect(screen.queryByRole('button', { name: 'Mark check-out' })).not.toBeInTheDocument();
+});

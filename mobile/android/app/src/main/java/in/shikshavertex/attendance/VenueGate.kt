@@ -36,7 +36,7 @@ object VenueGate {
         if (fix.accuracyMeters > venue.maxAccuracyMeters) return Decision(false, "Location is too uncertain. Enable precise location and move near a window.")
         val distance = distanceMeters(fix.latitude, fix.longitude, venue.latitude, venue.longitude)
         if (distance + fix.accuracyMeters > venue.radiusMeters) return Decision(false,
-            if (distance - fix.accuracyMeters > venue.radiusMeters) "Venue GPS places this phone outside the office perimeter."
+            if (distance - fix.accuracyMeters > venue.radiusMeters) "You’re ${distance.toInt()} m away from the office."
             else "Venue GPS uncertainty overlaps the office perimeter. Move further inside and retry.",
             outside = distance - fix.accuracyMeters > venue.radiusMeters)
         return Decision(true, "Fresh location is within the venue area.")

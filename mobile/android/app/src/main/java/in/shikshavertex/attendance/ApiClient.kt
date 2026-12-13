@@ -16,6 +16,7 @@ class ApiException(val status: Int, message: String, val code: String? = null) :
 class ApiClient(context: Context, onConnecting: (Boolean) -> Unit = {}) {
     private val applicationContext = context.applicationContext
     private val preferences = context.applicationContext.getSharedPreferences("browser_binding", Context.MODE_PRIVATE)
+    private val secureStore = SecureWorkdayStore(context)
     private val base = BuildConfig.API_BASE_URL.trimEnd('/')
 
     private val server = ServerConnectionGate(probe = {
@@ -42,6 +43,8 @@ class ApiClient(context: Context, onConnecting: (Boolean) -> Unit = {}) {
     }
 
     suspend fun json(path: String, method: String = "GET", body: JSONObject? = null): JSONObject = JSONObject(request(path, method, body))
+    suspend fun workday(path: String, method: String = "GET", body: JSONObject? = null, network: android.net.Network? = null): JSONObject =
+        JSONObject(request("/workday$path", method, body, network, secureStore.phone()))
     suspend fun array(path: String): JSONArray = JSONArray(request(path))
 
     suspend fun loadPolicy(): AttendancePolicy {
@@ -62,11 +65,11 @@ class ApiClient(context: Context, onConnecting: (Boolean) -> Unit = {}) {
 
     }
 
-    private suspend fun request(path: String, method: String = "GET", body: JSONObject? = null): String {
+    private suspend fun request(path: String, method: String = "GET", body: JSONObject? = null, network: android.net.Network? = null, phone: String? = null): String {
         require(path.startsWith('/') && !path.startsWith("//"))
         val user = FirebaseAuth.getInstance().currentUser ?: throw ApiException(401, "Sign in first.")
         if (!user.isEmailVerified) throw ApiException(403, "Verify your email before continuing.")
-        server.awaitReady()
+        if (phone == null) server.awaitReady()
         val attendance = path.substringBefore('?') in setOf("/attendance", "/attendance/manual")
         if (attendance) AttendanceWifi.awaitConnected(applicationContext)
         for (attempt in 0..1) {
@@ -75,13 +78,18 @@ class ApiClient(context: Context, onConnecting: (Boolean) -> Unit = {}) {
                 // Bind the submission to the verified office connection Network so Android
                 // cannot silently fall back to cellular if office connection drops.
                 val wifi = if (attendance) AttendanceWifi.awaitConnected(applicationContext) else null
-                val connection = (wifi?.network?.openConnection(URL(base + path)) ?: URL(base + path).openConnection()) as HttpURLConnection
+                val connection = ((network ?: wifi?.network)?.openConnection(URL(base + path)) ?: URL(base + path).openConnection()) as HttpURLConnection
                 connection.requestMethod = method
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = 15000
                 connection.readTimeout = 20000
                 connection.setRequestProperty("Authorization", "Bearer $token")
-                preferences.getString("placement_device", null)?.let { connection.setRequestProperty("Cookie", it) }
+                phone?.let { connection.setRequestProperty("X-Attendance-Phone", it) }
+                val cookie = secureStore.get("placement_device") ?: preferences.getString("placement_device", null)?.also {
+                    secureStore.put("placement_device", it)
+                    preferences.edit().remove("placement_device").apply()
+                }
+                cookie?.let { connection.setRequestProperty("Cookie", it) }
                 try {
                     if (method != "GET") {
                         connection.doOutput = true
@@ -99,7 +107,7 @@ class ApiClient(context: Context, onConnecting: (Boolean) -> Unit = {}) {
                     if (status in 200..299) {
                         connection.headerFields.filterKeys { it?.equals("Set-Cookie", true) == true }.values.flatten().forEach { value ->
                             val cookie = value.substringBefore(';')
-                            if (cookie.startsWith("placement_device=")) preferences.edit().putString("placement_device", cookie).apply()
+                            if (cookie.startsWith("placement_device=")) secureStore.put("placement_device", cookie)
                         }
                     }
                     status to result

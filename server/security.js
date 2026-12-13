@@ -43,7 +43,7 @@ function checkLocation(location, venue, now) {
     if (accuracyMeters > venue.maxAccuracyMeters) throw new HttpError(400, 'Location is not accurate enough. Enable precise location and try again.');
     const distance = distanceMeters(latitude, longitude, venue.latitude, venue.longitude);
     // Require the reported accuracy circle to fit inside the venue radius.
-    if (distance + accuracyMeters > venue.radiusMeters) throw new HttpError(403, 'You must be within the venue check-in area.');
+    if (distance + accuracyMeters > venue.radiusMeters) throw new HttpError(403, `You’re ${Math.round(distance)} m away from the office. Move inside the check-in area and try again.`);
     return { latitude, longitude, accuracyMeters, capturedAt: new Date(capturedAt).toISOString(), distanceMeters: Math.round(distance) };
 }
 

@@ -11,7 +11,7 @@ function compile(){return new Promise((resolve,reject)=>webpack({mode:'developme
 
 
 const {createApp}=require(root+'/server/app'),{loadConfig}=require(root+'/server/config'),{createFakeFirestore}=require(root+'/server/test/fake-firestore'),express=require(root+'/server/node_modules/express'),{indiaDate}=require(root+'/server/security');
-const date=indiaDate(Date.now()),past=indiaDate(Date.now()-86400000),config=loadConfig({HR_ADMIN_EMAIL:'',DEVICE_COOKIE_SECRET:'full-app-fixture-'.repeat(4)});
+const date=indiaDate(Date.now()),past=indiaDate(Date.now()-86400000),config=loadConfig({WORKDAY_ATTENDANCE_ENABLED:'false',HR_ADMIN_EMAIL:'',DEVICE_COOKIE_SECRET:'full-app-fixture-'.repeat(4)});
 // This test exercises setup-mode orchestration, not a phone's real passkey/GPS/SSID.
 config.biometrics.required=false;
 // Hardware is never simulated by product code: only this fixture submits synthetic native evidence.

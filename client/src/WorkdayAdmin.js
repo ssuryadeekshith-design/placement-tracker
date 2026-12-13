@@ -1,0 +1,58 @@
+import { useEffect, useState } from 'react';
+import api from './api';
+import './WorkdayAttendance.css';
+
+const split = value => value.split(/[\s,]+/).filter(Boolean);
+const officeTemplate = id => ({ id, name: '', latitude: '', longitude: '', radiusMeters: 100, maxAccuracyMeters: 50, bssids: '', allowedIps: '' });
+const errorText = error => error.response?.data?.error || error.message || 'Could not save the change.';
+const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+export default function WorkdayAdmin({ onChanged }) {
+  const [policy, setPolicy] = useState(null), [requests, setRequests] = useState([]), [integrity, setIntegrity] = useState([]), [employees, setEmployees] = useState([]);
+  const [phone, setPhone] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
+  async function load() {
+    const [{ data }, roster] = await Promise.all([api.get('/workday/admin'), api.get('/students')]);
+    setPolicy({ ...data.policy, holidays: data.policy.holidays.join(', '), offices: data.policy.offices.map(office => ({ ...office, bssids: office.bssids.join(', '), allowedIps: office.allowedIps.join(', ') })) });
+    setRequests(data.corrections); setIntegrity(data.integrity); setEmployees(roster.data.filter(row => row.attendanceEligible));
+  }
+  useEffect(() => { load().catch(e => setError(errorText(e))); }, []);
+  async function run(action, success) {
+    setBusy(true); setError(''); setNotice('');
+    try { await action(); setNotice(success); onChanged?.(); await load(); }
+    catch (e) { setError(errorText(e)); }
+    finally { setBusy(false); }
+  }
+  const set = (key, value) => setPolicy(current => ({ ...current, [key]: value }));
+  const edit = (index, key, value) => setPolicy(current => ({ ...current, offices: current.offices.map((office, i) => index === i ? { ...office, [key]: value } : office) }));
+  function save(event) {
+    event.preventDefault();
+    const offices = policy.offices.map(office => ({ ...office, latitude: Number(office.latitude), longitude: Number(office.longitude), radiusMeters: Number(office.radiusMeters),
+      maxAccuracyMeters: Number(office.maxAccuracyMeters), bssids: split(office.bssids), allowedIps: split(office.allowedIps) }));
+    run(() => api.put('/workday/admin/policy', { ...policy, holidays: split(policy.holidays), offices }), 'Attendance policy saved.');
+  }
+  return <section className="workday-admin" id="workday-settings"><h2>Attendance settings</h2>
+    {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+    {policy ? <details><summary>Offices, shift hours and holidays</summary><form onSubmit={save}>
+      <label>Shift starts (India time)<input type="time" required disabled={busy} value={policy.shiftStart} onChange={e => set('shiftStart', e.target.value)} /></label>
+      <label>Shift ends (India time)<input type="time" required disabled={busy} value={policy.shiftEnd} onChange={e => set('shiftEnd', e.target.value)} /></label>
+      <fieldset><legend>Scheduled workdays</legend>{weekdays.map((day, i) => <label key={day}><input type="checkbox" checked={policy.workDays.includes(i)} disabled={busy} onChange={e => set('workDays', e.target.checked ? [...policy.workDays, i] : policy.workDays.filter(d => d !== i))} />{day} </label>)}</fieldset>
+      <label>Holiday dates (YYYY-MM-DD)<textarea disabled={busy} value={policy.holidays} onChange={e => set('holidays', e.target.value)} /></label>
+      {policy.offices.map((office, i) => <fieldset key={office.id}><legend>{office.name || 'New office'}</legend>
+        {Object.entries({ name:'Office name', latitude:'Latitude', longitude:'Longitude', radiusMeters:'Geofence radius (m)', maxAccuracyMeters:'Maximum GPS uncertainty (m)', bssids:'Approved BSSIDs', allowedIps:'Approved public IPs (optional)' }).map(([key,label]) => <label key={key}>{label}<input required={key !== 'allowedIps'} type={['latitude','longitude','radiusMeters','maxAccuracyMeters'].includes(key) ? 'number' : 'text'} step="any" disabled={busy} value={office[key]} onChange={e => edit(i, key, e.target.value)} /></label>)}
+        {policy.offices.length > 1 && <button type="button" disabled={busy} onClick={() => set('offices', policy.offices.filter((_, n) => n !== i))}>Remove office</button>}
+      </fieldset>)}
+      <button type="button" disabled={busy} onClick={() => set('offices', [...policy.offices, officeTemplate(crypto.randomUUID())])}>Add office</button><button type="submit" disabled={busy}>Save attendance policy</button>
+    </form></details> : <button type="button" onClick={() => load().catch(e => setError(errorText(e)))}>Reload settings</button>}
+    <details><summary>Reset an attendance phone</summary><form onSubmit={event => { event.preventDefault(); if (window.confirm('Reset this employee’s attendance phone? They will need to register their replacement phone.')) run(() => api.post('/workday/admin/reset-phone', { uid: phone }), 'Phone reset. The employee can register a replacement.'); }}>
+      <label>Employee<select value={phone} required disabled={busy} onChange={e => setPhone(e.target.value)}><option value="">Select employee</option>{employees.map(employee => <option key={employee.uid} value={employee.uid}>{employee.fullName || employee.email}</option>)}</select></label><button type="submit" disabled={busy || !phone}>Reset phone binding</button>
+    </form></details>
+    <details><summary>Correction requests ({requests.length})</summary>
+      {requests.map(request => <article key={request.id}><h3>{request.fullName || request.email} · {request.date}</h3><p>{request.reason}</p>
+        <form onSubmit={event => { event.preventDefault(); const values = new FormData(event.currentTarget); run(() => api.patch(`/workday/admin/corrections/${request.id}`, Object.fromEntries(values)), 'Correction reviewed.'); }}>
+          <label>Decision<select name="resolution" disabled={busy}><option value="approve">Approve corrected hours</option><option value="leave">Record leave</option><option value="reject">Reject</option></select></label>
+          <label>Check-in (IST)<input name="checkIn" type="time" disabled={busy} /></label><label>Check-out (IST)<input name="checkOut" type="time" disabled={busy} /></label><button disabled={busy} type="submit">Save decision</button>
+        </form></article>)}
+    </details>
+    <details><summary>Device integrity alerts ({integrity.length})</summary>{integrity.map((alert, index) => <p key={`${alert.updatedAt}-${index}`}>{alert.operatorEmail} · {alert.signal === 'mock-location' ? 'Simulated location' : 'Modified device signal'} · {new Date(alert.updatedAt).toLocaleString('en-IN', { timeZone:'Asia/Kolkata' })} IST</p>)}</details>
+  </section>;
+}

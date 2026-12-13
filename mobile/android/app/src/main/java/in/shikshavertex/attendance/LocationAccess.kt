@@ -16,6 +16,8 @@ import org.json.JSONObject
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+class SimulatedLocationException : IllegalStateException("A simulated location was detected. Attendance was blocked.")
+
 object LocationAccess {
     fun precisePermission(context: Context) = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
     fun point(location: Location) = JSONObject()
@@ -25,7 +27,7 @@ object LocationAccess {
         .put("capturedAt", location.time)
 
     @SuppressLint("MissingPermission")
-    suspend fun current(context: Context): Location = suspendCancellableCoroutine { continuation ->
+    suspend fun current(context: Context, reportMock: Boolean = false): Location = suspendCancellableCoroutine { continuation ->
         if (!precisePermission(context)) {
             continuation.resumeWithException(SecurityException("Allow precise location to check in."))
             return@suspendCancellableCoroutine
@@ -47,6 +49,13 @@ object LocationAccess {
                 val age = System.currentTimeMillis() - location.time
                 @Suppress("DEPRECATION")
                 val mocked = location.isFromMockProvider
+                if (mocked && reportMock) {
+                    completed = true
+                    handler.removeCallbacks(timeout)
+                    manager.removeUpdates(this)
+                    continuation.resumeWithException(SimulatedLocationException())
+                    return
+                }
                 if (age !in -5000..60000 || !location.hasAccuracy() || location.accuracy <= 0 || location.accuracy > 50 || mocked) return
                 completed = true
                 handler.removeCallbacks(timeout)

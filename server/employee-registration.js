@@ -1,3 +1,4 @@
+const { validAttendancePhoto } = require('./workday-attendance');
 const { employeeAuthStatus } = require('./employee-auth-status');
 const { bootstrapHr } = require('./hr-bootstrap');
 const { importEmployeeEmails } = require('./employee-email-import');
@@ -21,11 +22,13 @@ function registerEmployeeRoutes({ app, db, auth, config, now, interactiveRoute, 
         const [allowedSnap, requestSnap] = await Promise.all([db.collection('AllowedEmails').doc(req.email).get(), db.collection('RegistrationRequests').doc(req.identity.uid).get()]);
         const allowed = data(allowedSnap); const request = data(requestSnap);
         const approved = allowed?.enabled === true && (!allowed.uid || allowed.uid === req.identity.uid);
-        res.json({ approved, status: approved ? 'approved' : allowed ? 'access-unavailable' : request?.status || 'not-requested', requestedName: request?.fullName || '', reason: request?.reason || null });
+        res.json({ approved, requireWorkdayProfile: config.workdayAttendance === true, status: approved ? 'approved' : allowed ? 'access-unavailable' : request?.status || 'not-requested', requestedName: request?.fullName || '', reason: request?.reason || null });
     }));
     app.post('/api/registration/request', applicant, asyncRoute(async (req, res) => {
         limit(`registration:${req.identity.uid}`, 10);
-        const fullName = req.body.fullName;
+        const { fullName, employeeId, photo } = req.body;
+        const claimedId = typeof employeeId === 'string' ? employeeId.trim().toUpperCase() : '';
+        if (config.workdayAttendance && (!/^SV\d{3}$/.test(claimedId) || !validAttendancePhoto(photo))) throw new HttpError(400, 'Enter your roster employee ID and choose a profile photo.');
         if (typeof fullName !== 'string' || fullName.trim().length < 2 || fullName.length > 120) throw new HttpError(400, 'Enter your full name as it appears in the employee roster.');
         const ref = db.collection('RegistrationRequests').doc(req.identity.uid);
         let status;
@@ -39,7 +42,7 @@ function registerEmployeeRoutes({ app, db, auth, config, now, interactiveRoute, 
                 status = existing.status; return;
             }
             status = 'pending';
-            transaction.create(ref, { uid: req.identity.uid, email: req.email, fullName: fullName.trim(), status, requestedAt: new Date(now()).toISOString(), emailVerified: true });
+            transaction.create(ref, { uid: req.identity.uid, email: req.email, fullName: fullName.trim(), status, requestedAt: new Date(now()).toISOString(), emailVerified: true, ...(config.workdayAttendance ? { claimedEmployeeId: claimedId, attendancePhoto: photo } : {}) });
         });
         res.json({ status });
     }));
@@ -51,7 +54,7 @@ function registerEmployeeRoutes({ app, db, auth, config, now, interactiveRoute, 
     }));
     app.get('/api/registration-requests', ...interactiveRoute, committee, asyncRoute(async (req, res) => {
         const snapshot = await db.collection('RegistrationRequests').where('status', '==', 'pending').get();
-        res.json(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        res.json(snapshot.docs.map(doc => { const { attendancePhoto, ...request } = doc.data(); return { id: doc.id, ...request }; }));
     }));
     app.post('/api/employees/registration-emails', ...interactiveRoute, committee, asyncRoute(async (req, res) => {
         limit(`employee-email-import:${req.identity.uid}`, 10);
@@ -64,6 +67,7 @@ function registerEmployeeRoutes({ app, db, auth, config, now, interactiveRoute, 
         await db.runTransaction(async transaction => {
             const request = data(await transaction.get(ref));
             if (!request || request.status !== 'pending') throw new HttpError(409, 'This request is no longer pending.');
+            if (request.claimedEmployeeId && request.claimedEmployeeId !== employeeId) throw new HttpError(409, 'The selected roster profile does not match the employee ID submitted with this request.');
             const employeeRef = db.collection('Employees').doc(employeeId);
             const emailRef = db.collection('AllowedEmails').doc(request.email);
             const userRef = db.collection('Users').doc(uid);
@@ -76,8 +80,8 @@ function registerEmployeeRoutes({ app, db, auth, config, now, interactiveRoute, 
             const timestamp = new Date(now()).toISOString();
             transaction.set(emailRef, { email: request.email, uid, employeeId, enabled: true, approvedBy: req.identity.uid, approvedAt: timestamp }, { merge: true });
             transaction.set(employeeRef, { uid, email: request.email }, { merge: true });
-            transaction.set(userRef, { uid, email: request.email, employeeId, fullName: employee.fullName, designation: employee.designation, department: employee.department, team: employee.team, ...(!user ? { createdAt: timestamp } : {}) }, { merge: true });
-            transaction.set(ref, { status: 'approved', employeeId, reviewedBy: req.identity.uid, reviewedAt: timestamp }, { merge: true });
+            transaction.set(userRef, { uid, email: request.email, employeeId, fullName: employee.fullName, designation: employee.designation, department: employee.department, team: employee.team, ...(request.attendancePhoto ? { attendancePhoto: request.attendancePhoto } : {}), ...(!user ? { createdAt: timestamp } : {}) }, { merge: true });
+            transaction.set(ref, { status: 'approved', attendancePhoto: null, employeeId, reviewedBy: req.identity.uid, reviewedAt: timestamp }, { merge: true });
         });
         res.json({ approved: true });
     }));

@@ -68,6 +68,38 @@ class MainActivity : FragmentActivity() {
     private var designedMessage: ((String) -> Unit)? = null
     private var designedNotice: ((String) -> Unit)? = null
     private var preferredAttendanceSession = ""
+    private var dailyScreen: DailyAttendanceScreen? = null
+    private var approvalPhoto: String? = null
+    private var approvalScreen: EmployeeApprovalScreen? = null
+    private val approvalPhotoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) runCatching { AttendancePhoto.jpeg(contentResolver, uri) }
+            .onSuccess { approvalPhoto = it; approvalScreen?.setPhotoReady() }
+            .onFailure { showMessage("Could not load that photo. Choose another image.") }
+    }
+    private var exportRows: List<List<String>> = emptyList()
+    private val photoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { dailyScreen?.profilePhoto(it) } }
+    private val csvDownload = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) runCatching { contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { out ->
+            exportRows.forEach { row -> out.write(row.joinToString(",") { "\"" + it.replace("\"", "\"\"") + "\"" } + "\r\n") }
+        } }.onFailure { android.widget.Toast.makeText(this, "Could not write the CSV. Try again.", android.widget.Toast.LENGTH_LONG).show() }
+    }
+    private val pdfDownload = registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) runCatching { contentResolver.openOutputStream(uri)?.use { out ->
+            val document = android.graphics.pdf.PdfDocument()
+            try {
+                val paint = android.graphics.Paint().apply { textSize = 13f; isAntiAlias = true }
+                exportRows.drop(1).chunked(29).forEachIndexed { index, rows ->
+                    val page = document.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, index + 1).create())
+                    page.canvas.drawText("Shikshavertex · Monthly attendance (IST)", 42f, 54f, paint)
+                    (exportRows.take(1) + rows).forEachIndexed { rowIndex, row ->
+                        row.forEachIndexed { column, value -> page.canvas.drawText(value, 42f + 104f * column, 90f + 22f * rowIndex, paint) }
+                    }
+                    document.finishPage(page)
+                }
+                document.writeTo(out)
+            } finally { document.close() }
+        } }.onFailure { android.widget.Toast.makeText(this, "Could not write the PDF. Try again.", android.widget.Toast.LENGTH_LONG).show() }
+    }
     private val savedReceipts = mutableMapOf<String, JSONObject>()
     private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         val action = pendingPermissions
@@ -78,7 +110,8 @@ class MainActivity : FragmentActivity() {
         } else if (sharingToken != null) {
             TrackingService.status.failed(sharingToken, "Sharing did not start. Allow precise location and notifications, then give consent again when ready.")
             sharingStartToken = null
-        } else showMessage("Permission was not granted. No tracking or check-in has started. Enable precise location and notifications in Android settings as needed.")
+        } else if (dailyScreen?.root?.isAttachedToWindow == true) dailyScreen?.locationPermissionDenied()
+        else showMessage("Permission was not granted. Enable precise location in Android settings, then retry.")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -108,9 +141,7 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         if (::api.isInitialized) {
-            AttendanceWifi.startObserving(this)
             refreshAccessPolicy()
-            dashboardScreen?.let { resumeReadiness(it) }
         }
     }
     override fun onPause() {
@@ -214,7 +245,7 @@ class MainActivity : FragmentActivity() {
             "Choose Register, enter your work email and employee details, and create an app password. Already registered? Sign in or reset your password.",
             "Open the Firebase verification email and follow the link. Check spam, then return and refresh verification. Resend when the cooldown ends.",
             "After email verification, submit your employee application. HR must approve it before attendance access. Refresh approval status after HR confirms. Contact HR for corrections.",
-            "At the office, connect to Shikshavertex_5G and allow precise location. Choose an open session for today, complete phone verification and check in. Keep the saved receipt; refresh history before retrying an uncertain result.",
+            "On your registered phone at the office, connect to the approved Wi-Fi and tap to mark attendance. Allow precise location for this check. Pending sync means the server has not saved attendance yet.",
             "Open attendance history for original check-ins in India time. Refresh for current records. HR can record departure and morning or afternoon half-day leave. Contact HR for corrections; a missing record alone does not mean absence."
         )
         android.app.AlertDialog.Builder(this)
@@ -346,16 +377,20 @@ class MainActivity : FragmentActivity() {
     private suspend fun establishSession() {
         if (!appAvailable) return
         // reload() updates the profile; force-refresh the signed email_verified claim as well.
-        auth.currentUser?.getIdToken(true)?.await()
         try {
             session = api.json("/session", "POST", JSONObject())
         } catch (error: ApiException) {
+            if (error.status >= 500 && openCachedWorkday()) return
             if (error.code != "HR_APPROVAL_REQUIRED") throw error
             val status = api.json("/registration/status")
             if (!status.optBoolean("approved")) { renderEmployeeApproval(status); return }
             // HR bootstrap/approval changes signed claims, so refresh before use.
             auth.currentUser?.getIdToken(true)?.await()
             session = api.json("/session", "POST", JSONObject())
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            if ((error is java.io.IOException || error is com.google.firebase.FirebaseNetworkException) && openCachedWorkday()) return
+            throw error
         }
         val email = session?.optJSONObject("user")?.optString("email") ?: ""
         getSharedPreferences("browser_binding", MODE_PRIVATE).edit().putString("bound_email", email).apply()
@@ -366,10 +401,13 @@ class MainActivity : FragmentActivity() {
         verificationJob?.cancel(); verificationScreen = null; authScreen = null; dashboardScreen = null; viewerScreen = null
         lateinit var screen: EmployeeApprovalScreen
         screen = EmployeeApprovalScreen(this, auth.currentUser?.email.orEmpty(), status, ApprovalActions(
-            onRequest = { name -> runAction {
+            onRequest = { name, employeeId -> runAction {
                 screen.setOperation(ApprovalOperation.REQUESTING)
                 try {
-                    api.json("/registration/request", "POST", JSONObject().put("fullName", name))
+                    val request = JSONObject().put("fullName", name)
+                    if (status.optBoolean("requireWorkdayProfile")) request.put("employeeId", employeeId).put("photo", approvalPhoto)
+                    api.json("/registration/request", "POST", request)
+                    approvalPhoto = null
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) {
                     if (error is ApiException && error.status == 400) throw error
@@ -398,15 +436,59 @@ class MainActivity : FragmentActivity() {
                 renderEmployeeApproval(latest)
                 if (ApprovalPresentation.state(latest.opt("status") as? String, latest.opt("approved") as? Boolean) == EmployeeApprovalState.APPROVED) establishSession()
             } },
-            onSignOut = { auth.signOut(); session = null; renderLogin() }
+            onSignOut = { approvalPhoto = null; auth.signOut(); session = null; renderLogin() },
+            onPhoto = { approvalPhotoPicker.launch("image/*") }
         ), emailVerified = auth.currentUser?.isEmailVerified == true)
+        approvalScreen = screen
+        if (approvalPhoto != null) screen.setPhotoReady()
         mountDesigned(screen.root, screen::setBusy, screen::showMessage, screen::showNotice)
+    }
+    private fun openCachedWorkday(): Boolean {
+        val uid = auth.currentUser?.uid ?: return false
+        val store = SecureWorkdayStore(this)
+        val profile = store.get("profile-$uid")?.let(::JSONObject) ?: return false
+        val cached = store.get("today-$uid")?.let(::JSONObject) ?: return false
+        mountWorkday(profile, cached)
+        return true
+    }
+    private fun mountWorkday(employee: JSONObject, today: JSONObject) {
+        dashboardScreen = null; viewerScreen = null; stopReadiness()
+        val screen = DailyAttendanceScreen(this, api, employee, today,
+            requestLocation = { action -> requestPermissionsThen(false, action) },
+            choosePhoto = { photoPicker.launch("image/*") },
+            export = { month, rows, pdf ->
+                exportRows = rows
+                if (pdf) pdfDownload.launch("attendance-$month.pdf") else csvDownload.launch("attendance-$month.csv")
+            },
+            onSignOut = { WorkdayReminder.cancel(this); signOutAccount() },
+            onReports = { runAction { renderAttendanceReport() } })
+        dailyScreen = screen
+        mountDesigned(screen.root, {}, { message -> if (message.isNotBlank()) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show() })
+    }
+    private suspend fun renderWorkday(employee: JSONObject) {
+        val store = SecureWorkdayStore(this)
+        val uid = employee.getString("uid")
+        try {
+            api.workday("/phone", "POST", JSONObject())
+            val today = api.workday("/today").put("receivedAt", System.currentTimeMillis())
+            store.put("profile-$uid", employee.toString())
+            store.put("today-$uid", today.toString())
+            if (today.optJSONObject("record")?.opt("checkIn") is String) {
+                getSharedPreferences("workday_settings", MODE_PRIVATE).edit().putString("marked_date", today.getString("date")).apply()
+            }
+            mountWorkday(employee, today)
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            if ((error is java.io.IOException || error is com.google.firebase.FirebaseNetworkException || error is ApiException && error.status >= 500) && openCachedWorkday()) return
+            throw error
+        }
     }
     private suspend fun renderDashboard(celebrateEventId: String = "") {
         if (!appAvailable) return
         val employee = session?.optJSONObject("user") ?: return
         if (dashboardScreen == null && viewerScreen == null) showDesignLoading(if (employee.optString("role") == "attendance-viewer") "Loading attendance records" else "Loading my attendance")
         if (employee.optString("role") == "attendance-viewer") { renderAttendanceReport(); return }
+        if (session?.optJSONObject("venue")?.optBoolean("workdayAttendance") == true) { renderWorkday(employee); return }
         val eventResponse = api.array("/events")
         val biometric = api.json("/biometrics")
         val history = api.json("/attendance-summary").getJSONArray("logs")
@@ -693,7 +775,8 @@ class MainActivity : FragmentActivity() {
     private fun signOutAccount() { runAction {
         if (session?.optJSONObject("user")?.optString("role") != "attendance-viewer" || TrackingService.status.current.collecting)
             stopDailySharing()?.join()
-        auth.signOut(); session = null; savedReceipts.clear(); lastDashboardModel = null; preferredAttendanceSession = ""; renderLogin()
+        auth.currentUser?.uid?.let { SecureWorkdayStore(this).put("pending-$it", null); PendingWorkdaySync.cancel(this, it) }
+        auth.signOut(); session = null; dailyScreen = null; savedReceipts.clear(); lastDashboardModel = null; preferredAttendanceSession = ""; renderLogin()
     } }
     private suspend fun renderHrControls() {
         if (!appAvailable || session?.optJSONObject("user")?.optString("role") != "committee") return

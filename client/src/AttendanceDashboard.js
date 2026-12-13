@@ -19,16 +19,16 @@ const matches = (row, query) => {
   return query.trim().toLowerCase().split(/\s+/).filter(Boolean).every(term => text.includes(term));
 };
 
-export default function AttendanceDashboard({ revision = 0, canEdit = false, onRecordDeleted }) {
+export default function AttendanceDashboard({ revision = 0, canEdit = false, onRecordDeleted, live = false }) {
   const [date, setDate] = useState(today); const [eventId, setEventId] = useState('');
   const [report, setReport] = useState(null); const [sessions, setSessions] = useState([]);
   const [query, setQuery] = useState(''); const [department, setDepartment] = useState(''); const [team, setTeam] = useState(''); const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false); const [error, setError] = useState(''); const [downloadNotice, setDownloadNotice] = useState('');
   const sequence = useRef(0);
   const invalidate = useCallback(() => { sequence.current++; }, []);
-  const load = useCallback(async () => {
+  const load = useCallback(async quiet => {
     const request = ++sequence.current;
-    setLoading(true); setError(''); setReport(null); setDownloadNotice('');
+    if (quiet !== true) { setLoading(true); setError(''); setReport(null); setDownloadNotice(''); }
     try {
       if (!Number.isFinite(attendanceDateNumber(date)) || date > today()) throw new Error('Choose a valid attendance date up to today, India time.');
       const { data } = await api.get(`/attendance-report?date=${encodeURIComponent(date)}${eventId ? `&eventId=${encodeURIComponent(eventId)}` : ''}`);
@@ -36,10 +36,15 @@ export default function AttendanceDashboard({ revision = 0, canEdit = false, onR
       if (!validAttendanceReport(data, date, eventId)) throw new Error('Attendance data could not be confirmed. Refresh attendance to retry.');
       setReport(data); setSessions(data.events);
     } catch (failure) {
-      if (request === sequence.current) { setSessions([]); setError(failure.response?.data?.error || failure.message || 'Could not load attendance.'); }
+      if (request === sequence.current && (quiet !== true || [401, 403].includes(failure.response?.status))) { setReport(null); setSessions([]); setError(failure.response?.data?.error || failure.message || 'Could not load attendance.'); }
     } finally { if (request === sequence.current) setLoading(false); }
   }, [date, eventId]);
   useEffect(() => { load(); return invalidate; }, [load, invalidate, revision]);
+  useEffect(() => {
+    if (!live || date !== today()) return;
+    const timer = setInterval(() => { if (!document.hidden) load(true); }, 30000);
+    return () => clearInterval(timer);
+  }, [live, date, load]);
   const clearDeniedReport = useCallback(message => { invalidate(); setReport(null); setSessions([]); setLoading(false); setDownloadNotice(''); setError(message); }, [invalidate]);
   const rows = (report?.rows || []).filter(row => matches(row, query) && (!department || row.department === department) && (!team || row.team === team) && (!status || row.status === status));
   const options = field => [...new Set([...(report?.rows || []).filter(row => field !== 'team' || !department || row.department === department).map(row => row[field]), field === 'department' ? department : team].filter(Boolean))].sort();
@@ -81,6 +86,8 @@ export default function AttendanceDashboard({ revision = 0, canEdit = false, onR
           <div key={checkIn.id || index}>
             <strong>{checkIn.eventTitle || report.events.find(event => event.id === checkIn.eventId)?.title || 'Attendance session'}</strong>
             <span>{attendanceTime(checkIn.timestamp)}</span>
+            {checkIn.dayStatus && <p>{checkIn.dayStatus}{checkIn.officeName ? ` · ${checkIn.officeName}` : ''}</p>}
+            {Number.isFinite(checkIn.workedSeconds) && <p>Worked: {Math.floor(checkIn.workedSeconds / 3600)}h {Math.floor(checkIn.workedSeconds % 3600 / 60)}m</p>}
             {checkIn.fullName && <p>Name at check-in: {checkIn.fullName}</p>}
             {checkIn.signedInAt && <p>Signed in: {attendanceTime(checkIn.signedInAt)}</p>}
             <p>Departure: {checkIn.departureTime ? attendanceTime(checkIn.departureTime) : 'Not recorded'}</p>

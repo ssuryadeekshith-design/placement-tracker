@@ -1,0 +1,386 @@
+package `in`.shikshavertex.attendance
+
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.util.Base64
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.View
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.lifecycle.lifecycleScope
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.time.Instant
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.UUID
+
+class DailyAttendanceScreen(
+    private val activity: MainActivity,
+    private val api: ApiClient,
+    private val employee: JSONObject,
+    initial: JSONObject,
+    private val requestLocation: (() -> Unit) -> Unit,
+    private val choosePhoto: () -> Unit,
+    private val export: (String, List<List<String>>, Boolean) -> Unit,
+    private val onSignOut: () -> Unit,
+    private val onReports: () -> Unit,
+) {
+    private val scope = activity.lifecycleScope
+    private val ui = AttendanceUi(activity)
+    private val store = SecureWorkdayStore(activity)
+    private val uid = employee.getString("uid")
+    private val pendingKey = "pending-$uid"
+    private val todayKey = "today-$uid"
+    private val preferences = activity.getSharedPreferences("workday_settings", 0)
+    private val dark = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    private val ink = if (dark) Color.rgb(236, 244, 255) else Color.rgb(26, 44, 75)
+    private val canvas = if (dark) Color.rgb(18, 28, 48) else Color.rgb(243, 247, 255)
+    private val blue = Color.rgb(23, 88, 206)
+    private var today = initial
+    private var month = YearMonth.parse(today.getString("date").take(7))
+    private var offset = initial.optLong("serverTime", System.currentTimeMillis()) - initial.optLong("receivedAt", System.currentTimeMillis())
+    private var working = false
+    private var onHistory = false
+    private var calendar = false
+    private var feedback = ""
+    private var markSuccess = false
+    private var clockView: TextView? = null
+    private var dayView: TextView? = null
+    private val area = ui.column().apply { setPadding(dp(18), dp(20), dp(18), dp(20)); gravity = Gravity.CENTER_HORIZONTAL }
+    val root = ScrollView(activity).apply { isFillViewport = true; setBackgroundColor(canvas); addView(area) }
+    private val timeFormat = DateTimeFormatter.ofPattern("hh:mm:ss a", Locale.ENGLISH).withZone(Workday.zone)
+    private val dateFormat = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.ENGLISH).withZone(Workday.zone)
+
+    init {
+        home()
+        root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {
+                scope.launch {
+                    var nextSync = 0L
+                    while (isActive && root.isAttachedToWindow) {
+                        val instant = Instant.ofEpochMilli(serverTime())
+                        clockView?.text = timeFormat.format(instant)
+                        dayView?.text = dateFormat.format(instant)
+                        val active = activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+                        if (active && !working && System.currentTimeMillis() >= nextSync) {
+                            nextSync = System.currentTimeMillis() + 12000
+                            val synced = store.get("sync-message-$uid")
+                            if (synced != null) {
+                                store.put("sync-message-$uid", null)
+                                store.get(todayKey)?.let { today = JSONObject(it) }
+                                feedback = synced; home()
+                            }
+                            if (store.get(pendingKey) != null) sync()
+                            else if (!onHistory && localDate() != today.optString("date")) refresh()
+                            else store.get("flag-$uid")?.let { reportSignal(it) }
+                        }
+                        delay(1000)
+                    }
+                }
+                if (!preferences.getBoolean("privacy", false)) AlertDialog.Builder(activity).setTitle("Attendance privacy")
+                    .setMessage("Precise location and the office Wi-Fi connection are checked when you mark attendance. Location is not collected in the background. HR can review your attendance.")
+                    .setPositiveButton("Got it") { _, _ -> preferences.edit().putBoolean("privacy", true).apply() }.show()
+            }
+            override fun onViewDetachedFromWindow(view: View) = Unit
+        })
+    }
+
+    private fun dp(value: Int) = ui.dp(value)
+    private fun label(value: String, size: Float = 15f, bold: Boolean = false): TextView = ui.text(value, size, ink, bold).apply {
+        gravity = Gravity.CENTER; setPadding(dp(4), dp(5), dp(4), dp(5))
+    }
+    private fun add(text: String, size: Float = 15f, bold: Boolean = false) = label(text, size, bold).also(area::addView)
+    private fun button(text: String, primary: Boolean = false, action: () -> Unit): Button = Button(activity).apply {
+        this.text = text; isAllCaps = false; minHeight = dp(if (primary) 60 else 48); setPadding(dp(10), dp(8), dp(10), dp(8))
+        setTextColor(if (primary) Color.WHITE else ink)
+        background = ui.rounded(if (primary) blue else canvas, blue, 12)
+        setOnClickListener { action() }
+        area.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
+    }
+    private fun record() = today.optJSONObject("record")
+    private fun serverTime() = System.currentTimeMillis() + offset
+    private fun localDate() = Instant.ofEpochMilli(serverTime()).atZone(Workday.zone).toLocalDate().toString()
+    private fun displayTimestamp(record: JSONObject, field: String) = (record.opt(field) as? String)?.let { raw -> runCatching { Instant.parse(raw) }.getOrNull() }
+    private fun home() {
+        if (onHistory) return
+        area.removeAllViews()
+        val record = record()
+        val checkedIn = record != null && displayTimestamp(record, "checkIn") != null
+        val checkedOut = record != null && displayTimestamp(record, "checkOut") != null
+        val avatar = FrameLayout(activity).apply { clipChildren = false; clipToPadding = false }
+        val ring = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(canvas); setStroke(dp(4), blue) }
+        avatar.background = ring
+        val face = ImageView(activity).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP; setPadding(dp(5), dp(5), dp(5), dp(5)); contentDescription = "Employee profile photo"
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(canvas); setStroke(dp(3), blue) }
+            clipToOutline = true
+        }
+        val photo = today.opt("photo") as? String
+        val bitmap = if (photo == null) null else runCatching { Base64.decode(photo.substringAfter(','), Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()
+        if (bitmap != null) face.setImageBitmap(bitmap) else face.setImageResource(R.mipmap.ic_launcher)
+        avatar.addView(face, FrameLayout.LayoutParams(-1, -1))
+        if (checkedIn) avatar.addView(label("✓", 18f, true).apply {
+            setTextColor(Color.WHITE); background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
+            contentDescription = "Attendance marked"
+        }, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.END))
+        area.addView(avatar, LinearLayout.LayoutParams(dp(124), dp(124)))
+        if (markSuccess && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            avatar.scaleX = .87f; avatar.scaleY = .87f; avatar.animate().scaleX(1f).scaleY(1f).setDuration(420).start()
+        }
+        add(employee.optString("fullName").ifBlank { "My attendance" }, 27f, true)
+        add(listOf(employee.optString("email"), employee.opt("employeeId") as? String ?: "").filter(String::isNotBlank).joinToString(" · "))
+        val instant = Instant.ofEpochMilli(serverTime())
+        dayView = add(dateFormat.format(instant), 16f, true)
+        clockView = add(timeFormat.format(instant), 32f, true)
+        add("India time", 12f)
+        if (record != null && checkedIn) {
+            add("Attendance marked", 22f, true)
+            displayTimestamp(record, "checkIn")?.let { add("${dateFormat.format(it)} · ${timeFormat.format(it)}") }
+            add(if (record.optString("status") == "Present") "On time" else record.optString("status"), 17f, true)
+            displayTimestamp(record, "checkOut")?.let { add("Checked out ${timeFormat.format(it)} · ${workDuration(record)} worked") }
+        }
+        if (record?.optString("status") == "Leave" && !checkedIn) add("Leave recorded for today.", 17f, true)
+        if (feedback.isNotBlank()) add(feedback).accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        val pending = store.get(pendingKey) != null
+        if (pending) add("Pending sync. Attendance will sync when the phone reconnects.", 15f, true)
+        if (!checkedOut && record?.optString("status") != "Leave") button(if (checkedIn) "Mark check-out" else "Tap here to mark your attendance today", true) {
+            requestMark(if (checkedIn) "out" else "in")
+        }.isEnabled = !working && !pending
+        if (feedback.contains("Wi-Fi", true) && !working) button("Connect to office Wi-Fi") { activity.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+        if (feedback.contains("location", true) && !working) button("Open location settings") { activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))) }
+        button("Refresh attendance") { refresh() }.isEnabled = !working
+        button("Attendance history") { onHistory = true; loadHistory() }.isEnabled = !working
+        button("Profile and settings") { settings() }.isEnabled = !working
+        if (employee.optBoolean("canViewAllAttendance")) button("Everyone’s attendance", action = onReports)
+        button("Sign out", action = onSignOut).isEnabled = !working
+    }
+
+    private fun early(at: Long): Boolean {
+        val time = Instant.ofEpochMilli(at).atZone(Workday.zone).toLocalTime()
+        return !time.isBefore(java.time.LocalTime.of(11, 0)) && time.isBefore(java.time.LocalTime.of(20, 0))
+    }
+    private fun requestMark(kind: String, requireConfirmation: Boolean = kind == "out" && early(serverTime())) {
+        if (working) return
+        fun verify(confirmed: Boolean) = requestLocation { capture(kind, confirmed) }
+        if (!requireConfirmation) return verify(false)
+        @Suppress("DEPRECATION")
+        val vibrator = activity.getSystemService(android.os.Vibrator::class.java)
+        vibrator?.vibrate(android.os.VibrationEffect.createOneShot(100, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+        AlertDialog.Builder(activity).setTitle("Early Check-Out?")
+            .setMessage("Standard office hours are 11:00 AM to 8:00 PM. Are you sure you want to check out now?")
+            .setNegativeButton("Cancel", null).setPositiveButton("Yes, Check Out") { _, _ -> verify(true) }.show()
+    }
+    private fun offices() = today.getJSONArray("offices").objects()
+    private fun isModifiedDevice() = Build.TAGS?.contains("test-keys") == true ||
+        listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/sbin/.magisk").any { File(it).exists() }
+
+    private fun capture(kind: String, confirmed: Boolean) {
+        if (working || FirebaseAuth.getInstance().currentUser?.uid != uid) return
+        scope.launch {
+            working = true; markSuccess = false; feedback = "Checking Wi-Fi..."; home()
+            try {
+                val date = today.getString("date")
+                check(date == localDate()) { "The date changed. Refresh attendance before trying again." }
+                if (isModifiedDevice()) {
+                    reportSignal("modified-device")
+                    error("This phone shows signs of device modification. Attendance was blocked.")
+                }
+                val offices = offices()
+                val bssids = offices.flatMap { it.getJSONArray("bssids").strings() }.toSet()
+                check(bssids.isNotEmpty()) { "HR must configure the approved office Wi-Fi before check-in." }
+                val network = AttendanceWifi.awaitConnected(activity, bssids)
+                val site = offices.first { it.getJSONArray("bssids").strings().contains(network.bssid?.lowercase()) }
+                feedback = "Checking location..."; home()
+                val location = LocationAccess.current(activity, reportMock = true)
+                val age = (android.os.SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1000000
+                val decision = VenueGate.evaluate(VenueGate.Fix(location.latitude, location.longitude, location.accuracy.toDouble(), location.time, age),
+                    VenueGate.Venue(site.getDouble("latitude"), site.getDouble("longitude"), site.getDouble("radiusMeters"), site.getDouble("maxAccuracyMeters")))
+                check(decision.allowed) { decision.reason }
+                val current = AttendanceWifi.awaitConnected(activity, bssids)
+                check(current.bssid.equals(network.bssid, ignoreCase = true)) { "The office Wi-Fi changed. Try again." }
+                check(FirebaseAuth.getInstance().currentUser?.uid == uid) { "Your account changed. Try again." }
+                val request = JSONObject().put("date", date).put("kind", kind).put("attemptId", UUID.randomUUID().toString())
+                    .put("confirmedEarly", confirmed).put("wifi", current.observation()).put("location", LocationAccess.point(location))
+                store.put(pendingKey, request.toString())
+                PendingWorkdaySync.schedule(activity, uid)
+                submit(request, current.network)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: SimulatedLocationException) { reportSignal("mock-location"); feedback = error.message.orEmpty() }
+            catch (error: Exception) { feedback = error.message ?: "Attendance could not be verified. Please retry." }
+            finally { working = false; home() }
+        }
+    }
+
+    private suspend fun reportSignal(signal: String) {
+        try { api.workday("/integrity", "POST", JSONObject().put("signal", signal)); store.put("flag-$uid", null) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { store.put("flag-$uid", signal) }
+    }
+    private suspend fun submit(request: JSONObject, network: android.net.Network? = null) {
+        try {
+            val result = api.workday("/mark", "POST", request, network)
+            val record = result.getJSONObject("record")
+            today.put("record", record).put("serverTime", result.getLong("serverTime")).put("receivedAt", System.currentTimeMillis())
+            offset = today.getLong("serverTime") - today.getLong("receivedAt")
+            store.put(todayKey, today.toString())
+            store.put(pendingKey, null)
+            PendingWorkdaySync.cancel(activity, uid)
+            if (displayTimestamp(record, "checkIn") != null) preferences.edit().putString("marked_date", today.getString("date")).apply()
+            markSuccess = true; feedback = ""
+            root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            if (preferences.getBoolean("sound", true)) runCatching {
+                val sound = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 35)
+                sound.startTone(ToneGenerator.TONE_PROP_ACK, 130)
+                root.postDelayed({ sound.release() }, 200)
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) {
+            if (error is IOException || error is FirebaseNetworkException || error is ApiException && (error.status >= 500 || error.status == 429)) { feedback = ""; return }
+            store.put(pendingKey, null)
+            feedback = error.message ?: "Attendance could not be saved. Please try again."
+            if (error is ApiException && error.code == "EARLY_CHECK_OUT") root.post { requestMark("out", true) }
+        }
+    }
+    private suspend fun sync() {
+        val request = store.get(pendingKey)?.let(::JSONObject) ?: return
+        if (request.optString("date") != localDate() || serverTime() - request.getJSONObject("wifi").getLong("observedAt") > 300000) {
+            store.put(pendingKey, null); feedback = "Your saved office checks expired. Mark attendance again or request a correction."; home(); return
+        }
+        working = true
+        try {
+            val network = AttendanceWifi.awaitConnected(activity, setOf(request.getJSONObject("wifi").getString("bssid").lowercase()))
+            submit(request, network.network)
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { /* Keep the verified attempt while the office network reconnects. */ }
+        finally { working = false; home() }
+    }
+    private fun refresh() {
+        if (working) return
+        scope.launch {
+            working = true; feedback = "Refreshing attendance…"; home()
+            try {
+                api.workday("/phone", "POST", JSONObject())
+                val response = api.workday("/today").put("receivedAt", System.currentTimeMillis())
+                today = response; offset = response.getLong("serverTime") - response.getLong("receivedAt")
+                store.put(todayKey, today.toString()); feedback = ""
+                if (record()?.let { displayTimestamp(it, "checkIn") } != null) preferences.edit().putString("marked_date", today.getString("date")).apply()
+                store.get("flag-$uid")?.let { api.workday("/integrity", "POST", JSONObject().put("signal", it)); store.put("flag-$uid", null) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { feedback = error.message ?: "Could not refresh attendance." }
+            finally { working = false; home() }
+        }
+    }
+    private fun settings() {
+        val sounds = preferences.getBoolean("sound", true)
+        val reminder = preferences.getString("reminder", null)
+        AlertDialog.Builder(activity).setTitle("Profile and settings").setItems(arrayOf("Change profile photo", "Success sound ${if (sounds) "on" else "off"}", if (reminder == null) "Set daily reminder" else "Reminder at $reminder IST", "Turn off reminder")) { _, index ->
+            when (index) {
+                0 -> choosePhoto()
+                1 -> preferences.edit().putBoolean("sound", !sounds).apply()
+                2 -> android.app.TimePickerDialog(activity, { _, hour, minute -> WorkdayReminder.schedule(activity, hour, minute) }, 11, 15, false).show()
+                3 -> WorkdayReminder.cancel(activity)
+            }
+        }.show()
+    }
+    fun locationPermissionDenied() {
+        feedback = "Precise location is needed to verify the office connection and geofence. Enable it in settings and retry."
+        home()
+    }
+    fun profilePhoto(uri: Uri) {
+        scope.launch {
+            try {
+                val image = AttendancePhoto.jpeg(activity.contentResolver, uri)
+                api.workday("/photo", "PUT", JSONObject().put("photo", image))
+                today.put("photo", image); store.put(todayKey, today.toString()); home()
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { feedback = error.message ?: "Could not upload your photo."; home() }
+        }
+    }
+    private fun loadHistory() {
+        area.removeAllViews(); clockView = null; dayView = null
+        add("Attendance history", 24f, true)
+        button("Back to today") { onHistory = false; home() }
+        add(month.toString(), 18f, true)
+        button("Previous month") { month = month.minusMonths(1); loadHistory() }
+        button("Next month") { month = month.plusMonths(1); loadHistory() }.isEnabled = month < YearMonth.from(Instant.ofEpochMilli(serverTime()).atZone(Workday.zone))
+        button(if (calendar) "Show list" else "Show calendar") { calendar = !calendar; loadHistory() }
+        button("Request a correction") { correctionDialog() }
+        val current = month
+        scope.launch {
+            try {
+                val history = api.workday("/history?month=$current")
+                if (!onHistory || month != current) return@launch
+                val days = history.getJSONArray("days").objects()
+                val summary = history.getJSONObject("summary")
+                add("${summary.getInt("present")} present · ${summary.getInt("late")} late · ${summary.getInt("absent")} absent")
+                add("Average check-in: ${summary.opt("averageCheckIn") as? String ?: "—"} IST")
+                val rows = listOf(listOf("Date", "Check-in (IST)", "Check-out (IST)", "Worked", "Status")) + days.map { day ->
+                    listOf(day.getString("date"), displayTimestamp(day, "checkIn")?.let(timeFormat::format) ?: "—",
+                        displayTimestamp(day, "checkOut")?.let(timeFormat::format) ?: "—", workDuration(day), day.getString("status"))
+                }
+                button("Download CSV") { export(current.toString(), rows, false) }
+                button("Download PDF") { export(current.toString(), rows, true) }
+                if (calendar) drawCalendar(current, days)
+                else rows.drop(1).forEach { row -> add("${row[0]} · ${row[4]}\nIn ${row[1]} · Out ${row[2]} · ${row[3]}") }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { if (onHistory && month == current) { add(error.message ?: "Could not load history."); button("Retry history") { loadHistory() } } }
+        }
+    }
+    private fun drawCalendar(month: YearMonth, days: List<JSONObject>) {
+        val cells = List(month.atDay(1).dayOfWeek.value % 7) { null } + days
+        add("Sun     Mon     Tue     Wed     Thu     Fri     Sat", 13f, true)
+        cells.chunked(7).forEach { week ->
+            val row = ui.row(); area.addView(row, LinearLayout.LayoutParams(-1, -2))
+            (week + List(7 - week.size) { null }).forEach { day ->
+                val status = day?.optString("status")
+                val tile = label(if (day == null) "" else day.getString("date").takeLast(2) + "\n" + status, 9f, true)
+                if (day != null) {
+                    val shade = when (status) { "Present" -> 0xffc9f1dc.toInt(); "Late" -> 0xffffe5af.toInt(); "Absent" -> 0xffffd1d0.toInt(); else -> 0xffdbe8fe.toInt() }
+                    tile.background = ui.rounded(shade); tile.setTextColor(Color.rgb(20, 39, 68))
+                }
+                row.addView(tile, LinearLayout.LayoutParams(0, dp(52), 1f).apply { setMargins(dp(1), dp(1), dp(1), dp(1)) })
+            }
+        }
+    }
+    private fun correctionDialog() {
+        val form = ui.column().apply { setPadding(dp(15), dp(10), dp(15), 0) }
+        val date = android.widget.EditText(activity).apply { hint = "YYYY-MM-DD"; setText(localDate()) }; form.addView(date)
+        val reason = android.widget.EditText(activity).apply { hint = "What needs correcting?" }; form.addView(reason)
+        AlertDialog.Builder(activity).setTitle("Request a correction").setView(form).setNegativeButton("Cancel", null)
+            .setPositiveButton("Send to HR") { _, _ -> scope.launch {
+                try { api.workday("/corrections", "POST", JSONObject().put("date", date.text.toString()).put("reason", reason.text.toString())); add("Correction sent to HR.") }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: Exception) { add(error.message ?: "Could not send correction.") }
+            } }.show()
+    }
+    private fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
+    private fun JSONArray.strings() = (0 until length()).map(::getString)
+    private fun workDuration(record: JSONObject): String {
+        val seconds = record.optLong("workedSeconds", -1)
+        return if (seconds < 0) "—" else "${seconds / 3600}h ${seconds % 3600 / 60}m"
+    }
+}

@@ -23,5 +23,11 @@ enum OfficePolicy {
 
 enum OfficeFailure: LocalizedError {
     case message(String)
-    var errorDescription: String? { if case let .message(text) = self { return text }; return nil }
+    case simulated
+    var errorDescription: String? {
+        switch self {
+        case .message(let text): return text
+        case .simulated: return "A simulated location was detected. Attendance was blocked."
+        }
+    }
 }

@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import './HelpChat.css';
 export const helpTopics = {
-  Registration: 'Choose Register and use your work email. Enter your employee details and create an app password. If you already registered, sign in or reset your password.',
+  Registration: 'Choose Register and use your work email. Create an app password. After verification, provide your full name, employee ID and profile photo. If you already registered, sign in or reset your password.',
   'Email verification': 'Open the Firebase verification email and follow its link. Check spam if missing. Return to the app and refresh verification. You can resend when the cooldown ends.',
   'HR approval': 'After verifying your email, submit your employee application. HR reviews it before attendance access is enabled. Refresh approval status after HR confirms. Contact HR if details need correction.',
-  'Check-in': 'Use the Android or iPhone app at the office, connect to Shikshavertex_5G, allow precise location, and select an open session for today. Complete phone verification and check in. Keep the saved receipt; refresh history before retrying an uncertain result.',
-  'Attendance history': 'Open Attendance history to review original check-ins in India time. Refresh for the latest records. HR can record departure and morning or afternoon half-day leave; contact HR for corrections. A missing check-in alone does not mean leave or absence.'
+  'Check-in': 'Open the app on your registered phone at the office. Connect to the approved office Wi-Fi, such as Shikshavertex_5G at the main office, and allow precise location when you tap to mark attendance. Pending sync means the server has not saved attendance yet.',
+  'Attendance history': 'Open Attendance history to review original check-ins in India time. Switch months to see check-out, hours and attendance status. You can request a correction from history. HR can also record departure and morning or afternoon half-day leave. A missing check-in alone does not mean leave or absence.'
 };
 export default function HelpChat() {
   const [open, setOpen] = useState(false); const [messages, setMessages] = useState([]);

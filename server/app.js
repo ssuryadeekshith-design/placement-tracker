@@ -7,6 +7,7 @@ const { viewerAccess, attendanceReport } = require('./attendance-viewers');
 const { registerEmployeeRoutes } = require('./employee-registration');
 const { checkAttendanceWifi } = require('./wifi-attendance');
 const { createVenueAccess } = require('./venue-access');
+const { registerWorkdayRoutes } = require('./workday-attendance');
 const { registerTrackingRoutes } = require('./tracking');
 const { registerBiometricRoutes, readAttendanceProof } = require('./biometrics');
 const { HttpError, digest, normalizeEmail, hmac, safeEqual, readDevice, checkLocation, checkEvent, indiaDate } = require('./security');
@@ -103,13 +104,14 @@ function createApp({ db, auth, config, now = Date.now }) {
     app.get('/.well-known/apple-app-site-association', (req, res) => {
         res.json({ webcredentials: { apps: config.ios?.appIds || [] } });
     });
+    if (config.workdayAttendance) registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committee, asyncRoute, limit });
     registerTrackingRoutes({ app, db, config, now, protectedRoute: employeeRoute, committee, asyncRoute, limit, venueAccess: venueAccess.middleware });
     registerBiometricRoutes({ app, db, config, now, protectedRoute: interactiveRoute, asyncRoute, limit });
 
     registerEmployeeRoutes({ app, db, auth, config, now, interactiveRoute, committee, asyncRoute, limit });
 
     app.get('/api/health', (req, res) => res.json({ status: 'ok', venueConfigured: config.venue.configured, deploymentCommit: config.deploymentCommit || null }));
-    app.get('/api/venue', (req, res) => res.json(config.venue));
+    app.get('/api/venue', (req, res) => res.json({ ...config.venue, workdayAttendance: config.workdayAttendance === true }));
     app.post('/api/session', authenticate, asyncRoute(async (req, res) => {
         limit(`session:${req.identity.uid}`, 30);
         const oldToken = readDevice(req, config.cookieSecret);
@@ -137,7 +139,7 @@ function createApp({ db, auth, config, now = Date.now }) {
         res.cookie('placement_device', `${deviceToken}.${hmac(deviceToken, config.cookieSecret)}`, {
             httpOnly: true, secure: config.production, sameSite: 'lax', maxAge: 365 * 24 * 60 * 60 * 1000, path: '/'
         });
-        res.json({ user: profile(user, req.identity, req), venue: config.venue });
+        res.json({ user: profile(user, req.identity, req), venue: { ...config.venue, workdayAttendance: config.workdayAttendance === true } });
     }));
     app.get('/api/me', ...protectedRoute, (req, res) => res.json({ user: req.user, venue: config.venue }));
     app.get('/api/attendance-report', ...protectedRoute, venueAccess.middleware, asyncRoute(async (req, res) => {
@@ -189,6 +191,7 @@ function createApp({ db, auth, config, now = Date.now }) {
         res.json({ code, expiresAt });
     }));
     app.post('/api/attendance', ...interactiveRoute, asyncRoute(async (req, res) => {
+        if (config.workdayAttendance) throw new HttpError(410, 'Update to the daily attendance app to check in.');
         limit(`checkin:${req.identity.uid}`, 15);
         const { eventId, location, roomCode } = req.body;
         if (!validId(eventId)) throw new HttpError(400, 'Select a valid event.');

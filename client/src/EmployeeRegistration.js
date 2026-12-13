@@ -1,3 +1,4 @@
+import { workdayPhoto } from './workdayPhoto';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import api from './api';
 import EmployeeEmailImport from './EmployeeEmailImport';
@@ -9,7 +10,7 @@ const matches = (employee, query) => {
 };
 const eligibleFor = (employee, request) => employee.active === true && /^SV\d{3}$/.test(employee.employeeId || '') &&
   (!employee.uid || employee.uid === request.uid) && (!employee.email || employee.email === request.email) &&
-  (!employee.registrationEmail || employee.registrationEmail === request.email);
+  (!employee.registrationEmail || employee.registrationEmail === request.email) && (!request.claimedEmployeeId || employee.employeeId === request.claimedEmployeeId);
 function validateDirectory(directory, pending) {
   if (!Array.isArray(directory) || !Array.isArray(pending) ||
     !directory.every(row => row && typeof row.employeeId === 'string' && typeof row.fullName === 'string' &&
@@ -35,6 +36,8 @@ function AuthStatusBadge({ status, linked }) {
 
 export function EmployeeApplication({ email, onApproved }) {
   const [fullName, setName] = useState('');
+  const [employeeId, setEmployeeId] = useState('');
+  const [photo, setPhoto] = useState(null);
   const [status, setStatus] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -76,9 +79,15 @@ export function EmployeeApplication({ email, onApproved }) {
           : status?.approved ? <div className="approval-state approved" role="status"><h3>Access approved</h3><p>Your approved session is being refreshed.</p></div>
             : status && <form onSubmit={async event => {
               event.preventDefault(); setBusy(true); setError('');
-              try { const { data } = await api.post('/registration/request', { fullName: fullName.trim() }); setStatus(data); }
+              try {
+                const profile = status.requireWorkdayProfile ? { employeeId, photo: await workdayPhoto(photo) } : {};
+                const { data } = await api.post('/registration/request', { fullName: fullName.trim(), ...profile }); setStatus(data);
+              }
               catch (failure) { setError(message(failure)); } finally { setBusy(false); }
-            }}><label htmlFor="employee-name">Full employee name</label><input id="employee-name" value={fullName} onChange={event => setName(event.target.value)} required minLength={2} maxLength={120} autoComplete="name" disabled={busy} /><p className="field-help">Use the name in the company employee directory.</p><button className="primary full-width" disabled={busy || fullName.trim().length < 2}>{busy ? 'Sending request…' : 'Request HR approval'}</button></form>}
+            }}><label htmlFor="employee-name">Full employee name</label><input id="employee-name" value={fullName} onChange={event => setName(event.target.value)} required minLength={2} maxLength={120} autoComplete="name" disabled={busy} />{status.requireWorkdayProfile && <>
+              <label htmlFor="employee-roster-id">Employee ID</label><input id="employee-roster-id" required pattern="[Ss][Vv][0-9]{3}" value={employeeId} onChange={event => setEmployeeId(event.target.value)} disabled={busy} />
+              <label htmlFor="employee-profile-photo">Profile photo</label><input id="employee-profile-photo" type="file" accept="image/*" required disabled={busy} onChange={event => setPhoto(event.target.files?.[0] || null)} />
+              </>}<p className="field-help">Use the name in the company employee directory.</p><button className="primary full-width" disabled={busy || fullName.trim().length < 2}>{busy ? 'Sending request…' : 'Request HR approval'}</button></form>}
     <button type="button" className="secondary full-width" disabled={busy} onClick={refresh}>{busy ? 'Checking status…' : 'Check approval status'}</button>
   </section>;
 }

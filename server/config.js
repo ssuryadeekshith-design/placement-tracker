@@ -61,6 +61,7 @@ function loadConfig(env = process.env) {
     if (additionalHrAdminEmails.some(value => !/^[^\s/@]+@shikshavertex\.in$/.test(value))) throw new Error('Invalid HR_ADDITIONAL_ADMIN_EMAILS');
     return {
         production,
+        workdayAttendance: env.WORKDAY_ATTENDANCE_ENABLED !== 'false',
         deploymentCommit: /^[0-9a-f]{7,40}$/i.test(env.RENDER_GIT_COMMIT || '') ? env.RENDER_GIT_COMMIT : null,
         attendanceViewerEmails: [...new Set(attendanceViewerEmails)],
         bootstrapHrEmail,

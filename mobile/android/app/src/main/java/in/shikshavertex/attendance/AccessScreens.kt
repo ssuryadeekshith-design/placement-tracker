@@ -32,7 +32,7 @@ data class AuthActions(
 )
 
 data class VerificationActions(val onVerified: () -> Unit, val onResend: () -> Unit, val onSignOut: () -> Unit)
-data class ApprovalActions(val onRequest: (fullName: String) -> Unit, val onRefresh: () -> Unit, val onSignOut: () -> Unit)
+data class ApprovalActions(val onRequest: (fullName: String, employeeId: String) -> Unit, val onRefresh: () -> Unit, val onSignOut: () -> Unit, val onPhoto: () -> Unit)
 data class HrActions(
     val onToggleSession: () -> Unit,
     val onApprove: (requestId: String, employeeId: String) -> Unit,
@@ -314,6 +314,8 @@ class EmployeeApprovalScreen(context: Context, email: String, private val status
     private val panel: LinearLayout
     private val refresh: Button
     private var request: Button? = null
+    private var photoButton: Button? = null
+    private var hasPhoto = false
     val root: View get() = frame.root
 
     init {
@@ -353,9 +355,17 @@ class EmployeeApprovalScreen(context: Context, email: String, private val status
                 (panel.getChildAt(panel.indexOfChild(name) - 1) as TextView).labelFor = name.id
                 frame.track(name)
                 words(R.string.approval_name_help)
+                val profileRequired = status.optBoolean("requireWorkdayProfile")
+                val employeeId = if (profileRequired) ui.field(panel, "Employee ID").apply {
+                    filters = arrayOf(InputFilter.LengthFilter(5)); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                    frame.track(this); onChanged(frame::update)
+                } else null
+                if (profileRequired) photoButton = frame.action(panel, if (hasPhoto) "Change profile photo" else "Choose profile photo", action = actions.onPhoto)
+
                 request = frame.action(panel, root.context.getString(R.string.approval_request_title), true,
-                    predicate = { state == EmployeeApprovalState.REQUEST && ApprovalPresentation.validName(name.text.toString()) }) {
-                    actions.onRequest(name.text.toString().trim())
+                    predicate = { state == EmployeeApprovalState.REQUEST && ApprovalPresentation.validName(name.text.toString()) &&
+                        (!profileRequired || (hasPhoto && Regex("SV[0-9]{3}").matches(employeeId?.text.toString().trim().uppercase(Locale.ROOT)))) }) {
+                    actions.onRequest(name.text.toString().trim(), employeeId?.text.toString().trim().uppercase(Locale.ROOT))
                 }
                 name.onChanged(frame::update)
                 name.setOnEditorActionListener { _, actionId, _ ->
@@ -393,6 +403,7 @@ class EmployeeApprovalScreen(context: Context, email: String, private val status
         }
         updateLabels(); frame.update()
     }
+    fun setPhotoReady() { hasPhoto = true; photoButton?.text = "Change profile photo"; frame.update() }
     fun markStatusUnavailable() { state = EmployeeApprovalState.UNAVAILABLE; renderState() }
     fun setOperation(value: ApprovalOperation) { operation = value; updateLabels() }
     private fun updateLabels() {

@@ -12,7 +12,7 @@ const BOB = 'cbhavitha@shikshavertex.in';
 const COMMITTEE = 'committee@example.org';
 const employeeRoster = require('../employees.json');
 
-async function fixture(t, extra = {}, venueOverrides = {}, access = { required: false }) {
+async function fixture(t, extra = {}, venueOverrides = {}, access = { required: false }, configOverrides = {}) {
   let clock = START;
   const db = createFakeFirestore({
     [`AllowedEmails/${ALICE}`]: { enabled: true, email: ALICE },
@@ -52,15 +52,16 @@ async function fixture(t, extra = {}, venueOverrides = {}, access = { required: 
     // Wi-Fi enforcement is exercised below; existing tests isolate other gates.
     wifi: { required: false },
     venue: { address: '2nd floor, Srivari Arcade, Bengaluru', mapsUrl: 'https://maps.app.goo.gl/1t5uN5hefMxJEWKdA', configured: true, latitude: 12.9, longitude: 77.6, radiusMeters: 100, maxAccuracyMeters: 50, requiresRoomCode: true, ...venueOverrides },
+    ...configOverrides,
   };
   const server = createApp({ db, auth, config, now: () => clock }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
   const url = `http://127.0.0.1:${server.address().port}/api`;
-  async function request(path, { token = 'alice', cookie, venueToken, forwardedFor, body, raw, method = body === undefined && raw === undefined ? 'GET' : 'POST' } = {}) {
+  async function request(path, { token = 'alice', cookie, venueToken, forwardedFor, phone, body, raw, method = body === undefined && raw === undefined ? 'GET' : 'POST' } = {}) {
     const response = await fetch(`${url}${path}`, {
       method,
-      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(cookie ? { Cookie: cookie } : {}), ...(venueToken ? { 'X-Venue-Access': venueToken } : {}), ...(forwardedFor ? { 'X-Forwarded-For': forwardedFor } : {}), ...(body !== undefined || raw !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(cookie ? { Cookie: cookie } : {}), ...(phone ? { 'X-Attendance-Phone': phone } : {}), ...(venueToken ? { 'X-Venue-Access': venueToken } : {}), ...(forwardedFor ? { 'X-Forwarded-For': forwardedFor } : {}), ...(body !== undefined || raw !== undefined ? { 'Content-Type': 'application/json' } : {}) },
       ...(raw !== undefined ? { body: raw } : body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     const text = await response.text();
@@ -804,4 +805,74 @@ test('employee check-in saves the trusted name and sign-in timestamp, and only H
   assert.equal((await mark()).status, 200);
   assert.equal((await remove(reportOptions)).status, 409, 'stale deletion cannot remove a new check-in');
   assert.equal((await f.request('/attendance-summary', { cookie: employee.cookie })).data.logs.length, 1);
+});
+
+test('daily attendance binds one phone, checks the same office for Wi-Fi and GPS, and records an idempotent early check-out', async t => {
+  const f = await fixture(t, {}, {}, { required: false }, { workdayAttendance: true, wifi: { allowedBssids: ['ab:12:34:56:78:9f'] } });
+  const employee = await f.session();
+  const hr = await f.session('committee');
+  const original = { cookie: employee.cookie, phone: 'a'.repeat(64) };
+  const other = { cookie: (await f.session()).cookie, phone: 'b'.repeat(64) };
+  const admin = { token: 'committee', cookie: hr.cookie };
+  const request = (path, body, options = original, method = 'POST') => f.request(`/workday${path}`, { ...options, body, method });
+  assert.equal((await request('/phone', {}, {})).status, 403);
+  assert.equal((await request('/phone', {})).status, 200);
+  assert.equal((await request('/phone', {}, other)).status, 403);
+  assert.equal((await f.request('/attendance', { ...original, body: {} })).status, 410);
+  assert.equal((await f.request('/tracking/start', { ...original, body: { consent: true } })).status, 410);
+  const date = '2026-11-04';
+  const evidence = () => ({ location: f.location(), wifi: { transport: 'wifi', bssid: 'ab:12:34:56:78:9f', observedAt: f.location().capturedAt } });
+  const initial = { date, kind: 'in', attemptId: 'check-in-first', ...evidence() };
+  assert.equal((await request('/mark', { ...initial, wifi: { ...initial.wifi, ssid: 'Shikshavertex_5G', bssid: 'aa:bb:cc:dd:ee:ff' } })).status, 403);
+  assert.match((await request('/mark', { ...initial, location: { ...initial.location, latitude: 14 } })).data.error, /m away/);
+  assert.equal((await request('/mark', { ...initial, location: { ...initial.location, mocked: true } })).status, 403);
+  assert.equal((await request('/mark', initial, other)).status, 403);
+  f.advance(60 * 1000);
+  const saved = await request('/mark', initial);
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.equal(saved.data.record.checkIn, new Date(START + 60000).toISOString(), 'queued check-in gets the server timestamp on acceptance');
+  assert.equal(saved.data.record.status, 'Late');
+  const duplicate = await request('/mark', { ...initial, attemptId: 'another-check-in' });
+  assert.equal(duplicate.data.record.checkIn, saved.data.record.checkIn);
+  const checkout = { date, kind: 'out', attemptId: 'first-check-out', ...evidence() };
+  assert.equal((await request('/mark', checkout)).data.code, 'EARLY_CHECK_OUT');
+  f.advance(60 * 1000);
+  const done = await request('/mark', { ...checkout, confirmedEarly: true });
+  assert.equal(done.status, 200, JSON.stringify(done.data));
+  assert.equal(done.data.record.workedSeconds, 60);
+  assert.equal((await request('/mark', checkout)).data.record.checkOut, done.data.record.checkOut);
+  assert.equal((await request('/admin/reset-phone', { uid: 'alice' })).status, 403);
+  assert.equal((await request('/admin/reset-phone', { uid: 'alice' }, admin)).status, 200);
+  assert.equal((await request('/phone', {})).status, 403);
+  assert.equal((await request('/phone', {}, other)).status, 200);
+  assert.equal((await request('/mark', checkout)).status, 403);
+  const history = (await f.request('/workday/history?month=2026-11', original)).data;
+  assert.equal(history.summary.late, 1);
+  assert.ok(history.days.some(day => day.date === date && day.checkOut === done.data.record.checkOut));
+  const report = (await f.request(`/attendance-report?date=${date}`, admin)).data;
+  assert.equal(report.rows.find(row => row.email === ALICE).checkIns[0].workedSeconds, 60);
+});
+
+test('HR manages office policy and applies a correction without granting the employee HR privileges', async t => {
+  const f = await fixture(t, {}, {}, { required: false }, { workdayAttendance: true, wifi: { allowedBssids: [] } });
+  const alice = { cookie: (await f.session()).cookie };
+  const admin = { cookie: (await f.session('committee')).cookie, token: 'committee' };
+  const policy = { shiftStart: '11:00', shiftEnd: '20:00', workDays: [1, 2, 3, 4, 5], holidays: ['2026-11-03'], offices: [
+    { id: 'south', name: 'South', latitude: 12.9, longitude: 77.6, radiusMeters: 100, maxAccuracyMeters: 50, bssids: ['24:89:C1:08:7A:41'] },
+    { id: 'north', name: 'North', latitude: 13, longitude: 77.6, radiusMeters: 80, maxAccuracyMeters: 45, bssids: ['00:60:AC:B9:AA:10'] },
+  ] };
+  assert.equal((await f.request('/workday/admin/policy', { ...alice, method: 'PUT', body: policy })).status, 403);
+  assert.equal((await f.request('/workday/admin/policy', { ...admin, method: 'PUT', body: policy })).status, 200);
+  const { data } = await f.request('/workday/today', alice);
+  assert.equal(data.offices[1].bssids[0], '00:60:ac:b9:aa:10');
+  assert.equal(data.offices[1].allowedIps, undefined);
+  assert.equal((await f.request('/workday/corrections', { ...alice, body: { date: '2026-11-04', reason: 'Pending confirmation from supervisor' } })).status, 201);
+  const { data: review } = await f.request('/workday/admin', admin);
+  const id = review.corrections[0].id;
+  const correction = { resolution: 'approve', checkIn: '09:00', checkOut: '11:00' };
+  assert.equal((await f.request(`/workday/admin/corrections/${id}`, { ...alice, method: 'PATCH', body: correction })).status, 403);
+  assert.equal((await f.request(`/workday/admin/corrections/${id}`, { ...admin, method: 'PATCH', body: correction })).status, 200);
+  const history = (await f.request('/workday/history?month=2026-11', alice)).data;
+  assert.equal(history.days.find(day => day.date === '2026-11-03').status, 'Holiday');
+  assert.equal(history.days.find(day => day.date === '2026-11-04').workedSeconds, 7200);
 });
