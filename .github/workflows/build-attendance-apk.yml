@@ -6,6 +6,10 @@ on:
         description: Publish a signed preview APK without making it the employee update
         type: boolean
         default: false
+      preview_run_id:
+        description: Optional successful signing run to reuse for a preview
+        type: string
+        default: ''
   push:
     branches: [main]
     paths:
@@ -21,6 +25,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ !inputs.publish_preview || inputs.preview_run_id == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -154,7 +159,11 @@ jobs:
   publish:
     name: Publish verified APK download
     needs: build
-    if: needs.build.result == 'success' && needs.build.outputs.signed == 'true' && (github.ref == 'refs/heads/main' || inputs.publish_preview)
+    if: >-
+      ${{ !cancelled() &&
+          ((needs.build.result == 'success' && needs.build.outputs.signed == 'true' &&
+            (github.ref == 'refs/heads/main' || inputs.publish_preview)) ||
+           (inputs.publish_preview && inputs.preview_run_id != '')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -164,6 +173,25 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Select the signed build
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_RUN_ID: ${{ inputs.preview_run_id }}
+        run: |
+          set -euo pipefail
+          source_commit="$GITHUB_SHA"
+          source_run="$GITHUB_RUN_ID"
+          if [ -n "$PREVIEW_RUN_ID" ]; then
+            [[ "$PREVIEW_RUN_ID" =~ ^[0-9]+$ ]]
+            source_run="$PREVIEW_RUN_ID"
+            source_commit="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$source_run" \
+              --jq 'select(.conclusion == "success" and .path == ".github/workflows/build-attendance-apk.yml") | .head_sha')"
+            [[ "$source_commit" =~ ^[a-f0-9]{40}$ ]]
+            git diff --quiet "$source_commit" HEAD -- mobile/android
+          fi
+          printf 'commit=%s\nrun=%s\n' "$source_commit" "$source_run" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -174,28 +202,34 @@ jobs:
         with:
           name: attendance-android
           path: release
+          run-id: ${{ steps.source.outputs.run }}
+          github-token: ${{ github.token }}
       - name: Verify and prepare the public installer
+        env:
+          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
         run: |
+          grep -Fx "Commit: $SOURCE_COMMIT" release/build-info.txt
           python3 scripts/android/prepare-attendance-release.py --folder release \
             --tools "$ANDROID_HOME/build-tools/35.0.0" --pin mobile/android/signing-certificate.sha256 \
-            --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA"
+            --repo "$GITHUB_REPOSITORY" --commit "$SOURCE_COMMIT"
       - name: Publish the signed installer
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PUBLISH_PREVIEW: ${{ inputs.publish_preview }}
+          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
         run: |
           set -euo pipefail
           version="$(jq -er '.versionName' release/attendance-update.json)"
           code="$(jq -er '.versionCode' release/attendance-update.json)"
           if [ "$PUBLISH_PREVIEW" = 'true' ]; then
-            preview_tag="attendance-preview-v${version}-${GITHUB_SHA:0:7}"
+            preview_tag="attendance-preview-v${version}-${SOURCE_COMMIT:0:7}"
             preview_state="$(gh release view "$preview_tag" --json isDraft --jq .isDraft 2>/dev/null || true)"
             preview_assets=(release/attendance.apk release/SHA256SUMS release/certificate.txt release/build-info.txt)
             if [ "$preview_state" = 'true' ]; then
               gh release upload "$preview_tag" "${preview_assets[@]}" --clobber
             elif [ "$preview_state" != 'false' ]; then
-              gh release create "$preview_tag" "${preview_assets[@]}" --target "$GITHUB_SHA" \
+              gh release create "$preview_tag" "${preview_assets[@]}" --target "$SOURCE_COMMIT" \
                 --title "Shikshavertex Attendance $version test build" \
                 --notes "Signed Android installer for testing. This preview connects to the current hosted service and does not change the employee update channel." \
                 --draft --prerelease --latest=false
@@ -207,7 +241,7 @@ jobs:
             exit 0
           fi
           [ "$GITHUB_REF" = 'refs/heads/main' ]
-          release_tag="attendance-v${version}-${GITHUB_SHA:0:7}"
+          release_tag="attendance-v${version}-${SOURCE_COMMIT:0:7}"
           existing="$(gh release view "$release_tag" --json isDraft --jq .isDraft 2>/dev/null || true)"
           if [ "$existing" = 'false' ]; then
             echo 'This signed release already exists; its files are preserved.'
@@ -226,7 +260,7 @@ jobs:
           if [ "$existing" = 'true' ]; then
             gh release upload "$release_tag" "${assets[@]}" --clobber
           else
-            gh release create "$release_tag" "${assets[@]}" --target "$GITHUB_SHA" \
+            gh release create "$release_tag" "${assets[@]}" --target "$SOURCE_COMMIT" \
               --title "Shikshavertex Attendance $version" --notes-file release/release-notes.md --draft
           fi
           gh release edit "$release_tag" --draft=false --latest
