@@ -1,13 +1,19 @@
-# Signed APK download and WhatsApp sharing
+# Android installer and app updates
 
-The Android workflow builds version 1.10 (build 11), tests it, restores the existing owner key from GitHub Actions secrets and checks its certificate against the pinned public SHA-256. Only a successful, signed `main` build can publish a release. The publication job checks the downloaded artifact's signature, package and version again. It uploads the complete installer and public metadata to a draft release before making the release visible. Re-running a published release preserves its files; an incomplete draft can be recovered.
+The signed Android installer has one public link. Share it for first installs and for the one-time manual upgrade from version 1.13 to the first release with an in-app updater.
 
-The stable link, once a signed release has published, is:
+[Download Shikshavertex Attendance for Android](https://github.com/ssuryadeekshith-design/placement-tracker/releases/latest/download/attendance.apk)
 
-`https://github.com/ssuryadeekshith-design/placement-tracker/releases/latest/download/attendance.apk`
+## What employees see
 
-Share this link in WhatsApp so everyone gets the current release. Employees download the single `.apk`, open it in Android Downloads and choose Install or Update. No GitHub account or ZIP extraction is needed for public release downloads. Another option is WhatsApp's Attach → Document → `attendance.apk`; that shares a fixed copy, which remains that version when a later release is published.
+Open the downloaded APK on Android 9 or later. For an existing copy signed with the same key, choose **Update** to keep its app data. Confirm the installation in Android. If Android asks, allow installation from the app that opened the APK.
 
-The release also provides `SHA256SUMS`, the public signing certificate and build information. Only the signed installer is distributed. Signing keys/passwords never go into a release, source files, chat or employee shares. Existing signing identity, backend association, authentication and attendance rules remain unchanged. Employees still use their own approved account. APKs require Android 9 or later; computer users use the web portal.
+Once the update-enabled version is installed, the app checks for a newer official release when it opens or returns to the foreground. **Update** downloads and checks the signed installer inside Shikshavertex, then opens Android’s confirmation. The first in-app update may ask for permission to install from Shikshavertex. **Later** dismisses that version’s prompt for 24 hours. When Android allows notifications, periodic background checks can notify employees before they reopen the app. Android schedules those checks based on the device’s network and battery settings.
 
-The private signing configuration uses the four repository Actions secrets documented in [Android signing setup](android-signing-setup.md). A missing or partial configuration, wrong key, failed check or unsigned candidate cannot produce an installable release link. GitHub Releases handles file hosting; it does not automatically install future updates on phones.
+## How a release reaches the phones
+
+For each release, increase `versionCode` and set the new `versionName` in `mobile/android/app/build.gradle.kts`. The **Build attendance APK** workflow on `main` builds, tests, signs using the existing pinned key, and verifies the package and version. It publishes `attendance.apk`, its integrity metadata and the release information together. The metadata points to that specific signed release. Phones offer an update only for a newer build and check its package, version, signing identity and checksum before handing it to Android.
+
+Review builds remain Actions artifacts. The public download and app prompts follow the latest verified production release. A release cannot promote a build with the same or an older version code. The same public link can be shared over WhatsApp. Attaching the APK as a document shares a fixed version instead.
+
+See the [Android signing setup](android-signing-setup.md) if a signing key needs to be restored. The Android package uses a separate distribution channel from the [iPhone app](../mobile/ios/README.md).

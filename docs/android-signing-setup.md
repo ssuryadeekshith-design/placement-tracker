@@ -22,7 +22,7 @@ For the current pinned release, restore/reuse `~/ShikshavertexSigning/attendance
 
 - **Private key:** `~/ShikshavertexSigning/attendance-release.p12`
 - **Alias:** `shikshavertex-attendance-release`
-- **Signed installer:** `~/Desktop/Shikshavertex Attendance/attendance-1.10.apk`
+- **Signed installer:** `~/Desktop/Shikshavertex Attendance/attendance.apk`
 - **Public certificate:** `certificate.txt` and `render-passkeys.env` beside the signed installer
 
 Back up the encrypted `.p12` file privately and keep its password separately. Do not upload that folder to a public repository, chat or an employee Drive share. Re-running the script reuses the same key. Once its public certificate has been pinned, a missing/different private key blocks signing instead of silently generating a replacement.
@@ -58,6 +58,6 @@ On the Mac, copy base64 directly to the clipboard without printing it:
 base64 < "$HOME/ShikshavertexSigning/attendance-release.p12" | tr -d '\r\n' | pbcopy
 ```
 
-Paste that only into `ANDROID_KEYSTORE_BASE64` and clear the clipboard afterward (`printf '' | pbcopy`). The pinned public certificate must already match. With all four secrets present the job signs and verifies the APK, uploads **attendance-android** containing `attendance-1.10.apk` and public metadata, and always removes temporary private files. No cached debug-key fallback is used. A partial secret configuration or mismatched key stops signed publication.
+Paste that only into `ANDROID_KEYSTORE_BASE64` and clear the clipboard afterward (`printf '' | pbcopy`). The pinned public certificate must already match. With all four secrets present the job signs and verifies the APK, uploads **attendance-android** containing `attendance.apk` and public metadata, and always removes temporary private files. No cached debug-key fallback is used. A partial secret configuration or mismatched key stops signed publication.
 
 Without these secrets, the successful setup artifact still lets the owner sign privately on their own computer. This avoids depending on a temporary cloud workspace to hold the only copy of a production key.

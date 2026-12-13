@@ -38,6 +38,7 @@ class MainActivity : FragmentActivity() {
     private lateinit var message: TextView
     private lateinit var auth: FirebaseAuth
     private lateinit var api: ApiClient
+    private val updates = AndroidUpdates(this)
     private var busy = false
     private var appAvailable = false
     private var ceremonyInProgress = false
@@ -136,6 +137,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         layout()
+        updates.openNotification(intent)
         if (!AttendanceApplication.configured) {
             if (AttendanceApplication.firebaseConfigured) {
                 heading("Firebase connected — attendance service needed")
@@ -158,12 +160,17 @@ class MainActivity : FragmentActivity() {
     }
     override fun onResume() {
         super.onResume()
+        updates.onResume()
         dailyScreen?.resumeFromWifiSettings()
         dailyScreen?.refreshGuide()
         dashboardScreen?.guidedTour?.refresh()
         if (::api.isInitialized) {
             refreshAccessPolicy()
         }
+    }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        updates.openNotification(intent)
     }
     override fun onPause() {
         authScreen?.clearPassword()
@@ -251,6 +258,7 @@ class MainActivity : FragmentActivity() {
             accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         host.addView(banner,LinearLayout.LayoutParams(-1,-2))
+        host.addView(updates.view(), LinearLayout.LayoutParams(-1, -2))
         host.addView(view,LinearLayout.LayoutParams(-1,0,1f))
         if(edgeToEdge) ViewCompat.setOnApplyWindowInsetsListener(host) { _,insets ->
             val bars=insets.getInsets(WindowInsetsCompat.Type.systemBars())
