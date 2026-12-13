@@ -69,7 +69,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await until(`document.querySelector('#attendance-event option[value]:not([value=""])')`);await assert(`document.querySelector('#attendance-search').value==='New Employee'`,'HR event refresh lost report filters');
  const eventId=Object.entries(db.dump()).find(([key])=>key.startsWith('Events/'))[0].split('/')[1];
  await evaluate(`document.querySelector('[aria-label="Open check-in for Daily employee attendance"]').click()`);await until(`!!document.querySelector('[aria-label="Close check-in for Daily employee attendance"]')`);
- const employee=await open('newbie');await until(`document.body.innerText.includes('Employee access approval')`);await value('#employee-name','New Employee');await click('Request HR approval');await until(`document.body.innerText.includes('Your request is with HR')`);
+ const employee=await open('newbie');await until(`document.querySelector('#employee-name')`);await value('#employee-name','New Employee');await click('Request HR approval');await until(`document.body.innerText.includes('Your request is with HR')`);
  session=hr;await click('Refresh directory & requests');await until(`!!document.querySelector('#employee-newbie')`);await value('#employee-newbie','SV001');await evaluate(`document.querySelector('#employee-newbie').closest('article').querySelector('input[type=checkbox]').click()`);await click('Approve employee');await until(`!document.querySelector('#employee-newbie') && document.querySelector('.attendance-dashboard .report-table tbody')?.innerText.includes('New Employee')`);
  await assert(`document.querySelector('#attendance-search').value==='New Employee' && [...document.querySelector('#report-member').options].some(o=>o.value==='newbie')`,'Approval did not refresh reporting cohort/HR movement member choices');
  session=employee;await click('Check approval status');await until(`document.querySelector('#my-check-in #event option[value="${eventId}"]')`);
@@ -147,6 +147,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  const hrWorkday=await open('hr',workdayServer,`Object.defineProperty(document,'hidden',{get:()=>false})`);
  await until(`document.querySelector('.hr-metrics')?.innerText.includes('Total employees')`);
  await guideStep('Today’s attendance');
+ await assert(`document.activeElement?.id==='guided-tour-title'`,'The first tour step did not receive keyboard focus');
  await assert(`document.querySelector('.tour-count').innerText==='1 of 7'`,'HR tour has the wrong initial step count');
  for(const title of ['Attendance totals','Monthly register','Review a day','Select a month','Download Excel','Employee directory']){
    await click('Next',tourLayer);await guideStep(title);
@@ -228,6 +229,11 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await click('Back',tourLayer);await guideStep('Mark attendance');
  await assert(`!document.querySelector('#guided-tour-copy').innerText.includes('Wi-Fi')`,'Location-only office showed a Wi-Fi prerequisite');
  await shot('employee-tour');await mobile('employee-tour');
+ await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'dark'},{name:'prefers-reduced-motion',value:'reduce'}]});
+ await until(`getComputedStyle(document.querySelector('.tour-dialog')).backgroundColor==='rgb(23, 38, 65)' && getComputedStyle(document.querySelector('.tour-dialog')).animationName==='none'`);
+ await assert(`document.activeElement?.id==='guided-tour-title'`,'Moving back did not focus the current tour step');
+ await mobile('employee-tour-dark');
+ await send('Emulation.setEmulatedMedia',{features:[]});
  const markPoint=await evaluate(`(()=>{const button=document.querySelector('.workday-primary'), r=button.getBoundingClientRect();
    const point={x:r.x+r.width/2,y:r.y+r.height/2};return document.elementFromPoint(point.x,point.y)?.closest('button')===button ? point : null;})()`);
  if(!markPoint)throw Error('The tour blocks the real attendance control');
