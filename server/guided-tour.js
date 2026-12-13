@@ -1,40 +1,6 @@
 const { HttpError } = require('./security');
 
-const steps = {
-    employee: {
-        profile: ['Your profile', 'This is you. Check that your name and email are correct.'],
-        'check-in': ['Mark attendance', 'Tap here once every day when you reach the office. Turn on precise location for attendance.'],
-        'check-in-wifi': ['Mark attendance (office Wi-Fi)', 'Tap here when you reach the office and allow precise location. Connect to approved office Wi-Fi where HR requires it.'],
-        'check-in-web': ['Mark attendance (website)', 'Mark attendance in the Android or iPhone app on your registered phone. You can review your history on this website.'],
-        confirmation: ['Attendance confirmation', 'The check mark confirms attendance, with the saved date and time below. If you see “Pending sync”, wait for the server to confirm.'],
-        history: ['Attendance history', 'See check-in and check-out times in History. In Calendar, green means present, red means absent and amber means half day.'],
-        'session-check-in': ['Session check-in', 'Choose an open session and accept the attendance statement. Use Verify Phone & Mark Attendance from the office.'],
-        'session-history': ['Session attendance history', 'See your recorded check-ins and their times here.'],
-        help: ['Replay the tour', 'You can watch this guide again anytime from here.'],
-        'office-help': ['Trouble marking attendance?', 'Location is checked only when you mark attendance. If a check fails, allow precise location, move inside the office, and connect to approved Wi-Fi where HR requires it.'],
-        'location-help': ['Trouble marking attendance? (Location only)', 'Location is checked only when you mark attendance. Allow precise location in Settings and retry from inside the office.'],
-        'check-out': ['Mark check-out', 'After check-in, use Mark check-out on your registered phone when you leave. Confirm early check-out if the app asks.'],
-        'correction': ['Request a correction', 'Open History and select the date that needs correcting. Explain the issue and send it to HR.'],
-    },
-    hr: {
-        today: ['Today’s attendance', 'See who has arrived and at what time, and who is yet to come.'],
-        summary: ['Attendance totals', 'See total employees, Present, Late, Half day, Not arrived yet and On leave. “Not arrived yet” means there is no check-in yet.'],
-        register: ['Monthly register', 'Green means present, red means absent and amber means half day. LV means leave, H means holiday and WO means weekly off.'],
-        cell: ['Review a day', 'Open a cell to see times, verification and edits. To change a closed month, choose Edit closed record so the change is audited.'],
-        month: ['Select a month', 'Switch between months. A new month table opens automatically on the 1st.'],
-        export: ['Download Excel', 'Download the monthly attendance report as an Excel file.'],
-        employees: ['Employee directory', 'Add or deactivate employees here. Preview an Excel or CSV import and fix invalid or duplicate emails before saving.'],
-        requests: ['Correction requests', 'Open Requests to review an employee’s correction. Select a decision and save it.'],
-        approvals: ['Registration approvals', 'Check pending employee applications against the directory. Approve a matching verified account or return a reason for rejection.'],
-        reports: ['Closed monthly reports', 'Open Monthly Reports to download closed months. You can also export a date range or one employee’s attendance.'],
-        settings: ['Calendar and office rules', 'Set holidays and weekly offs in Settings. Open Attendance settings to manage shifts, office boundaries, Wi-Fi rules and phone resets.'],
-        'session-reports': ['Attendance reports', 'Choose a date or session to review the original check-ins and export the report.'],
-    },
-    viewer: {
-        reports: ['Attendance reports', 'Choose a date or session to review attendance records. Use the report’s download option to keep a copy.'],
-        help: ['Replay the tour', 'You can watch this guide again anytime from here.'],
-    },
-};
+const steps = require('../client/src/guide-content/attendance-guide.json');
 
 const roleFor = user => user.role === 'committee' ? 'hr' : user.role === 'attendance-viewer' ? 'viewer' : 'employee';
 const outcomes = ['completed', 'skipped'];
@@ -45,8 +11,8 @@ const progressFor = (record, role) => ({
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 
 function tourContent(role, settings) {
-    return Object.fromEntries(Object.entries(steps[role]).map(([id, [title, fallback]]) =>
-        [id, { title, text: settings?.text?.[role]?.[id] || fallback }]));
+    return Object.fromEntries(Object.entries(steps[role]).map(([id, { title, text }]) =>
+        [id, { title, text: settings?.text?.[role]?.[id] || text }]));
 }
 
 function validateSettings(body) {

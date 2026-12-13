@@ -58,7 +58,7 @@ export function useTourSession(user) {
   const post = useCallback((action, step) => api.post('/tour/progress', { account: uid, action, step }), [uid]);
 
   const drain = useCallback(async () => {
-    if (!uid || writing.current) return;
+    if (!uid || !fresh || writing.current) return;
     writing.current = true;
     try {
       while (mounted.current && queue.current) {
@@ -81,7 +81,7 @@ export function useTourSession(user) {
         setPending(null);
       }
     } finally { writing.current = false; }
-  }, [uid, key, post, accept]);
+  }, [uid, key, post, accept, fresh]);
 
   useEffect(() => {
     mounted.current = true;

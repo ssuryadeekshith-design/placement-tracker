@@ -226,9 +226,9 @@ class MainActivity : FragmentActivity() {
         val display = designedNotice
         if (display != null) display(value) else { message.setTextColor(AttendanceUi.GREEN); message.text = value }
     }
-    private fun mountDesigned(view: View, setBusy: (Boolean) -> Unit, displayMessage: (String) -> Unit, displayNotice: (String) -> Unit = displayMessage) {
+    private fun mountDesigned(view: View, setBusy: (Boolean) -> Unit, displayMessage: (String) -> Unit, displayNotice: (String) -> Unit = displayMessage, keepHrWorkspace: Boolean = false) {
         restoreAfterPrompt = false
-        if (hrWorkspace?.view !== view) { hrWorkspace?.close(); hrWorkspace = null }
+        if (!keepHrWorkspace) { hrWorkspace?.close(); hrWorkspace = null }
         if (verificationScreen?.root !== view) { verificationJob?.cancel(); verificationScreen = null }
         if (authScreen?.root !== view) authScreen = null
         buttons.clear(); trackingLabel = null
@@ -455,14 +455,15 @@ class MainActivity : FragmentActivity() {
         val store = SecureWorkdayStore(this)
         val profile = store.get("profile-$uid")?.let(::JSONObject) ?: return false
         val cached = store.get("today-$uid")?.let(::JSONObject) ?: return false
-        mountWorkday(profile, cached)
+        val legacy = store.get("legacy-venue-$uid")?.let { LegacyDailyAttendance(api, uid, JSONObject(it), ::verifyPasskey) }
+        mountWorkday(profile, cached, legacy)
         return true
     }
     private fun canOpenLiveAttendance(employee: JSONObject): Boolean {
         if (employee.optString("role") != "committee") return false
-        (employee.opt("canViewLiveAttendance") as? Boolean)?.let { return it }
-        return employee.optString("email").lowercase(java.util.Locale.ROOT) in setOf(
+        val allowedEmail = employee.optString("email").lowercase(java.util.Locale.ROOT) in setOf(
             "hr@shikshavertex.in", "hr_abhimanyu@shikshavertex.in", "hr_kowshik@shikshavertex.in", "surya_deekshith@shikshavertex.in")
+        return allowedEmail && employee.optBoolean("canViewLiveAttendance", true)
     }
 
     private fun mountWorkday(employee: JSONObject, today: JSONObject, legacy: LegacyDailyAttendance? = null) {
@@ -475,9 +476,10 @@ class MainActivity : FragmentActivity() {
                 if (pdf) pdfDownload.launch("attendance-$month.pdf") else csvDownload.launch("attendance-$month.csv")
             },
             onSignOut = { WorkdayReminder.cancel(this); signOutAccount() },
-            onReports = if (canOpenLiveAttendance(employee)) ({
+            onReports = if (session != null && canOpenLiveAttendance(employee)) ({
                 runAction { if (legacy == null) openHrWorkspace(employee) else renderDashboard(legacyControls = true) }
             }) else null,
+            hrGuideAvailable = canOpenLiveAttendance(employee),
             verifyCheckIn = { request, network ->
                 val options = api.workday("/passkey/options", "POST", request, network)
                 completePasskey(options)
@@ -495,6 +497,7 @@ class MainActivity : FragmentActivity() {
             val today = api.workday("/today").put("receivedAt", System.currentTimeMillis())
             store.put("profile-$uid", employee.toString())
             store.put("today-$uid", today.toString())
+            store.put("legacy-venue-$uid", null)
             if (today.optJSONObject("record")?.opt("checkIn") is String) {
                 getSharedPreferences("workday_settings", MODE_PRIVATE).edit().putString("marked_date", today.getString("date")).apply()
             }
@@ -507,6 +510,7 @@ class MainActivity : FragmentActivity() {
     }
     private fun openHrWorkspace(employee: JSONObject) {
         if (hrWorkspace != null) return
+        check(canOpenLiveAttendance(employee)) { "Live attendance access is required." }
         dailyScreen = null; dashboardScreen = null; viewerScreen = null
         val workspace = HrWorkspace(this, api, employee.getString("uid"),
             chooseFile = { intent, callback ->
@@ -526,9 +530,16 @@ class MainActivity : FragmentActivity() {
             personal = { runAction { renderWorkday(employee) } },
             signOut = ::signOutAccount)
         hrWorkspace = workspace
-        mountDesigned(workspace.view, {}, { value ->
+        val ui = AttendanceUi(this)
+        val body = ui.column().apply { setBackgroundColor(AttendanceUi.CANVAS) }
+        val host = android.widget.FrameLayout(this).apply { addView(body, android.widget.FrameLayout.LayoutParams(-1, -1)) }
+        val guide = GuidedTour(this, api, employee.getString("uid"), host, findAnchor = { null }, navigate = {},
+            wifiRequired = { false }, hasReceipt = { false }, canStart = { false }, role = "hr", showDock = false, standalone = true)
+        ui.button(body, "Replay HR tour") { guide.open(replay = true) }
+        body.addView(workspace.view, LinearLayout.LayoutParams(-1, 0, 1f))
+        mountDesigned(host, {}, { value ->
             if (value.isNotBlank()) android.widget.Toast.makeText(this, value, android.widget.Toast.LENGTH_LONG).show()
-        })
+        }, keepHrWorkspace = true)
     }
 
     private suspend fun renderDashboard(celebrateEventId: String = "", legacyControls: Boolean = false) {
@@ -540,10 +551,17 @@ class MainActivity : FragmentActivity() {
             if (canOpenLiveAttendance(employee)) openHrWorkspace(employee) else renderWorkday(employee)
             return
         }
-        if (!legacyControls && celebrateEventId.isBlank()) {
+        if (!canOpenLiveAttendance(employee) || !legacyControls && celebrateEventId.isBlank()) {
             val venue = session?.optJSONObject("venue") ?: error("Office location settings are unavailable.")
-            val legacy = LegacyDailyAttendance(api, employee.getString("uid"), venue, ::verifyPasskey)
-            mountWorkday(employee, legacy.today(), legacy)
+            val uid = employee.getString("uid")
+            val legacy = LegacyDailyAttendance(api, uid, venue, ::verifyPasskey)
+            val today = legacy.today()
+            SecureWorkdayStore(this).apply {
+                put("profile-$uid", employee.toString())
+                put("today-$uid", today.toString())
+                put("legacy-venue-$uid", venue.toString())
+            }
+            mountWorkday(employee, today, legacy)
             return
         }
         val eventResponse = api.array("/events")

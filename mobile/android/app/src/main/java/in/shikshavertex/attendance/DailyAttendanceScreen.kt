@@ -47,6 +47,7 @@ class DailyAttendanceScreen(
     private val export: (String, List<List<String>>, Boolean) -> Unit,
     private val onSignOut: () -> Unit,
     private val onReports: (() -> Unit)?,
+    private val hrGuideAvailable: Boolean,
     private val verifyCheckIn: suspend (JSONObject, android.net.Network?) -> String,
     private val setUpPasskey: suspend () -> Unit,
     private val legacy: LegacyDailyAttendance?,
@@ -57,6 +58,8 @@ class DailyAttendanceScreen(
     private val uid = employee.getString("uid")
     private val pendingKey = "pending-$uid"
     private val todayKey = "today-$uid"
+    private val localPhotoKey = "legacy-profile-photo-$uid"
+    private var localPhoto = store.get(localPhotoKey)
     private val preferences = activity.getSharedPreferences("workday_settings", 0)
     private val ink = AttendanceUi.INK
     private val canvas = AttendanceUi.CANVAS
@@ -81,7 +84,10 @@ class DailyAttendanceScreen(
     private val guidedTour = GuidedTour(activity, api, uid, root, anchors::get, ::showTourView,
         wifiRequired = { offices().any { it.optBoolean("requireWifi", true) } },
         hasReceipt = { record()?.let { displayTimestamp(it, "checkIn") } != null },
-        canStart = { !working && !onHistory })
+        canStart = { !working && !onHistory }, legacyService = legacy != null)
+    private val hrGuide = if (hrGuideAvailable) GuidedTour(activity, api, uid, root,
+        findAnchor = { null }, navigate = {}, wifiRequired = { false }, hasReceipt = { false }, canStart = { false },
+        workday = legacy == null, role = "hr", showDock = false, standalone = true) else null
     private val timeFormat = DateTimeFormatter.ofPattern("hh:mm:ss a", Locale.ENGLISH).withZone(Workday.zone)
     private val dateFormat = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.ENGLISH).withZone(Workday.zone)
 
@@ -143,7 +149,7 @@ class DailyAttendanceScreen(
         val checkedIn = record != null && displayTimestamp(record, "checkIn") != null
         val checkedOut = record != null && displayTimestamp(record, "checkOut") != null
         val avatar = FrameLayout(activity).apply { clipChildren = false; clipToPadding = false }
-        val photo = today.opt("photo") as? String
+        val photo = (today.opt("photo") as? String) ?: localPhoto
         val bitmap = if (photo == null) null else runCatching { Base64.decode(photo.substringAfter(','), Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()
         val face = ImageView(activity).apply {
             if (bitmap != null) {
@@ -205,7 +211,7 @@ class DailyAttendanceScreen(
         if (feedback.contains("location", true) && !working) button("Open location settings") { activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))) }
         button("Refresh attendance") { refresh() }.isEnabled = !working
         button("Attendance history") { guidedTour.interrupt(); showTourView(true) }.also { anchors["history"] = it }.isEnabled = !working
-        button("Profile and settings") { guidedTour.interrupt(); settings() }.isEnabled = !working
+        button("Profile and settings") { guidedTour.interrupt(); settings() }.also { anchors["profile-settings"] = it }.isEnabled = !working
         onReports?.let { button("Live attendance", action = it) }
         button("Sign out", action = onSignOut).isEnabled = !working
     }
@@ -412,7 +418,7 @@ class DailyAttendanceScreen(
         val sounds = preferences.getBoolean("sound", true)
         val reminder = preferences.getString("reminder", null)
         val options = buildList<Pair<String, () -> Unit>> {
-            if (legacy == null) add("Change profile photo" to choosePhoto)
+            add("Change profile photo" to choosePhoto)
             add("Set up passkey" to ::enrollPasskey)
             add("Success sound ${if (sounds) "on" else "off"}" to { preferences.edit().putBoolean("sound", !sounds).apply() })
             add((if (reminder == null) "Set daily reminder" else "Reminder at $reminder IST") to {
@@ -420,6 +426,7 @@ class DailyAttendanceScreen(
             })
             add("Turn off reminder" to { WorkdayReminder.cancel(activity) })
             add("Replay tour" to { guidedTour.open(replay = true) })
+            hrGuide?.let { guide -> add("Replay HR tour" to { guide.open(replay = true) }) }
         }
         AlertDialog.Builder(activity).setTitle("Profile and settings").setItems(options.map { it.first }.toTypedArray()) { _, index ->
             options[index].second()
@@ -443,8 +450,19 @@ class DailyAttendanceScreen(
         scope.launch {
             try {
                 val image = AttendancePhoto.jpeg(activity.contentResolver, uri)
-                api.workday("/photo", "PUT", JSONObject().put("photo", image))
-                today.put("photo", image); store.put(todayKey, today.toString()); home()
+                if (legacy != null) {
+                    store.put(localPhotoKey, image)
+                    localPhoto = image
+                    feedback = "Profile photo saved on this phone."
+                } else {
+                    api.workday("/photo", "PUT", JSONObject().put("photo", image))
+                    today.put("photo", image)
+                    store.put(todayKey, today.toString())
+                    store.put(localPhotoKey, null)
+                    localPhoto = null
+                    feedback = "Profile photo updated."
+                }
+                home()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { feedback = error.message ?: "Could not upload your photo."; home() }
         }

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, CircleHelp, Lightbulb, X } from 'lucide-react';
 import { indiaDay } from './AttendanceHistory';
 import { readTourValue, storeTourValue, useTourSession } from './tourSession';
+import bundledTour from './guide-content/attendance-guide.json';
 import './GuidedTour.css';
 
 const TourContext = createContext(null);
@@ -25,6 +26,8 @@ const hrExtras = [
 ];
 const employeeSteps = [
   { id: 'profile', target: 'employee-profile', view: 'today' },
+  { id: 'profile-photo', target: 'employee-settings', view: 'today' },
+  { id: 'passkey', target: 'employee-settings', view: 'today' },
   { id: 'check-in', target: 'employee-mark', view: 'today' },
   { id: 'confirmation', target: 'employee-confirmation', view: 'today' },
   { id: 'history', target: 'employee-history', view: 'today' },
@@ -63,7 +66,7 @@ function findTarget(root, key, heading) {
     .find(node => node.getClientRects().length > 0) || null;
 }
 
-function useSpotlight(root, step, type, omit) {
+function useSpotlight(root, step, type, omit, allowUnanchored) {
   const [placement, setPlacement] = useState(null);
   useEffect(() => {
     if (!step || !root.current) return undefined;
@@ -82,7 +85,7 @@ function useSpotlight(root, step, type, omit) {
           setPlacement(null);
           // Briefly wait for React to commit navigation, and let the user
           // advance immediately if data is slow.
-          if (ready) missing = setTimeout(() => omit(step.id), 160);
+          if (ready && !allowUnanchored) missing = setTimeout(() => omit(step.id), 160);
           return;
         }
         const size = `${window.innerWidth}x${window.innerHeight}`;
@@ -118,7 +121,7 @@ function useSpotlight(root, step, type, omit) {
       window.removeEventListener('resize', update);
       window.removeEventListener('scroll', update, true);
     };
-  }, [root, step, type, omit]);
+  }, [root, step, type, omit, allowUnanchored]);
   return placement?.id === step?.id ? placement : null;
 }
 
@@ -138,7 +141,7 @@ function panelPosition(rect) {
 
 function TourOverlay({ root, run, type, texts, extras, omit, onMove, onPause, onFinish }) {
   const step = run.items[run.index];
-  const rect = useSpotlight(root, step, type, omit);
+  const rect = useSpotlight(root, step, type, omit, run.allowUnanchored);
   const heading = useRef(null);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -163,10 +166,10 @@ function TourOverlay({ root, run, type, texts, extras, omit, onMove, onPause, on
     <section role="dialog" aria-labelledby="guided-tour-title" aria-describedby={step ? 'guided-tour-copy' : undefined} key={step?.id || "finish"} className={`tour-dialog ${direction}`} style={box}>
       <div className="tour-dialog-body">
         <div className="tour-dialog-top">
-          {step && <span className="tour-count">{run.index + 1} of {run.items.length}</span>}
+          <span className="tour-count">{run.guideName}{step ? ` · ${run.index + 1} of ${run.items.length}` : ''}</span>
           <button type="button" className="tour-icon" onClick={onPause} aria-label="Pause tour"><X size={17} aria-hidden="true" /></button>
         </div>
-        <h2 id="guided-tour-title" ref={heading} tabIndex={-1}>{step ? (texts[step.id]?.title || 'Guided tour') : 'You’re all set! 🎉'}</h2>
+        <h2 id="guided-tour-title" ref={heading} tabIndex={-1}>{step ? (texts[step.id]?.title || 'Guided tour') : 'Guide complete'}</h2>
         {step && <p id="guided-tour-copy">{copy?.text}</p>}
         {rect?.example && <div className="tour-example"><span className="tour-example-tick"><Check size={17} aria-hidden="true" /></span><div><strong>Example · Attendance marked</strong><small>4 Nov · 9:02 AM IST</small></div></div>}
         {!step && !run.optional && extras.length > 0 && <div className="tour-extras" aria-label="Optional guides">
@@ -192,7 +195,6 @@ export function ReplayTourButton() {
 export default function GuidedTour({ user, workday, children }) {
   const { data, progress, fresh, refresh, save, claim } = useTourSession(user);
   const [run, setRun] = useState(null);
-  const [loadError, setLoadError] = useState('');
   const hideKey = `guided-tour:${user?.uid}:hidden-on`;
   const [hideDay, setHideDay] = useState(() => readTourValue(hideKey));
   const [day, setDay] = useState(() => indiaDay(Date.now()));
@@ -200,8 +202,11 @@ export default function GuidedTour({ user, workday, children }) {
   const origin = useRef(null);
   const auto = useRef(false);
   const engaged = useRef(false);
-  const dock = Boolean(user && data?.bottomTab);
-  const currentPlan = plan(data?.role, workday, dock);
+  const role = user?.role === 'committee' ? 'hr' : user?.role === 'attendance-viewer' ? 'viewer' : 'employee';
+  const guideName = role === 'hr' ? 'HR guide' : 'Attendance guide';
+  const dock = Boolean(user && data?.bottomTab !== false);
+  const currentPlan = plan(role, workday, dock);
+  const texts = { ...bundledTour[role], ...data?.steps };
   const { type, main, extras } = currentPlan;
   const first = main[0]?.id;
 
@@ -218,9 +223,9 @@ export default function GuidedTour({ user, workday, children }) {
     auto.current = true;
     claim(first).then(started => {
       if (!started || engaged.current) return;
-      setRun({ items: main, index: 0, track: true });
+      setRun({ items: main, index: 0, track: true, guideName });
     }).catch(() => {});
-  }, [fresh, first, progress?.status, claim, main]);
+  }, [fresh, first, progress?.status, claim, main, guideName]);
 
   const pause = useCallback((restore = true) => {
     setRun(null);
@@ -230,23 +235,15 @@ export default function GuidedTour({ user, workday, children }) {
     });
   }, []);
 
-  async function open(replay = false) {
+  function open(replay = false) {
     engaged.current = true;
     origin.current = document.activeElement;
-    setLoadError('');
-    let available = data;
-    if (!available) {
-      try { available = await refresh(); }
-      catch { setLoadError('Connect to the server to open the guided tour.'); return; }
-    }
-    if (!available) return;
-    const current = plan(available.role, workday, available.bottomTab);
-    const status = progress || available.progress;
-    const track = ['new', 'in-progress'].includes(status.status);
-    const found = !replay && track ? current.main.findIndex(item => item.id === status.step) : -1;
+    if (!user || !main.length) return;
+    const track = !replay && ['new', 'in-progress'].includes(progress?.status || 'new');
+    const found = track ? main.findIndex(item => item.id === progress?.step) : -1;
     const index = Math.max(0, found);
-    if (track) save('progress', current.main[index].id);
-    setRun({ items: current.main, index, track });
+    if (track) save('progress', main[index].id);
+    setRun({ items: main, index, track, allowUnanchored: replay || !data, guideName });
   }
 
   useEffect(() => {
@@ -268,7 +265,7 @@ export default function GuidedTour({ user, workday, children }) {
 
   function finish(action, optional) {
     if (run.track) save(action, run.items[Math.min(run.index, run.items.length - 1)]?.id || null);
-    if (optional) setRun({ items: [optional], index: 0, track: false, optional: true });
+    if (optional) setRun({ items: [optional], index: 0, track: false, optional: true, allowUnanchored: true, guideName });
     else pause();
   }
 
@@ -287,13 +284,12 @@ export default function GuidedTour({ user, workday, children }) {
       {dock && <aside className="tour-dock" data-tour="tour-dock" aria-label="Guided tour">
         {hideDay === day ? <button type="button" className="tour-icon tour-mini" onClick={() => open()} aria-label="Open guided tour"><CircleHelp size={21} aria-hidden="true" /></button>
           : <div className="tour-launcher">
-            <Lightbulb size={17} aria-hidden="true" /><span>Want to know how to use the application?</span>
+            <Lightbulb size={17} aria-hidden="true" /><span>{guideName}</span>
             <button type="button" className="tour-primary" onClick={() => open()}>{progress?.status === 'in-progress' ? 'Resume tour' : 'Show me'}</button>
             <button type="button" className="tour-icon" aria-label="Hide for today" title="Hide for today" onClick={() => { storeTourValue(hideKey, day); setHideDay(day); }}><X size={16} aria-hidden="true" /></button>
           </div>}
       </aside>}
-      {loadError && <p className="tour-load-error" role="status">{loadError}</p>}
-      {run && data && <TourOverlay root={root} run={run} type={type} texts={data.steps} extras={extras} omit={omit} onMove={move} onPause={() => pause()} onFinish={finish} />}
+      {run && <TourOverlay root={root} run={run} type={type} texts={texts} extras={extras} omit={omit} onMove={move} onPause={() => pause()} onFinish={finish} />}
     </div>
   </TourContext.Provider>;
 }

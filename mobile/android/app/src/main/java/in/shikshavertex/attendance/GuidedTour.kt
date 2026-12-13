@@ -24,7 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-private data class TourLesson(val id: String, val target: String = id, val history: Boolean = false)
+private data class TourLesson(val id: String, val target: String? = id, val history: Boolean = false)
 private data class TourRun(val lessons: List<TourLesson>, val index: Int, val track: Boolean, val optional: Boolean = false) {
     val current get() = lessons.getOrNull(index)
 }
@@ -42,6 +42,9 @@ internal class GuidedTour(
     private val canStart: () -> Boolean,
     private val workday: Boolean = true,
     private val role: String = "employee",
+    private val legacyService: Boolean = false,
+    private val showDock: Boolean = true,
+    private val standalone: Boolean = false,
 ) {
     private val ui = AttendanceUi(activity)
     private val store = SecureWorkdayStore(activity)
@@ -53,7 +56,14 @@ internal class GuidedTour(
     private val paper = Color.WHITE
     private val soft = Color.rgb(248, 248, 248)
     private val line = AttendanceUi.BORDER
-    private val extras = if (workday) listOf(TourLesson("office-help", "profile"), TourLesson("check-out"), TourLesson("correction", history = true)) else emptyList()
+    private val bundled = activity.assets.open("attendance-guide.json").bufferedReader().use { JSONObject(it.readText()).getJSONObject(role) }
+    private val extras = if (workday && role == "employee") buildList {
+        add(TourLesson("office-help", "profile"))
+        if (!legacyService) {
+            add(TourLesson("check-out"))
+            add(TourLesson("correction", history = true))
+        }
+    } else emptyList()
     private var data = localJson(cacheKey)?.takeIf { it.optString("role") == role }
     private var queued = localJson(pendingKey)
     private var loading: Job? = null
@@ -62,7 +72,6 @@ internal class GuidedTour(
     private var run: TourRun? = null
     private var attempted = false
     private var engaged = false
-    private var waitingToOpen: Boolean? = null
     private var fresh = false
     private var lastWrite: JSONObject? = null
     private var launcherDay = ""
@@ -95,7 +104,7 @@ internal class GuidedTour(
             override fun onViewAttachedToWindow(view: View) {
                 activity.onBackPressedDispatcher.addCallback(activity, back)
                 host.viewTreeObserver.addOnPreDrawListener(position)
-                refresh()
+                if (!standalone) refresh()
             }
             override fun onViewDetachedFromWindow(view: View) {
                 if (host.viewTreeObserver.isAlive) host.viewTreeObserver.removeOnPreDrawListener(position)
@@ -105,7 +114,10 @@ internal class GuidedTour(
     }
 
     private fun localJson(key: String) = store.get(key)?.let { runCatching { JSONObject(it) }.getOrNull() }
-    private fun content(id: String) = data?.optJSONObject("steps")?.optJSONObject(id)
+    private fun content(id: String): JSONObject = data?.optJSONObject("steps")?.optJSONObject(id)
+        ?.takeIf { it.optString("title").isNotBlank() && it.optString("text").isNotBlank() }
+        ?: bundled.optJSONObject(id) ?: bundled.getJSONObject(if (role == "hr") "today" else "help")
+    private fun dockEnabled() = showDock && data?.optBoolean("bottomTab", true) != false
     private fun status(): String {
         val server = data?.optJSONObject("progress")?.optString("status") ?: "new"
         if (server == "completed" || server == "skipped") return server
@@ -116,7 +128,7 @@ internal class GuidedTour(
     private fun available() = host.isAttachedToWindow && FirebaseAuth.getInstance().currentUser?.uid == uid
 
     fun refresh() {
-        if (!available() || loading?.isActive == true) return
+        if (standalone || !available() || loading?.isActive == true) return
         loading = activity.lifecycleScope.launch {
             try {
                 val priorWrite = lastWrite
@@ -127,17 +139,11 @@ internal class GuidedTour(
                 store.put(cacheKey, data?.toString())
                 fresh = data != null
                 renderDock()
-                val requested = waitingToOpen
-                waitingToOpen = null
-                if (requested != null && data != null) open(requested) else tryAutomatic()
+                tryAutomatic()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
-                if (waitingToOpen != null && available()) {
-                    waitingToOpen = null
-                    android.widget.Toast.makeText(activity, "Connect to the server and reopen the guide.", android.widget.Toast.LENGTH_SHORT).show()
-                }
                 if (error is ApiException && error.status in listOf(401, 403)) {
-                    data = null; fresh = false; store.put(cacheKey, null); pause(false); renderDock()
+                    data = null; fresh = false; store.put(cacheKey, null); renderDock()
                 }
             } finally { flush() }
         }
@@ -176,7 +182,7 @@ internal class GuidedTour(
     }
 
     private fun flush() {
-        if (!available() || queued == null || writing?.isActive == true || SystemClock.elapsedRealtime() < retryAfter) return
+        if (standalone || data == null || !available() || queued == null || writing?.isActive == true || SystemClock.elapsedRealtime() < retryAfter) return
         writing = activity.lifecycleScope.launch {
             try {
                 while (FirebaseAuth.getInstance().currentUser?.uid == uid) {
@@ -205,25 +211,21 @@ internal class GuidedTour(
 
     private fun lessons() = buildList {
         when {
-            workday -> addAll(listOf(TourLesson("profile"), TourLesson("check-in"), TourLesson("confirmation"), TourLesson("history")))
-            role == "hr" -> addAll(listOf(TourLesson("session-reports", "reports"), TourLesson("approvals")))
+            role == "hr" && workday -> addAll(listOf("today", "summary", "register", "cell", "export", "employees", "approvals", "requests", "reports", "settings").map { TourLesson(it, null) })
+            role == "hr" -> addAll(listOf(TourLesson("session-reports", "reports"), TourLesson("session-controls", "approvals"), TourLesson("approvals", "approvals")))
+            workday -> addAll(listOf(TourLesson("profile"), TourLesson("profile-photo", "profile-settings"), TourLesson("passkey", "profile-settings"), TourLesson("check-in"), TourLesson("confirmation"), TourLesson("history")))
             else -> addAll(listOf(TourLesson("profile"), TourLesson("session-check-in", "check-in"), TourLesson("session-history", "history")))
         }
-        if (data?.optBoolean("bottomTab") == true) add(TourLesson("help"))
+        if (dockEnabled() && role != "hr") add(TourLesson("help"))
     }
 
     fun open(replay: Boolean = false) {
         engaged = true
         origin = activity.currentFocus
-        if (data == null) {
-            waitingToOpen = replay
-            refresh()
-            return
-        }
         val items = lessons()
-        val track = status() in listOf("new", "in-progress")
+        val track = !replay && !standalone && status() in listOf("new", "in-progress")
         val lastStep = queued?.optString("step") ?: data?.optJSONObject("progress")?.optString("step")
-        val index = if (replay || !track) 0 else items.indexOfFirst { it.id == lastStep }.coerceAtLeast(0)
+        val index = if (!track) 0 else items.indexOfFirst { it.id == lastStep }.coerceAtLeast(0)
         run = TourRun(items, index, track)
         if (track) save("progress", items[index].id)
         present()
@@ -264,7 +266,7 @@ internal class GuidedTour(
     private fun renderDock() {
         launcherDay = Workday.date()
         dockRow.removeAllViews()
-        dockRow.visibility = if (data?.optBoolean("bottomTab") == true) View.VISIBLE else View.GONE
+        dockRow.visibility = if (dockEnabled()) View.VISIBLE else View.GONE
         if (dockRow.visibility != View.VISIBLE) return
         if (prefs.getString(hiddenKey, null) == launcherDay) {
             dockRow.setBackgroundColor(Color.TRANSPARENT)
@@ -272,7 +274,7 @@ internal class GuidedTour(
             return
         }
         dockRow.setBackgroundColor(soft)
-        val message = ui.text("💡 Want to know how to use the application?", 12f, ink)
+        val message = ui.text(if (role == "hr") "HR guide" else "Attendance guide", 12f, ink, true)
         dockRow.addView(message, LinearLayout.LayoutParams(0, -2, 1f))
         dockRow.addView(button(if (status() == "in-progress") "Resume tour" else "Show me", primary = true) { open() })
         dockRow.addView(button("✕") {
@@ -285,9 +287,9 @@ internal class GuidedTour(
         var current = run ?: return
         val step = current.current
         if (step != null) {
-            navigate(step.history)
+            if (!step.history || fresh && current.track) navigate(step.history)
             anchor = target(step)
-            if (anchor == null) {
+            if (anchor == null && step.id == "help" && !dockEnabled()) {
                 current = current.copy(lessons = current.lessons.toMutableList().apply { removeAt(current.index) })
                 run = current
                 present()
@@ -303,20 +305,22 @@ internal class GuidedTour(
             background = ui.rounded(paper, line, 14)
         }
         val top = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
-        val count = if (step == null) "" else "${current.index + 1} of ${current.lessons.size}"
+        val guideName = if (role == "hr") "HR guide" else "Attendance guide"
+        val count = if (step == null) guideName else "$guideName · ${current.index + 1} of ${current.lessons.size}"
         top.addView(ui.text(count, 12f, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(button("✕") { pause() }.apply { contentDescription = "Pause tour" })
         card.addView(top)
-        val title = if (step == null) "You’re all set! 🎉" else content(step.id)?.optString("title").orEmpty()
+        val title = if (step == null) "Guide complete" else content(step.id).getString("title")
         val heading = ui.text(title, 19f, ink, true).apply { isFocusableInTouchMode = true; setAccessibilityHeading(true) }
         card.addView(heading)
         if (step != null) {
             val copy = when {
+                step.id == "check-in" && legacyService -> "check-in-legacy"
                 step.id == "check-in" && wifiRequired() -> "check-in-wifi"
                 step.id == "office-help" && !wifiRequired() -> "location-help"
                 else -> step.id
             }
-            card.addView(ui.text(content(copy)?.optString("text").orEmpty(), 14f, ink).apply {
+            card.addView(ui.text(content(copy).getString("text"), 14f, ink).apply {
                 setPadding(0, ui.dp(7), 0, ui.dp(9))
             })
             if (step.id == "confirmation" && !hasReceipt()) card.addView(ui.text("✓  Example · Attendance marked\n    4 Nov · 9:02 AM IST", 13f, ink, true).apply {
@@ -324,7 +328,7 @@ internal class GuidedTour(
                 setPadding(ui.dp(9), ui.dp(6), ui.dp(9), ui.dp(6))
             })
         } else if (!current.optional) extras.forEach { extra ->
-            card.addView(button(content(extra.id)?.optString("title").orEmpty()) { finish("completed", extra) })
+            card.addView(button(content(extra.id).getString("title")) { finish("completed", extra) })
         }
 
         val controls = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
@@ -342,15 +346,15 @@ internal class GuidedTour(
             panel.animate().alpha(1f).setDuration(160).start()
         }
         heading.requestFocus()
-        val announcement = listOf(count, title, if (step == null) "" else content(step.id)?.optString("text").orEmpty())
+        val announcement = listOf(count, title, if (step == null) "" else content(step.id).getString("text"))
             .filter { it.isNotBlank() }.joinToString(". ")
         panel.announceForAccessibility(announcement)
     }
 
     private fun target(step: TourLesson): View? = when (step.id) {
         "help" -> dockRow.takeIf { it.visibility == View.VISIBLE }
-        "check-out" -> findAnchor(step.target) ?: findAnchor("profile")
-        else -> findAnchor(step.target)?.takeIf { it.isShown }
+        "check-out" -> findAnchor("check-out") ?: findAnchor("profile")
+        else -> step.target?.let(findAnchor)?.takeIf { it.isShown }
     }
 
     private fun placePanel() {

@@ -15,6 +15,7 @@ on:
     paths:
       - '.github/workflows/build-attendance-apk.yml'
       - 'mobile/android/**'
+      - 'client/src/guide-content/**'
       - 'scripts/android/**'
 
 concurrency:
