@@ -1,6 +1,11 @@
 name: Build attendance APK
 on:
   workflow_dispatch:
+    inputs:
+      publish_preview:
+        description: Publish a signed preview APK without making it the employee update
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -149,7 +154,7 @@ jobs:
   publish:
     name: Publish verified APK download
     needs: build
-    if: needs.build.result == 'success' && needs.build.outputs.signed == 'true' && github.ref == 'refs/heads/main'
+    if: needs.build.result == 'success' && needs.build.outputs.signed == 'true' && (github.ref == 'refs/heads/main' || inputs.publish_preview)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -178,10 +183,30 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PUBLISH_PREVIEW: ${{ inputs.publish_preview }}
         run: |
           set -euo pipefail
           version="$(jq -er '.versionName' release/attendance-update.json)"
           code="$(jq -er '.versionCode' release/attendance-update.json)"
+          if [ "$PUBLISH_PREVIEW" = 'true' ]; then
+            preview_tag="attendance-preview-v${version}-${GITHUB_SHA:0:7}"
+            preview_state="$(gh release view "$preview_tag" --json isDraft --jq .isDraft 2>/dev/null || true)"
+            preview_assets=(release/attendance.apk release/SHA256SUMS release/certificate.txt release/build-info.txt)
+            if [ "$preview_state" = 'true' ]; then
+              gh release upload "$preview_tag" "${preview_assets[@]}" --clobber
+            elif [ "$preview_state" != 'false' ]; then
+              gh release create "$preview_tag" "${preview_assets[@]}" --target "$GITHUB_SHA" \
+                --title "Shikshavertex Attendance $version test build" \
+                --notes "Signed Android installer for testing. This preview connects to the current hosted service and does not change the employee update channel." \
+                --draft --prerelease --latest=false
+            fi
+            if [ "$preview_state" != 'false' ]; then
+              gh release edit "$preview_tag" --draft=false --prerelease --latest=false
+            fi
+            printf 'Test APK: https://github.com/%s/releases/download/%s/attendance.apk\n' "$GITHUB_REPOSITORY" "$preview_tag" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [ "$GITHUB_REF" = 'refs/heads/main' ]
           release_tag="attendance-v${version}-${GITHUB_SHA:0:7}"
           existing="$(gh release view "$release_tag" --json isDraft --jq .isDraft 2>/dev/null || true)"
           if [ "$existing" = 'false' ]; then
