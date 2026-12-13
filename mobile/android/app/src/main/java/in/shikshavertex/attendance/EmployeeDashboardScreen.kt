@@ -98,7 +98,6 @@ class EmployeeDashboardScreen(
     private lateinit var submitHelp: TextView
     private lateinit var receiptContainer: LinearLayout
     private lateinit var checkInControls: LinearLayout
-    private lateinit var sharingCard: LocationSharingCard
     private var selectedSessionId: String? = null
     private var renderedReceipt: String? = null
     private var verifying = false
@@ -136,7 +135,6 @@ class EmployeeDashboardScreen(
         message.visibility = View.GONE
         body.addView(message)
         buildCheckIn()
-        buildSharing()
         actionButton(body, "Sign out", action = actions.onSignOut)
         ui.space(body, 16)
         buildStickyAction()
@@ -389,11 +387,6 @@ class EmployeeDashboardScreen(
         }
     }
 
-    private fun buildSharing() {
-        sharingCard = LocationSharingCard(context, body, model.employeeUid, model.sharingSnapshot,
-            LocationSharingActions(actions.onStartSharing, actions.onStopSharing, actions.onMovementReport))
-    }
-
     private fun selectedSession(): DashboardSession? = if (::sessions.isInitialized) model.events.getOrNull(sessions.selectedItemPosition - 1) else null
     private fun gate() = EmployeePresentation.checkInGate(model, selectedSession()?.id,
         ::statement.isInitialized && statement.isChecked, refreshRequired)
@@ -449,7 +442,7 @@ class EmployeeDashboardScreen(
 
     private fun applyEnabled() { enabled.forEach { (view, available) -> view.isEnabled = !busy && available() } }
 
-    fun setBusy(value: Boolean) { busy = value; updateSelection(); feedback.setBusy(value); sharingCard.setBusy(value) }
+    fun setBusy(value: Boolean) { busy = value; updateSelection(); feedback.setBusy(value) }
     fun showMessage(value: String) {
         message.setTextColor(AttendanceUi.RED)
         message.text = value
@@ -464,5 +457,4 @@ class EmployeeDashboardScreen(
         message.visibility = if (value.isBlank()) View.GONE else View.VISIBLE
         if (value.isNotBlank()) message.doOnLayout { it.requestRectangleOnScreen(android.graphics.Rect(0, 0, it.width, it.height), true) }
     }
-    fun updateSharing(value: SharingSnapshot) { sharingCard.update(value) }
 }

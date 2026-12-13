@@ -25,6 +25,7 @@ import androidx.lifecycle.lifecycleScope
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -63,6 +64,8 @@ class DailyAttendanceScreen(
     private var today = initial
     private var month = YearMonth.parse(today.getString("date").take(7))
     private var offset = initial.optLong("serverTime", System.currentTimeMillis()) - initial.optLong("receivedAt", System.currentTimeMillis())
+    private var captureJob: Job? = null
+    private var retryAfterWifiSettings: String? = null
     private var working = false
     private var onHistory = false
     private var calendar = false
@@ -170,7 +173,10 @@ class DailyAttendanceScreen(
         if (!checkedOut && record?.optString("status") != "Leave") button(if (checkedIn) "Mark check-out" else "Tap here to mark your attendance today", true) {
             requestMark(if (checkedIn) "out" else "in")
         }.isEnabled = !working && !pending
-        if (feedback.contains("Wi-Fi", true) && !working) button("Connect to office Wi-Fi") { activity.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+        if (feedback.contains("Wi-Fi", true) && !working) button("Connect to office Wi-Fi") {
+            retryAfterWifiSettings = if (checkedIn) "out" else "in"
+            activity.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+        }
         if (feedback.contains("location", true) && !working) button("Open location settings") { activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))) }
         button("Refresh attendance") { refresh() }.isEnabled = !working
         button("Attendance history") { onHistory = true; loadHistory() }.isEnabled = !working
@@ -198,9 +204,16 @@ class DailyAttendanceScreen(
     private fun isModifiedDevice() = Build.TAGS?.contains("test-keys") == true ||
         listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/sbin/.magisk").any { File(it).exists() }
 
+    fun pauseCapture() { captureJob?.cancel() }
+    fun resumeFromWifiSettings() {
+        val kind = retryAfterWifiSettings ?: return
+        retryAfterWifiSettings = null
+        if (root.isAttachedToWindow) root.post { requestMark(kind) }
+    }
+
     private fun capture(kind: String, confirmed: Boolean) {
         if (working || FirebaseAuth.getInstance().currentUser?.uid != uid) return
-        scope.launch {
+        captureJob = scope.launch {
             working = true; markSuccess = false; feedback = "Checking Wi-Fi..."; home()
             try {
                 val date = today.getString("date")

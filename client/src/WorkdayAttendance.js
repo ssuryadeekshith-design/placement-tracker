@@ -89,12 +89,12 @@ export default function WorkdayAttendance({ user, onRecorded }) {
     try { await api.put('/workday/photo', { photo: await workdayPhoto(file) }); await load(); }
     catch (e) { setError(message(e)); }
   }
-  return <div className="workday-shell">
+  return <div className="workday-shell" id="my-check-in">
     <nav className="workday-tabs" aria-label="Personal attendance tabs">
       <button type="button" aria-pressed={view === 'today'} onClick={() => setView('today')}>Today</button>
       <button type="button" aria-pressed={view === 'history'} onClick={() => setView('history')}>History</button>
     </nav>
-    {view === 'today' ? <section id="my-check-in" className="workday-home">
+    {view === 'today' ? <section className="workday-home">
       <div className={`workday-avatar ${celebrate ? 'workday-animate' : ''}`}>
         {today?.photo ? <img src={today.photo} alt="" /> : <UserRound size={48} aria-hidden="true" />}
         {record?.checkIn && <span aria-label="Attendance marked"><Check size={19} /></span>}

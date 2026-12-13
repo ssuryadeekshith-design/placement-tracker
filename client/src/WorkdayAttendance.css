@@ -1,3 +1,4 @@
+.workspace-layout.workday-personal { display:block; max-width:720px; margin:0 auto; }
 .workday-shell, .workday-admin { --surface:#fff; --text:#172845; --soft:#eaf2ff; --line:#c4d4ee; --accent:#1758ce; color:var(--text); background:var(--surface); border:1px solid var(--line); border-radius:20px; padding:clamp(14px,4vw,30px); }
 .workday-tabs, .workday-history-controls, .workday-summary { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
 .workday-tabs { border-bottom:1px solid var(--line); padding-bottom:12px; }
