@@ -26,6 +26,7 @@ async function fixture(t, extra = {}, venueOverrides = {}, access = { required: 
   const tokens = {
     alice: { uid: 'alice', email: ALICE, email_verified: true, name: 'Supriti' },
     hr: { uid: 'hr', email: 'hr@shikshavertex.in', email_verified: true },
+    abhimanyu: { uid: 'abhimanyu', email: 'hr_abhimanyu@shikshavertex.in', email_verified: true },
     kowshik: { uid: 'kowshik', email: 'hr_kowshik@shikshavertex.in', email_verified: true },
     hire: { uid: 'hire', email: 'new.employee@shikshavertex.in', email_verified: true },
     hire2: { uid: 'hire2', email: 'second.employee@shikshavertex.in', email_verified: true },
@@ -130,7 +131,7 @@ test('Surya gains the same HR role while existing employee, device and viewer bi
   const profile = f.db.dump()['Users/surya'];
   const viewer = f.db.dump()[`AttendanceViewers/${email}`];
   const devices = Object.entries(f.db.dump()).filter(([key]) => key.startsWith('Devices/'));
-  f.config.additionalHrAdminEmails = loadConfig({}).additionalHrAdminEmails;
+  f.config.additionalHrAdminEmails = loadConfig({ HR_ADDITIONAL_ADMIN_EMAILS: email }).additionalHrAdminEmails;
   const refresh = await f.request('/session', { token: 'surya', cookie: previous.cookie, body: {} });
   assert.equal(refresh.status, 401); assert.equal(refresh.data.code, 'TOKEN_REFRESH_REQUIRED');
   const administrator = await f.session('surya', previous.cookie);
@@ -739,4 +740,30 @@ test('HR manual-target metadata distinguishes approved employees from viewer-onl
   const updated = await f.request('/students', { token: 'committee', cookie: admin.cookie });
   assert.equal(updated.data.find(user => user.uid === 'alice').attendanceEligible, false);
   assert.equal(updated.data.some(user => user.uid === 'pallavi'), true);
+});
+
+test('HR attendance amendment endpoint denies employees and viewers and preserves check-in', async t => {
+  const f = await fixture(t, { 'AttendanceLogs/record': { uid: 'alice', email: ALICE, eventId: 'current', timestamp: new Date(START - 3600000).toISOString(), method: 'self' } });
+  const employee = await f.session();
+  const body = { halfDayLeave: 'morning', departureTime: new Date(START).toISOString(), reason: 'Approved by HR' };
+  assert.equal((await f.request('/attendance/record', { method: 'PATCH', cookie: employee.cookie, body })).status, 403);
+  const admin = await f.session('committee');
+  const saved = await f.request('/attendance/record', { method: 'PATCH', token: 'committee', cookie: admin.cookie, body });
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.equal(saved.data.attendance.timestamp, new Date(START - 3600000).toISOString());
+  f.config.attendanceViewerEmails = ['hr_pallavi@shikshavertex.in'];
+  const viewer = await f.session('pallavi');
+  assert.equal((await f.request('/attendance/record', { method: 'PATCH', token: 'pallavi', cookie: viewer.cookie, body })).status, 403);
+  assert.equal((await f.db.collection('AttendanceAudit').get()).docs.length, 1);
+});
+
+
+test('Abhimanyu is configured as HR and receives the verified one-time administrator grant', async t => {
+  const f = await fixture(t);
+  f.config.additionalHrAdminEmails = loadConfig({}).additionalHrAdminEmails;
+  const first = await f.request('/session', { token: 'abhimanyu', body: {} });
+  assert.equal(first.status, 401); assert.equal(first.data.code, 'TOKEN_REFRESH_REQUIRED');
+  const admin = await f.session('abhimanyu');
+  assert.equal(admin.data.user.role, 'committee');
+  assert.equal((await f.request('/employees', { token: 'abhimanyu', cookie: admin.cookie })).status, 200);
 });

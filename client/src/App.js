@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import AttendanceDashboard from './AttendanceDashboard';
 import History from './AttendanceHistory';
+import HelpChat from './HelpChat';
 import Committee from './HrCommandCenter';
 import {
   createUserWithEmailAndPassword, onAuthStateChanged, reload,
@@ -257,15 +258,15 @@ function AccountApp() {
             : !session && approvalRequired ? <EmployeeApplication email={firebaseUser.email} onApproved={retryApprovedSession} />
               : !session ? <section className="card auth-card"><h2>Account access unavailable</h2><p>Your account could not be registered for attendance. Check the message above or contact HR.</p><button className="secondary" onClick={() => establishSession(firebaseUser)} disabled={busy}>Try again</button></section>
               : <div className="workspace-layout"><WorkspaceNavigation user={session.user} committee={committee} /><div className="workspace-content">
-                {(session.user.role === 'attendance-viewer' || committee) && <div id="all-attendance" className="workspace-section"><AttendanceDashboard key={session.user.uid} revision={reportRevision} /></div>}
+                {(session.user.role === 'attendance-viewer' || committee) && <div id="all-attendance" className="workspace-section"><AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit={committee} /></div>}
                 {committee && <><div id="hr-directory" className="workspace-section"><EmployeeAdministration onChanged={accountsChanged} /></div><div id="hr-controls" className="workspace-section"><Committee venue={session.venue} events={events} logs={summary.logs} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></div></>}
                 {session.user.role !== 'attendance-viewer' && <><section id="my-check-in" className="workspace-section"><Venue venue={session.venue} /><CheckIn key={session.user.uid} employeeUid={session.user.uid} onRecorded={recorded} events={events} logs={ownLogs} venue={session.venue} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></section>
                   <section id="my-history" className="card workspace-section"><div className="section-heading"><div className="icon-box"><CalendarDays aria-hidden="true" /></div><div><h2>Your attendance</h2><p>Your original recorded session check-ins.</p></div></div><History logs={ownLogs} events={events} /></section></>}
-                {session.user.canViewAllAttendance && !committee && session.user.role !== 'attendance-viewer' && <div id="all-attendance" className="workspace-section"><AttendanceDashboard key={session.user.uid} revision={reportRevision} /></div>}
+                {session.user.canViewAllAttendance && !committee && session.user.role !== 'attendance-viewer' && <div id="all-attendance" className="workspace-section"><AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit={committee} /></div>}
                 {session.user.role !== 'attendance-viewer' && <div id="movement-report" className="workspace-section"><DailyReport key={session.user.uid} user={session.user} accountsRevision={accountsRevision} /></div>}
                 <p className="privacy-note"><ShieldCheck size={17} aria-hidden="true" />This browser is registered to {session.user.email}. Location is checked when you submit attendance, not when you open the app. Signing out preserves the browser binding.</p>
               </div></div>}
     </main><footer>Shikshavertex · Employee attendance workspace · Times shown in India time</footer>
   </div>;
 }
-export default function App() { return <VenueGate><AccountApp /></VenueGate>; }
+export default function App() { return <><VenueGate><AccountApp /></VenueGate><HelpChat /></>; }

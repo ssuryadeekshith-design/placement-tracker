@@ -28,6 +28,8 @@ data class DashboardReceipt(
     val phoneVerified: Boolean = false,
     val venueWifiObserved: Boolean = false,
     val venueLocationVerified: Boolean = false,
+    val departureTime: String = "",
+    val halfDayLeave: String = "",
 )
 
 data class EmployeeDashboardModel(
@@ -409,7 +411,7 @@ class EmployeeDashboardScreen(
         dataNotice.visibility = if (refreshRequired || model.loadedDate != Workday.date()) View.VISIBLE else View.GONE
 
         checkInControls.visibility = if (receipt == null) View.VISIBLE else View.GONE
-        val receiptKey = receipt?.let { "${selected?.id}:${it.timestamp}" }
+        val receiptKey = receipt?.let { "${selected?.id}:${it.timestamp}:${it.departureTime}:${it.halfDayLeave}" }
         if (receipt != null && receiptKey != renderedReceipt) {
             renderedReceipt = receiptKey
             receiptContainer.removeAllViews(); verifying = false; feedback.clear()

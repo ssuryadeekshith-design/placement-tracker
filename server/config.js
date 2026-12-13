@@ -53,7 +53,7 @@ function loadConfig(env = process.env) {
         if (!normalized) throw new Error('Invalid WIFI_ATTENDANCE_ALLOWED_IPS');
         return normalized;
     });
-    const bootstrapHrEmail = (env.HR_ADMIN_EMAIL ?? 'hr@shikshavertex.in,hr_abhimanyu@shikshavertex.in,hr_kowshik@shikshavertex.in').trim().toLowerCase();
+    const bootstrapHrEmail = (env.HR_ADMIN_EMAIL ?? 'hr@shikshavertex.in').trim().toLowerCase();
     if (bootstrapHrEmail && !/^[^\s/@]+@shikshavertex\.in$/.test(bootstrapHrEmail)) throw new Error('Invalid HR_ADMIN_EMAIL');
     // Additional administrator explicitly authorized by the application owner.
     // These mailboxes get the same role, after verified ownership, once per UID.

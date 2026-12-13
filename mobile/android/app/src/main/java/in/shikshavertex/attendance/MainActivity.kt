@@ -197,11 +197,34 @@ class MainActivity : FragmentActivity() {
         }
         host.addView(banner,LinearLayout.LayoutParams(-1,-2))
         host.addView(view,LinearLayout.LayoutParams(-1,0,1f))
+        host.addView(android.widget.Button(this).apply {
+            text = "Need help? Chat with guide"
+            setOnClickListener { showHelpChat() }
+        }, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(12) })
         if(edgeToEdge) ViewCompat.setOnApplyWindowInsetsListener(host) { _,insets ->
             val bars=insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            banner.setPadding(dp(16),dp(12)+bars.top,dp(16),dp(12)); insets
+            banner.setPadding(dp(16),dp(12)+bars.top,dp(16),dp(12)); host.setPadding(bars.left,0,bars.right,bars.bottom); insets
         }
         connectionBanner=banner; setContentView(host)
+    }
+
+    private fun showHelpChat() {
+        val topics = arrayOf("Registration", "Email verification", "HR approval", "Check-in", "Attendance history")
+        val answers = arrayOf(
+            "Choose Register, enter your work email and employee details, and create an app password. Already registered? Sign in or reset your password.",
+            "Open the Firebase verification email and follow the link. Check spam, then return and refresh verification. Resend when the cooldown ends.",
+            "After email verification, submit your employee application. HR must approve it before attendance access. Refresh approval status after HR confirms. Contact HR for corrections.",
+            "At the office, connect to Shikshavertex_5G and allow precise location. Choose an open session for today, complete phone verification and check in. Keep the saved receipt; refresh history before retrying an uncertain result.",
+            "Open attendance history for original check-ins in India time. Refresh for current records. HR can record departure and morning or afternoon half-day leave. Contact HR for corrections; a missing record alone does not mean absence."
+        )
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Employee help · automated guide")
+            .setItems(topics) { _, which ->
+                android.app.AlertDialog.Builder(this).setTitle("You: ${topics[which]}")
+                    .setMessage("Guide: ${answers[which]}")
+                    .setPositiveButton("Ask another question") { _, _ -> showHelpChat() }
+                    .setNegativeButton("Close", null).show()
+            }.setNegativeButton("Close", null).show()
     }
 
     private fun runAction(action: suspend () -> Unit) {
@@ -399,7 +422,7 @@ class MainActivity : FragmentActivity() {
         val receipts = savedReceipts.values.filter { it.optString("uid") == uid }.map { record ->
             ReceiptRecord(uid, record.optString("eventId"), record.optString("timestamp"), record.optString("attendanceMode", "legacy"),
                 record.optJSONObject("verification")?.optString("method") == "passkey-user-verification",
-                officeConnectionObserved(record), record.opt("locationVerified") == true)
+                officeConnectionObserved(record), record.opt("locationVerified") == true, record.optString("departureTime", ""), record.optString("halfDayLeave", ""))
         }
         val todayReceipts = EmployeePresentation.receipts(uid, today.map { it.optString("id") }.toSet(), receipts)
         val sessions = today.filter { it.optBoolean("checkInOpen") || todayReceipts.containsKey(it.optString("id")) }

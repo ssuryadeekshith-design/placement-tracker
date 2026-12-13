@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, ShieldCheck } from 'lucide-react';
 import api from './api';
+import AttendanceAmendment from './AttendanceAmendment';
 import AttendanceRangeExport from './AttendanceRangeExport';
 import { attendanceMode } from './AttendanceHistory';
 import { attendanceToday as today, attendanceDateNumber, validAttendanceReport, attendanceTime, attendanceColumns, attendanceCsvRows, attendanceCsvText, downloadAttendanceCsv } from './attendanceReport';
@@ -17,7 +18,7 @@ const matches = (row, query) => {
   return query.trim().toLowerCase().split(/\s+/).filter(Boolean).every(term => text.includes(term));
 };
 
-export default function AttendanceDashboard({ revision = 0 }) {
+export default function AttendanceDashboard({ revision = 0, canEdit = false }) {
   const [date, setDate] = useState(today); const [eventId, setEventId] = useState('');
   const [report, setReport] = useState(null); const [sessions, setSessions] = useState([]);
   const [query, setQuery] = useState(''); const [department, setDepartment] = useState(''); const [team, setTeam] = useState(''); const [status, setStatus] = useState('');
@@ -50,7 +51,7 @@ export default function AttendanceDashboard({ revision = 0 }) {
     catch { setError('The CSV download could not start. Try again or check your browser download settings.'); }
   }
   return <section className="card attendance-dashboard" aria-labelledby="attendance-view-title">
-    <div className="attendance-heading"><div><p className="eyebrow">EMPLOYEE ATTENDANCE</p><h2 id="attendance-view-title">Everyone’s attendance</h2><p>Review recorded check-ins and export attendance. All times use India time.</p></div><span className="attendance-badge attendance-badge-neutral"><ShieldCheck size={14} aria-hidden="true" />Read-only access</span></div>
+    <div className="attendance-heading"><div><p className="eyebrow">EMPLOYEE ATTENDANCE</p><h2 id="attendance-view-title">Everyone’s attendance</h2><p>Review recorded check-ins and export attendance. All times use India time.</p></div><span className="attendance-badge attendance-badge-neutral"><ShieldCheck size={14} aria-hidden="true" />{canEdit ? 'HR access' : 'Read-only access'}</span></div>
     <div className="report-controls attendance-scope">
       <div><label htmlFor="attendance-date">Attendance date</label><input id="attendance-date" type="date" max={today()} required value={date} onChange={e => changeDate(e.target.value)} /></div>
       <div><label htmlFor="attendance-event">Attendance session</label><select id="attendance-event" value={eventId} disabled={loading} onChange={e => changeSession(e.target.value)}><option value="">All sessions on this date</option>{eventId && !sessions.some(event => event.id === eventId) && <option value={eventId}>Selected session unavailable · choose All sessions</option>}{sessions.map(event => <option key={event.id} value={event.id}>{event.title}</option>)}</select></div>
@@ -75,7 +76,7 @@ export default function AttendanceDashboard({ revision = 0 }) {
       {downloadNotice && <p className="attendance-download-notice" role="status">{downloadNotice}</p>}
       <div className="report-table-wrap" role="region" aria-label="All-employees attendance records" tabIndex={0}><table className="report-table"><caption>Recorded check-ins · selected session date {report.date} · original recording times shown in IST</caption><thead><tr><th scope="col">Employee / email</th><th scope="col">Department / team</th><th scope="col">Status</th><th scope="col">Original check-ins · IST</th><th scope="col">Verification mode</th></tr></thead><tbody>{rows.map((row, rowIndex) => <tr key={`${row.email}-${rowIndex}`}>
         <td><strong>{row.name || 'Name not linked'}</strong><span>{row.email || 'Email unavailable'}</span><span>{row.employeeId || 'Employee ID not linked'}</span></td><td>{row.department || 'Department not linked'}<br />{row.team || 'Team not linked'}</td><td><span className={`attendance-badge attendance-badge-${row.status === 'marked' ? 'success' : 'warning'}`}>{row.status === 'marked' ? 'Marked' : 'Not marked yet'}</span></td>
-        <td>{row.checkIns.length ? row.checkIns.map((checkIn, index) => <p key={index}><strong>{checkIn.eventTitle || report.events.find(event => event.id === checkIn.eventId)?.title || 'Attendance session'}</strong><br />{attendanceTime(checkIn.timestamp)}</p>) : 'No check-in recorded'}</td>
+        <td>{row.checkIns.length ? row.checkIns.map((checkIn, index) => <div key={index}><strong>{checkIn.eventTitle || report.events.find(event => event.id === checkIn.eventId)?.title || 'Attendance session'}</strong><br /><span>{attendanceTime(checkIn.timestamp)}</span><br />Departure: {checkIn.departureTime ? attendanceTime(checkIn.departureTime) : 'Not recorded'}<br />Half-day leave: {checkIn.halfDayLeave || 'None'}{checkIn.hrUpdatedAt && <><br />HR updated: {attendanceTime(checkIn.hrUpdatedAt)}</>}{canEdit && checkIn.id && <AttendanceAmendment record={checkIn} date={date} onSaved={load} />}</div>) : 'No check-in recorded'}</td>
         <td>{row.checkIns.length ? row.checkIns.map((checkIn, index) => { const mode = attendanceMode({ ...checkIn, locationVerified: checkIn.locationChecked }); return <div className="attendance-check-evidence" key={index}><span className={`attendance-badge attendance-badge-${mode.tone}`}>{mode.label}</span>{checkIn.phoneVerified === true && <p>Phone passkey verified</p>}{checkIn.venueWifiObserved === true && <p>Office connection observed</p>}</div>; }) : 'No verification record'}</td>
       </tr>)}</tbody></table></div>
       {!rows.length && <p className="empty-state">{report.rows.length ? 'No accounts match these filters.' : 'No accounts or recorded check-ins are available for this date.'}</p>}

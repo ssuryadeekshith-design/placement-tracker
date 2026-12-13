@@ -83,10 +83,23 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await click('Refresh my attendance');await until(`document.querySelector('#my-history tbody')?.innerText.includes('Daily employee attendance')`);
  await assert(`!document.querySelector('#event option[value="${eventId}"]')`,'Confirmed receipt did not prevent a duplicate');await shot('employee');await mobile('employee');
  session=hr;await click('Refresh attendance records');await until(`document.querySelector('.attendance-dashboard tbody')?.innerText.includes('Marked')`);
+ // Exercise the HR form through the real amendment endpoint and audit transaction.
+ await until(`document.querySelector('.attendance-dashboard details summary')`);
+ await evaluate(`[...document.querySelectorAll('.attendance-dashboard summary')].find(el=>el.textContent.includes('HR: update departure')).click()`);
+ await value('.attendance-dashboard details select','afternoon');
+ await value('.attendance-dashboard details input:not([type=time])','Approved afternoon leave');
+ await click('Save HR update');
+ await until(`document.querySelector('.attendance-dashboard tbody')?.innerText.includes('Half-day leave: afternoon')`);
+ const amendedRecord=db.dump()['AttendanceLogs/'+marked.data.attendance.id];
+ const amendmentAudits=Object.entries(db.dump()).filter(([key])=>key.startsWith('AttendanceAudit/'));
+ if(amendedRecord.timestamp!==marked.data.attendance.timestamp || amendmentAudits.length!==1 || amendmentAudits[0][1].operatorUid!=='hr')throw Error('HR update lost original time or audit identity');
+ await click('Need help? Chat with guide');await click('Check-in');
+ await assert(`document.querySelector('.help-messages').innerText.includes('Shikshavertex_5G')`,'Help guide missing check-in instructions');
+ await mobile('help-chat');await click('Close help chat');
  await assert(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Committee attendance override').disabled`,'Browser HR could bypass attendance requirements');
  const duplicate=await nativeFixture('/attendance/manual','hr',{eventId,email:emails.newbie,reason:'Duplicate must preserve original self check-in'});
  if(duplicate.status!==200||duplicate.data.alreadyMarked!==true)throw Error('Duplicate native fixture override changed the original');
- const firstLogs=Object.values(db.dump()).filter(row=>row.uid==='newbie'&&row.eventId===eventId);if(firstLogs.length!==1||firstLogs[0].method!=='self')throw Error('HR duplicate replaced the employee receipt');
+ const firstLogs=Object.entries(db.dump()).filter(([key,row])=>key.startsWith('AttendanceLogs/')&&row.uid==='newbie'&&row.eventId===eventId).map(([,row])=>row);if(firstLogs.length!==1||firstLogs[0].method!=='self')throw Error('HR duplicate replaced the employee receipt');
  const override=await nativeFixture('/attendance/manual','hr',{eventId,email:emails.hr,reason:'Identity confirmed for fixture manual attendance'});
  if(override.status!==200)throw Error('Native operator fixture could not record audited override');
  await evaluate(`document.querySelector('[aria-label="Refresh attendance sessions"]').click()`);await until(`document.querySelector('[aria-label="Manual attendance override audit"]')?.innerText.includes('Administrator UID: hr')`);
@@ -98,5 +111,5 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await until(`[...document.querySelectorAll('.brand-logo,.onboarding-art img')].every(image=>image.complete&&image.naturalWidth>0)`);
  await shot('sign-in');await mobile('sign-in');
  await evaluate(`document.querySelectorAll('.tabs button')[1].click()`);await until(`document.querySelector('.auth-card h2')?.innerText==='Create your account'`);await shot('registration');await mobile('registration');
- console.log('Full-app integration passed: private HR file import with explicit confirmation and no login grant, workspace opens without a location gate, browser check-in blocked, offsite native fixture rejected, matching location/connection fixture accepted, real API/session cookies, unapproved request -> explicit HR profile approval -> employee check-in -> personal history, shared report/session/member-list refresh with filters preserved, immutable duplicate override, saved manual audit, empty movement evidence, viewer-only controls/revocation and sign-out binding. Firebase Auth is a local provider fixture; biometrics are disabled only in this in-memory test, and native location/connection evidence is synthetic. This does not validate physical phone sensors. No real emails, Firebase or employee records changed.');
+ console.log('Full-app integration passed: private HR file import with explicit confirmation and no login grant, workspace opens without a location gate, browser check-in blocked, offsite native fixture rejected, matching location/connection fixture accepted, real API/session cookies, unapproved request -> explicit HR profile approval -> employee check-in -> personal history, shared report/session/member-list refresh with filters preserved, immutable duplicate override, saved manual audit, HR half-day amendment with immutable timestamp and operator audit, help-chat mobile layouts, empty movement evidence, viewer-only controls/revocation and sign-out binding. Firebase Auth is a local provider fixture; biometrics are disabled only in this in-memory test, and native location/connection evidence is synthetic. This does not validate physical phone sensors. No real emails, Firebase or employee records changed.');
 }catch(e){console.error(e.stack||e);if(ws&&session)try{console.error('Fixture page:',await evaluate('document.body.innerText.slice(0,5000)'))}catch{}process.exitCode=1}finally{if(ws)ws.close();if(chrome)chrome.kill('SIGTERM');if(server){server.close();server.closeAllConnections();}}})();

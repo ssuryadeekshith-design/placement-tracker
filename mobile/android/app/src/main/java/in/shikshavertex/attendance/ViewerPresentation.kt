@@ -13,6 +13,8 @@ data class ViewerCheckIn(
     val locationChecked: Boolean,
     val phoneVerified: Boolean = false,
     val venueWifiObserved: Boolean = false,
+    val departureTime: String = "",
+    val halfDayLeave: String = "",
 )
 
 data class ViewerEmployee(

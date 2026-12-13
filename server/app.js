@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('node:crypto');
+const { amendAttendance } = require('./attendance-amendments');
 const { bootstrapHr } = require('./hr-bootstrap');
 const { viewerAccess, attendanceReport } = require('./attendance-viewers');
 const { registerEmployeeRoutes } = require('./employee-registration');
@@ -243,6 +244,10 @@ function createApp({ db, auth, config, now = Date.now }) {
             transaction.create(ref, { eventId, uid: approved.uid, email, method: 'committee', ...(operatorLocation ? { operatorLocation } : {}), attendanceMode: config.venue.locationRequired === false ? 'setup' : 'onsite', locationVerified: false, ...(wifi ? { wifi } : {}), markedBy: req.identity.uid, reason: reason.trim(), timestamp: new Date(now()).toISOString(), location: null });
         });
         res.json({ success: true, alreadyMarked });
+    }));
+    app.patch('/api/attendance/:id', ...interactiveRoute, committee, asyncRoute(async (req, res) => {
+        if (!validId(req.params.id)) throw new HttpError(400, 'Select a valid attendance record.');
+        res.json(await amendAttendance({ db, id: req.params.id, body: req.body, operator: req.identity, now }));
     }));
     app.get('/api/attendance-summary', ...interactiveRoute, asyncRoute(async (req, res) => {
         const query = req.identity.committee === true ? db.collection('AttendanceLogs') : db.collection('AttendanceLogs').where('uid', '==', req.identity.uid);
