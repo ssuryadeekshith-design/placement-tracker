@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const { amendAttendance, deleteAttendance } = require('./attendance-amendments');
 const { bootstrapHr } = require('./hr-bootstrap');
 const { viewerAccess, attendanceReport } = require('./attendance-viewers');
+const { registerGuidedTour } = require('./guided-tour');
 const { registerEmployeeRoutes } = require('./employee-registration');
 const { checkAttendanceWifi } = require('./wifi-attendance');
 const { createVenueAccess } = require('./venue-access');
@@ -114,6 +115,7 @@ function createApp({ db, auth, config, now = Date.now }) {
     registerBiometricRoutes({ app, db, config, now, protectedRoute: interactiveRoute, asyncRoute, limit });
 
     registerEmployeeRoutes({ app, db, auth, config, now, interactiveRoute, committee, asyncRoute, limit });
+    registerGuidedTour({ app, db, now, protectedRoute, employeeRoute, committee, asyncRoute, limit });
 
     app.get('/api/health', (req, res) => res.json({ status: 'ok', venueConfigured: config.venue.configured, deploymentCommit: config.deploymentCommit || null }));
     app.get('/api/venue', (req, res) => res.json({ ...config.venue, workdayAttendance: config.workdayAttendance === true }));

@@ -34,5 +34,4 @@
 .workday-avatar.workday-animate span { animation:workday-tick .2s .42s both; }
 @keyframes workday-tick { from { opacity:0; transform:scale(.75); } to { opacity:1; transform:scale(1); } }
 @media(prefers-reduced-motion:reduce){ .workday-avatar.workday-animate span { animation:none; } }
-/* Keep the closed help launcher below the workday actions in small viewports. */
-@media(max-width:620px){ body:has(.workday-shell) .help-chat:not(:has(#employee-help)) { position:relative; inset:auto; width:max-content; margin:0 12px 12px auto; } }
+.workday-status[data-status="Half Day"] { background:#ffedc7; color:#784a06; }

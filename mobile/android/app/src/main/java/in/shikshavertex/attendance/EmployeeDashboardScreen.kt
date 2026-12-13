@@ -81,6 +81,9 @@ class EmployeeDashboardScreen(
 ) {
     private val ui = AttendanceUi(context)
     private var busy = false
+    private val tourAnchors = mutableMapOf<String, View>()
+    internal var guidedTour: GuidedTour? = null
+    internal fun tourAnchor(id: String) = tourAnchors[id]
     private var refreshRequired = model.refreshRequired
     private var receiptFocused = false
     private val enabled = mutableListOf<Pair<View, () -> Boolean>>()
@@ -144,6 +147,7 @@ class EmployeeDashboardScreen(
             private var date = Workday.date()
             private val tick = object : Runnable {
                 override fun run() {
+                    guidedTour?.tick()
                     renderReadiness()
                     val today = Workday.date()
                     if (today != date) { date = today; statement.isChecked = false; updateSelection() }
@@ -157,7 +161,9 @@ class EmployeeDashboardScreen(
 
     private fun actionButton(parent: LinearLayout, label: String, primary: Boolean = false,
                              available: () -> Boolean = { true }, action: () -> Unit): Button {
-        val button = ui.button(parent, label, primary) { if (!busy && available()) action() }
+        val button = ui.button(parent, label, primary) {
+            if (!busy && available()) { guidedTour?.interrupt(); action() }
+        }
         enabled.add(button to available)
         return button
     }
@@ -180,10 +186,12 @@ class EmployeeDashboardScreen(
             val navigation = if (narrow) ui.column() else ui.row()
             body.addView(navigation)
             if (model.canViewAll) actionButton(navigation, "All attendance", action = actions.onViewAttendance).apply {
+                tourAnchors["reports"] = this
                 contentDescription = "View all employees' attendance"
                 layoutParams = if (narrow) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = ui.dp(6) }
             }
             if (model.isHr) actionButton(navigation, "HR controls", action = actions.onHrControls).apply {
+                tourAnchors["approvals"] = this
                 layoutParams = if (narrow) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f)
             }
             ui.space(body, 14)
@@ -226,6 +234,7 @@ class EmployeeDashboardScreen(
         details.addView(ui.text(model.email, 13f, AttendanceUi.MUTED))
         identity.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
         card.addView(identity)
+        tourAnchors["profile"] = identity
         ui.space(card, 12)
         ui.chip(card, "Verified work email", Tone.SUCCESS)
         if (model.department.isNotBlank() || model.team.isNotBlank()) {
@@ -235,6 +244,7 @@ class EmployeeDashboardScreen(
         card.addView(ui.text("ATTENDANCE VENUE", 11f, AttendanceUi.MUTED, true))
         card.addView(ui.text(model.venue, 13f))
         actionButton(card, "View venue on Maps", action = actions.onMaps)
+        actionButton(card, "Replay tour") { guidedTour?.open(replay = true) }
     }
 
     private fun buildMode() {
@@ -350,6 +360,7 @@ class EmployeeDashboardScreen(
             }
         }
         receiptContainer = ui.column()
+        tourAnchors["history"] = receiptContainer
         card.addView(receiptContainer)
         checkInControls = ui.column()
         card.addView(checkInControls)
@@ -385,6 +396,7 @@ class EmployeeDashboardScreen(
         submit = actionButton(sticky, "Verify Phone & Mark Attendance", primary = true, available = { canSubmit() }) {
             selectedSession()?.let { actions.onSubmit(it.id, statement.isChecked) }
         }
+        tourAnchors["check-in"] = submit
     }
 
     private fun selectedSession(): DashboardSession? = if (::sessions.isInitialized) model.events.getOrNull(sessions.selectedItemPosition - 1) else null
@@ -406,6 +418,7 @@ class EmployeeDashboardScreen(
         dataNotice.visibility = if (refreshRequired || model.loadedDate != Workday.date()) View.VISIBLE else View.GONE
 
         checkInControls.visibility = if (receipt == null) View.VISIBLE else View.GONE
+        receiptContainer.visibility = if (receipt == null) View.GONE else View.VISIBLE
         val receiptKey = receipt?.let { "${selected?.id}:${it.timestamp}:${it.departureTime}:${it.halfDayLeave}" }
         if (receipt != null && receiptKey != renderedReceipt) {
             renderedReceipt = receiptKey

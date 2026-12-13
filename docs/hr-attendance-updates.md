@@ -6,7 +6,7 @@ HR opens **Everyone’s attendance**, selects the date/session and expands **HR:
 
 Each transaction preserves `timestamp`, identity and verification evidence, merges the amendment and creates an `AttendanceAudit` document with original check-in, operator UID/email, reason, before/after values and update timestamp. Firestore clients cannot write either collection directly. Corrections create further audit records. HR updates are visible in the web attendance report/history and native Android report/current receipt after refresh. Both daily and date-range attendance CSV exports include departure, half-day leave and HR update time alongside the original check-in. Location observation reports remain estimates from location samples, independent of HR leave decisions.
 
-The bottom help chat is an automated topic guide, available before and after sign-in on web/iPhone and Android. It explains registration, email verification, approval, check-in and history. It does not send messages, collect credentials or change accounts.
+The guided tour opens once per approved account. The bottom tab starts or resumes it, and **Replay tour** is available in settings. **Hide for today** reduces the tab to a question mark on that device until the next India date. Sign-in, email verification, and approval screens explain the next action before the full tour becomes available.
 
 ## Employee sign-in and HR deletion
 
@@ -25,3 +25,5 @@ The existing Firebase project `placementtracker-a1a87`, Render service URL, appl
 Review checks passed for the server (97 tests), web (103 tests), production web build, and browser integration, including sign-in metadata, HR-only deletion, and employee history refresh. With a temporary Android SDK and JDK 17, the Android release build, lint, and all 71 unit tests also passed. The signing test passed with disposable keys. The release APK is unsigned.
 
 Render health previously reported deployment commit `80b35133fdc470e31a58e8bcf358535dd682f399`. The review branch is separate from the production deployment.
+
+In the daily HR workspace, open **Settings → Guided tour** to edit the instructions, show or hide the bottom tab, and view the completed and skipped account totals. The website and mobile apps share first-run progress. Replays leave the original totals intact.

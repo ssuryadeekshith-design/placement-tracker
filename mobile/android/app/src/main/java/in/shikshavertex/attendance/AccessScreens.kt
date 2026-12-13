@@ -193,6 +193,7 @@ class AuthScreen(context: Context, boundEmail: String, private val actions: Auth
         }
         email.onChanged { email.error = null }
         password.onChanged { password.error = null }
+        frame.body.addView(ui.text("First time? Register with the work email in HR’s employee directory. Verify it, then have your employee ID and profile photo ready for HR approval.", 13f, AttendanceUi.MUTED))
         frame.body.addView(ui.text("Use your attendance account password. It can be different from your email password. Reset links are sent to the work email entered above.", 12f, AttendanceUi.MUTED))
         selectMode(false)
     }

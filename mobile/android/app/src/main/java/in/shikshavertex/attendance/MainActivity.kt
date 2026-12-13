@@ -159,6 +159,8 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         dailyScreen?.resumeFromWifiSettings()
+        dailyScreen?.refreshGuide()
+        dashboardScreen?.guidedTour?.refresh()
         if (::api.isInitialized) {
             refreshAccessPolicy()
         }
@@ -250,34 +252,11 @@ class MainActivity : FragmentActivity() {
         }
         host.addView(banner,LinearLayout.LayoutParams(-1,-2))
         host.addView(view,LinearLayout.LayoutParams(-1,0,1f))
-        host.addView(android.widget.Button(this).apply {
-            text = "Need help? Chat with guide"
-            setOnClickListener { showHelpChat() }
-        }, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(12) })
         if(edgeToEdge) ViewCompat.setOnApplyWindowInsetsListener(host) { _,insets ->
             val bars=insets.getInsets(WindowInsetsCompat.Type.systemBars())
             banner.setPadding(dp(16),dp(12)+bars.top,dp(16),dp(12)); host.setPadding(bars.left,0,bars.right,bars.bottom); insets
         }
         connectionBanner=banner; setContentView(host)
-    }
-
-    private fun showHelpChat() {
-        val topics = arrayOf("Registration", "Email verification", "HR approval", "Check-in", "Attendance history")
-        val answers = arrayOf(
-            "Choose Register, enter your work email and employee details, and create an app password. Already registered? Sign in or reset your password.",
-            "Open the Firebase verification email and follow the link. Check spam, then return and refresh verification. Resend when the cooldown ends.",
-            "After email verification, submit your employee application. HR must approve it before attendance access. Refresh approval status after HR confirms. Contact HR for corrections.",
-            "On your registered phone at the office, tap to mark attendance and allow precise location. Connect to approved office Wi-Fi if HR requires it. Pending sync means the server has not saved attendance yet.",
-            "Open attendance history for original check-ins in India time. Refresh for current records. HR can record departure and morning or afternoon half-day leave. Contact HR for corrections; a missing record alone does not mean absence."
-        )
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Employee help · automated guide")
-            .setItems(topics) { _, which ->
-                android.app.AlertDialog.Builder(this).setTitle("You: ${topics[which]}")
-                    .setMessage("Guide: ${answers[which]}")
-                    .setPositiveButton("Ask another question") { _, _ -> showHelpChat() }
-                    .setNegativeButton("Close", null).show()
-            }.setNegativeButton("Close", null).show()
     }
 
     private fun runAction(action: suspend () -> Unit) {
@@ -596,7 +575,16 @@ class MainActivity : FragmentActivity() {
 
         ))
         dashboardScreen = screen; viewerScreen = null
-        mountDesigned(screen.root, screen::setBusy, screen::showMessage, screen::showNotice)
+        val host = android.widget.FrameLayout(this)
+        val content = AttendanceUi(this).column()
+        host.addView(content, android.widget.FrameLayout.LayoutParams(-1, -1))
+        content.addView(screen.root, LinearLayout.LayoutParams(-1, 0, 1f))
+        val tour = GuidedTour(this, api, model.employeeUid, host, screen::tourAnchor, navigate = {},
+            wifiRequired = { true }, hasReceipt = { model.receipts.isNotEmpty() }, canStart = { true },
+            workday = false, role = if (model.isHr) "hr" else "employee")
+        screen.guidedTour = tour
+        content.addView(tour.dock, LinearLayout.LayoutParams(-1, -2))
+        mountDesigned(host, screen::setBusy, screen::showMessage, screen::showNotice)
     }
     private fun officeConnectionObserved(record: JSONObject): Boolean = record.optJSONObject("wifi")?.let {
         it.optString("ssid") == WifiRule.REQUIRED_SSID && it.optString("verification") in setOf("native-client-observation", "native-observation-and-request-ip")

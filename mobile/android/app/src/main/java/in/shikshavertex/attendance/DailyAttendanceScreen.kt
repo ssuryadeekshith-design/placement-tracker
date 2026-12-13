@@ -74,11 +74,20 @@ class DailyAttendanceScreen(
     private var clockView: TextView? = null
     private var dayView: TextView? = null
     private val area = ui.column().apply { setPadding(dp(18), dp(20), dp(18), dp(20)); gravity = Gravity.CENTER_HORIZONTAL }
-    val root = ScrollView(activity).apply { isFillViewport = true; setBackgroundColor(canvas); addView(area) }
+    private val scroll = ScrollView(activity).apply { isFillViewport = true; setBackgroundColor(canvas); addView(area) }
+    private val shell = ui.column().apply { addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f)) }
+    val root = FrameLayout(activity).apply { addView(shell, FrameLayout.LayoutParams(-1, -1)) }
+    private val anchors = mutableMapOf<String, View>()
+    private var privacyOpen = !preferences.getBoolean("privacy", false)
+    private val guidedTour = GuidedTour(activity, api, uid, root, anchors::get, ::showTourView,
+        wifiRequired = { offices().any { it.optBoolean("requireWifi", true) } },
+        hasReceipt = { record()?.let { displayTimestamp(it, "checkIn") } != null },
+        canStart = { !privacyOpen && !working && !onHistory })
     private val timeFormat = DateTimeFormatter.ofPattern("hh:mm:ss a", Locale.ENGLISH).withZone(Workday.zone)
     private val dateFormat = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.ENGLISH).withZone(Workday.zone)
 
     init {
+        shell.addView(guidedTour.dock, LinearLayout.LayoutParams(-1, -2))
         home()
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) {
@@ -91,6 +100,7 @@ class DailyAttendanceScreen(
                         val active = activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
                         if (active && !working && System.currentTimeMillis() >= nextSync) {
                             nextSync = System.currentTimeMillis() + 12000
+                            guidedTour.tick()
                             val synced = store.get("sync-message-$uid")
                             if (synced != null) {
                                 store.put("sync-message-$uid", null)
@@ -104,9 +114,10 @@ class DailyAttendanceScreen(
                         delay(1000)
                     }
                 }
-                if (!preferences.getBoolean("privacy", false)) AlertDialog.Builder(activity).setTitle("Attendance privacy")
+                if (privacyOpen) AlertDialog.Builder(activity).setTitle("Attendance privacy")
                     .setMessage("We check precise location when you mark attendance. HR sets whether office Wi-Fi is required and can review your attendance.")
-                    .setPositiveButton("Got it") { _, _ -> preferences.edit().putBoolean("privacy", true).apply() }.show()
+                    .setPositiveButton("Got it") { _, _ -> preferences.edit().putBoolean("privacy", true).apply() }
+                    .setOnDismissListener { privacyOpen = false; guidedTour.tryAutomatic() }.show()
             }
             override fun onViewDetachedFromWindow(view: View) = Unit
         })
@@ -130,6 +141,7 @@ class DailyAttendanceScreen(
     private fun displayTimestamp(record: JSONObject, field: String) = (record.opt(field) as? String)?.let { raw -> runCatching { Instant.parse(raw) }.getOrNull() }
     private fun home() {
         if (onHistory) return
+        anchors.clear()
         area.removeAllViews()
         val record = record()
         val checkedIn = record != null && displayTimestamp(record, "checkIn") != null
@@ -150,12 +162,16 @@ class DailyAttendanceScreen(
             setTextColor(Color.WHITE); background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
             contentDescription = "Attendance marked"
         }, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.END))
-        area.addView(avatar, LinearLayout.LayoutParams(dp(124), dp(124)))
+        val profile = ui.column().apply { gravity = Gravity.CENTER_HORIZONTAL }
+        profile.addView(avatar, LinearLayout.LayoutParams(dp(124), dp(124)))
+        area.addView(profile, LinearLayout.LayoutParams(-2, -2))
+        anchors["profile"] = profile
+        anchors["confirmation"] = avatar
         if (markSuccess && android.animation.ValueAnimator.areAnimatorsEnabled()) {
             avatar.scaleX = .87f; avatar.scaleY = .87f; avatar.animate().scaleX(1f).scaleY(1f).setDuration(420).start()
         }
-        add(employee.optString("fullName").ifBlank { "My attendance" }, 27f, true)
-        add(listOf(employee.optString("email"), employee.opt("employeeId") as? String ?: "").filter(String::isNotBlank).joinToString(" · "))
+        profile.addView(label(employee.optString("fullName").ifBlank { "My attendance" }, 27f, true))
+        profile.addView(label(listOf(employee.optString("email"), employee.opt("employeeId") as? String ?: "").filter(String::isNotBlank).joinToString(" · ")))
         val instant = Instant.ofEpochMilli(serverTime())
         dayView = add(dateFormat.format(instant), 16f, true)
         clockView = add(timeFormat.format(instant), 32f, true)
@@ -175,17 +191,25 @@ class DailyAttendanceScreen(
         if (pending) add("Pending sync. Attendance will sync when the phone reconnects.", 15f, true)
         if (!checkedOut && record?.optString("status") != "Leave") button(if (checkedIn) "Mark check-out" else "Tap here to mark your attendance today", true) {
             requestMark(if (checkedIn) "out" else "in")
-        }.isEnabled = !working && !pending
+        }.also { anchors[if (checkedIn) "check-out" else "check-in"] = it }.isEnabled = !working && !pending
         if (feedback.contains("Wi-Fi", true) && !working) button("Connect to office Wi-Fi") {
             retryAfterWifiSettings = if (checkedIn) "out" else "in"
             activity.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
         }
         if (feedback.contains("location", true) && !working) button("Open location settings") { activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))) }
         button("Refresh attendance") { refresh() }.isEnabled = !working
-        button("Attendance history") { onHistory = true; loadHistory() }.isEnabled = !working
-        button("Profile and settings") { settings() }.isEnabled = !working
+        button("Attendance history") { guidedTour.interrupt(); showTourView(true) }.also { anchors["history"] = it }.isEnabled = !working
+        button("Profile and settings") { guidedTour.interrupt(); settings() }.isEnabled = !working
         if (employee.optBoolean("canViewAllAttendance")) button("Everyone’s attendance", action = onReports)
         button("Sign out", action = onSignOut).isEnabled = !working
+    }
+
+    fun refreshGuide() = guidedTour.refresh()
+
+    private fun showTourView(history: Boolean) {
+        if (onHistory == history) return
+        onHistory = history
+        if (history) loadHistory() else home()
     }
 
     private fun early(at: Long): Boolean {
@@ -194,6 +218,7 @@ class DailyAttendanceScreen(
     }
     private fun requestMark(kind: String, requireConfirmation: Boolean = kind == "out" && early(serverTime())) {
         if (working) return
+        guidedTour.interrupt()
         fun verify(confirmed: Boolean) = requestLocation { capture(kind, confirmed) }
         if (!requireConfirmation) return verify(false)
         @Suppress("DEPRECATION")
@@ -337,12 +362,14 @@ class DailyAttendanceScreen(
     private fun settings() {
         val sounds = preferences.getBoolean("sound", true)
         val reminder = preferences.getString("reminder", null)
-        AlertDialog.Builder(activity).setTitle("Profile and settings").setItems(arrayOf("Change profile photo", "Success sound ${if (sounds) "on" else "off"}", if (reminder == null) "Set daily reminder" else "Reminder at $reminder IST", "Turn off reminder")) { _, index ->
+        val admin = employee.optString("role") == "committee"
+        AlertDialog.Builder(activity).setTitle("Profile and settings").setItems(arrayOf("Change profile photo", "Success sound ${if (sounds) "on" else "off"}", if (reminder == null) "Set daily reminder" else "Reminder at $reminder IST", "Turn off reminder", if (admin) "Open HR workspace" else "Replay tour")) { _, index ->
             when (index) {
                 0 -> choosePhoto()
                 1 -> preferences.edit().putBoolean("sound", !sounds).apply()
                 2 -> android.app.TimePickerDialog(activity, { _, hour, minute -> WorkdayReminder.schedule(activity, hour, minute) }, 11, 15, false).show()
                 3 -> WorkdayReminder.cancel(activity)
+                4 -> if (admin) onReports() else guidedTour.open(replay = true)
             }
         }.show()
     }
@@ -361,14 +388,15 @@ class DailyAttendanceScreen(
         }
     }
     private fun loadHistory() {
+        anchors.clear()
         area.removeAllViews(); clockView = null; dayView = null
         add("Attendance history", 24f, true)
-        button("Back to today") { onHistory = false; home() }
+        button("Back to today") { guidedTour.interrupt(); showTourView(false) }
         add(month.toString(), 18f, true)
         button("Previous month") { month = month.minusMonths(1); loadHistory() }
         button("Next month") { month = month.plusMonths(1); loadHistory() }.isEnabled = month < YearMonth.from(Instant.ofEpochMilli(serverTime()).atZone(Workday.zone))
         button(if (calendar) "Show list" else "Show calendar") { calendar = !calendar; loadHistory() }
-        button("Request a correction") { correctionDialog() }
+        button("Request a correction") { guidedTour.interrupt(); correctionDialog() }.also { anchors["correction"] = it }
         val current = month
         scope.launch {
             try {
@@ -408,10 +436,10 @@ class DailyAttendanceScreen(
         cells.chunked(7).forEach { week ->
             val row = ui.row(); area.addView(row, LinearLayout.LayoutParams(-1, -2))
             (week + List(7 - week.size) { null }).forEach { day ->
-                val status = day?.optString("status")
+                val status = if (day?.opt("halfDayLeave") is String) "Half Day" else day?.optString("status")
                 val tile = label(if (day == null) "" else day.getString("date").takeLast(2) + "\n" + statusLabel(day), 9f, true)
                 if (day != null) {
-                    val shade = when (status) { "Present" -> 0xffc9f1dc.toInt(); "Late" -> 0xffffe5af.toInt(); "Absent" -> 0xffffd1d0.toInt(); else -> 0xffdbe8fe.toInt() }
+                    val shade = when (status) { "Present" -> 0xffc9f1dc.toInt(); "Late", "Half Day" -> 0xffffe5af.toInt(); "Absent" -> 0xffffd1d0.toInt(); else -> 0xffdbe8fe.toInt() }
                     tile.background = ui.rounded(shade); tile.setTextColor(Color.rgb(20, 39, 68))
                 }
                 row.addView(tile, LinearLayout.LayoutParams(0, dp(52), 1f).apply { setMargins(dp(1), dp(1), dp(1), dp(1)) })

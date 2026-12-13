@@ -5,7 +5,8 @@ import WorkdayAdmin from './WorkdayAdmin';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import AttendanceDashboard from './AttendanceDashboard';
 import History from './AttendanceHistory';
-import HelpChat from './HelpChat';
+import GuidedTour, { ReplayTourButton } from './GuidedTour';
+import GuidedTourSettings from './GuidedTourSettings';
 import Committee from './HrCommandCenter';
 import {
   createUserWithEmailAndPassword, onAuthStateChanged, reload,
@@ -109,7 +110,7 @@ function CheckIn({ events, logs, venue, employeeUid, onRecorded, onRefresh, busy
     finally { submitting.current = false; if (mounted.current) setBusy(false); }
   }
 
-  return <section className="card check-in-card">
+  return <section className="card check-in-card" data-tour="legacy-mark" data-tour-copy={wifiRequired ? "check-in-web" : "check-in-wifi"}>
     <div className="section-heading"><div className="icon-box"><MapPin size={24} aria-hidden="true" /></div>
       <div><h2>Mark your attendance</h2><p>{locationRequired ? 'Be at the venue before checking in.' : 'Be at the venue before checking in.'}</p></div></div>
     {locationRequired && !venue?.configured && <p className="callout">Self check-in is unavailable until the venue location has been configured by the administrator.</p>}
@@ -118,7 +119,7 @@ function CheckIn({ events, logs, venue, employeeUid, onRecorded, onRefresh, busy
     <PhoneVerification verification={verification} busy={busy} />
     <button type="button" className="secondary" disabled={busy} onClick={refreshRecords}>Refresh my attendance</button>
     {refreshRequired && <p className="callout">Refresh attendance before making another check-in. Any confirmed saved receipt remains in your history.</p>}
-    <form onSubmit={markAttendance}>
+    <form onSubmit={markAttendance} data-tour-attendance-action>
       <label htmlFor="event">Event</label>
       <select id="event" value={eventId} onChange={event => setEventId(event.target.value)} required disabled={busy || refreshRequired}>
         <option value="">{refreshRequired ? 'Refresh attendance to choose a session' : available.length ? 'Choose an open event' : 'No open events to check into'}</option>
@@ -251,31 +252,32 @@ function AccountApp() {
   const workday = session?.venue?.workdayAttendance === true;
   const personalWorkday = workday && session.user.role === 'student' && !session.user.canViewAllAttendance;
   const ownLogs = committee ? summary.logs.filter(log => log.uid === session?.user.uid) : summary.logs;
-  return <div className={`app-shell ${session ? 'is-authenticated' : 'is-public'}`}>
+  const tourUser = !loading ? session?.user : null;
+  return <GuidedTour key={tourUser ? `${tourUser.uid}:${tourUser.role}` : 'public'} user={tourUser} workday={workday}><div className={`app-shell ${session ? 'is-authenticated' : 'is-public'}`}>
     <header className="app-header"><a className="brand" href="/" aria-label="Shikshavertex Attendance home"><span className="brand-mark"><img className="brand-logo" src={BRAND_LOGO} alt="" /></span><span><strong>SHIKSHAVERTEX</strong><small>Employee workspace</small></span></a>
       <div className="header-actions">{session && <span className="role-badge">{committee ? 'HR administrator' : session.user.role === 'attendance-viewer' ? 'Attendance viewer' : 'Employee'}</span>}{firebaseUser && <button className="header-button" type="button" onClick={logout} disabled={busy}><LogOut size={16} aria-hidden="true" /> Sign out</button>}</div>
     </header>
     <main className="workspace-main">
-      {!personalWorkday && <div className="page-intro"><p className="eyebrow">PEOPLE & ATTENDANCE · BENGALURU</p><h1>{session ? `Welcome${session.user.fullName ? `, ${session.user.fullName}` : ''}` : 'Your workday, in one place.'}</h1><p>{session ? committee ? 'Your team’s attendance, employee approvals and session controls.' : session.user.role === 'attendance-viewer' ? 'Review attendance records and export the reports you need.' : 'Your check-ins, attendance history and work account.' : 'Register with your work email, verify your identity and manage your attendance.'}</p></div>}
+      {!personalWorkday && <div className="page-intro" data-tour="legacy-profile"><p className="eyebrow">PEOPLE & ATTENDANCE · BENGALURU</p><h1>{session ? `Welcome${session.user.fullName ? `, ${session.user.fullName}` : ''}` : 'Your workday, in one place.'}</h1><p>{session ? committee ? 'Your team’s attendance, employee approvals and session controls.' : session.user.role === 'attendance-viewer' ? 'Review attendance records and export the reports you need.' : 'Your check-ins, attendance history and work account.' : 'Register with your work email, verify your identity and manage your attendance.'}</p></div>}
       {error && <div className="alert error" role="alert">{error}</div>}
       {notice && <div className="alert success" role="status">{notice}</div>}
       {loading ? <section className="card auth-card loading-card" role="status"><span className="loading-dot" />Loading your attendance portal…</section> : !firebaseConfigured ?
         <section className="card auth-card"><h2>Registration is not available yet</h2><p>The administrator needs to connect Firebase Authentication before anyone can register or sign in.</p><p className="field-help">Firebase web configuration is missing or invalid. See the deployment setup instructions.</p></section> : !firebaseUser ?
           <div className="auth-layout"><section className="card auth-card"><div className="icon-box logo-box"><img className="brand-logo" src={BRAND_LOGO} alt="Shiksha Vertex logo" /></div><h2>{authMode === 'register' ? 'Create your account' : 'Sign in to check in'}</h2><p>Use your Shikshavertex work email and your attendance account password.</p>
             <div className="tabs" aria-label="Account action"><button type="button" className={authMode === 'signin' ? 'active' : ''} onClick={() => { setAuthMode('signin'); setPassword(''); }}>Sign in</button><button type="button" className={authMode === 'register' ? 'active' : ''} onClick={() => { setAuthMode('register'); setPassword(''); }}>Register</button></div>
-            {authMode === 'register' && <p className="callout">Directory listing does not create a login. Register once with your work email. Employee access requires HR approval.</p>}
+            {authMode === 'register' && <p className="callout">Use the work email in HR’s employee directory. Verify the email, then have your employee ID and profile photo ready for HR approval.</p>}
             {boundEmail && <p className="callout">This browser was first registered to <strong>{boundEmail}</strong>. Signing out does not remove that binding.</p>}
             <form onSubmit={authenticate}><label htmlFor="email">Email address</label><input id="email" type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="you@shikshavertex.in" required disabled={busy} />
               <label htmlFor="password">Password</label><div className="password-field"><input id="password" type={showPassword ? 'text' : 'password'} autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} value={password} onChange={event => setPassword(event.target.value)} minLength={6} required disabled={busy} /><button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} disabled={busy} onClick={() => setShowPassword(value => !value)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div>
               <button className="primary full-width" type="submit" disabled={busy}>{busy ? 'Please wait…' : authMode === 'register' ? 'Register & verify email' : 'Sign in'}</button>
             </form><button className="text-button" type="button" onClick={resetPassword} disabled={busy || !email.trim()}>Forgot your password?</button>
           </section><aside className="onboarding"><div className="onboarding-art" aria-hidden="true"><img src={BRAND_LOGO} alt="" /><span className="onboarding-wordmark">SHIKSHAVERTEX<small>People & attendance</small></span></div><p className="eyebrow">A CLEAR START TO YOUR WORKDAY</p><h2>One account.<br />Your attendance.</h2><p className="onboarding-lead">A clear path from your work account to your attendance record.</p><ol><li><strong>Create your account</strong><span>Register once using your own verified work email.</span></li><li><strong>Confirm your identity</strong><span>Follow the email link and complete HR approval when required.</span></li><li><strong>Check in with your phone</strong><span>Verify your identity and check in at the office.</span></li></ol><p className="field-help">A browser profile binding is retained at sign-out. Clearing storage or using another profile can reset it; it is not a permanent phone identifier.</p></aside></div>
-          : !firebaseUser.emailVerified ? <section className="card auth-card verification-card"><ol className="account-stepper" aria-label="Account setup progress"><li>1 · Account</li><li aria-current="step">2 · Verify email</li><li>3 · Approval</li></ol><div className="icon-box mail-pulse"><Mail size={28} aria-hidden="true" /></div><h2>Verify your email</h2><p>Open the verification link sent to <strong>{firebaseUser.email}</strong>, then return here.</p><div className="stack"><button className="primary" type="button" onClick={verifyAgain} disabled={busy}>I have verified my email</button><button className="secondary" type="button" onClick={sendVerification} disabled={busy || resendWait > 0}>{resendWait ? `Resend in ${resendWait}s` : 'Resend verification email'}</button></div></section>
+          : !firebaseUser.emailVerified ? <section className="card auth-card verification-card"><ol className="account-stepper" aria-label="Account setup progress"><li>1 · Account</li><li aria-current="step">2 · Verify email</li><li>3 · Approval</li></ol><div className="icon-box mail-pulse"><Mail size={28} aria-hidden="true" /></div><h2>Verify your email</h2><p>Open the verification link sent to <strong>{firebaseUser.email}</strong>, then return here.</p><p className="field-help">Check your spam folder if needed. After verification, follow the approval step shown for your account.</p><div className="stack"><button className="primary" type="button" onClick={verifyAgain} disabled={busy}>I have verified my email</button><button className="secondary" type="button" onClick={sendVerification} disabled={busy || resendWait > 0}>{resendWait ? `Resend in ${resendWait}s` : 'Resend verification email'}</button></div></section>
             : !session && approvalRequired ? <EmployeeApplication email={firebaseUser.email} onApproved={retryApprovedSession} />
               : !session ? <section className="card auth-card"><h2>Account access unavailable</h2><p>Your account could not be registered for attendance. Check the message above or contact HR.</p><button className="secondary" onClick={() => establishSession(firebaseUser)} disabled={busy}>Try again</button></section>
               : committee && workday ? <HrAttendance key={session.user.uid}>
                 <WorkdayAdmin onChanged={accountsChanged} settingsOnly />
-                <details className="hr-panel hr-import"><summary>Registration approvals</summary><EmployeeAdministration onChanged={accountsChanged} /></details>
+                <details className="hr-panel hr-import"><summary data-tour="hr-approvals">Registration approvals</summary><EmployeeAdministration onChanged={accountsChanged} /></details>
                 <details className="hr-panel hr-import"><summary>Attendance records and HR amendments</summary>
                   <AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit onRecordDeleted={removeRecord} live />
                 </details>
@@ -283,15 +285,15 @@ function AccountApp() {
               </HrAttendance>
               : <div className={`workspace-layout${personalWorkday ? ' workday-personal' : ''}`}>{!personalWorkday && <WorkspaceNavigation user={session.user} committee={committee} workday={workday} />}<div className="workspace-content">
                 {(session.user.role === 'attendance-viewer' || committee) && <div id="all-attendance" className="workspace-section"><AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit={committee} onRecordDeleted={removeRecord} live={workday && committee} /></div>}
-                {committee && <><div id="hr-directory" className="workspace-section"><EmployeeAdministration onChanged={accountsChanged} /></div><div id="hr-controls" className="workspace-section">{workday && <WorkdayAdmin onChanged={accountsChanged} />}<Committee venue={session.venue} events={events} logs={summary.logs} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></div></>}
+                {committee && <><div id="hr-directory" className="workspace-section"><EmployeeAdministration onChanged={accountsChanged} /></div><div id="hr-controls" className="workspace-section">{workday && <WorkdayAdmin onChanged={accountsChanged} />}<GuidedTourSettings /><Committee venue={session.venue} events={events} logs={summary.logs} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></div></>}
                 {session.user.role !== 'attendance-viewer' && (workday ? <WorkdayAttendance key={session.user.uid} user={session.user} onRecorded={accountsChanged} /> : <><section id="my-check-in" className="workspace-section"><Venue venue={session.venue} /><CheckIn key={session.user.uid} employeeUid={session.user.uid} onRecorded={recorded} events={events} logs={ownLogs} venue={session.venue} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></section>
                   <section id="my-history" className="card workspace-section"><div className="section-heading"><div className="icon-box"><CalendarDays aria-hidden="true" /></div><div><h2>Your attendance</h2><p>Your original recorded session check-ins.</p></div></div><History logs={ownLogs} events={events} /></section></>)}
                 {session.user.canViewAllAttendance && !committee && session.user.role !== 'attendance-viewer' && <div id="all-attendance" className="workspace-section"><AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit={committee} onRecordDeleted={removeRecord} live={workday && committee} /></div>}
                 {!workday && session.user.role !== 'attendance-viewer' && <div id="movement-report" className="workspace-section"><DailyReport key={session.user.uid} user={session.user} accountsRevision={accountsRevision} /></div>}
                 <p className="privacy-note"><ShieldCheck size={17} aria-hidden="true" />This browser is registered to {session.user.email}. Location is checked when you submit attendance, not when you open the app. Signing out preserves the browser binding.</p>
               </div></div>}
-    </main><footer>Shikshavertex · Employee attendance workspace · Times shown in India time</footer>
-  </div>;
+    </main><footer>{session && (!workday || session.user.role === 'attendance-viewer') && <ReplayTourButton />} Shikshavertex · Employee attendance workspace · Times shown in India time</footer>
+  </div></GuidedTour>;
 }
 function AndroidHr() {
   const [access, setAccess] = useState(null);
@@ -303,14 +305,14 @@ function AndroidHr() {
     }).catch(error => setError(messageFor(error)));
   }, []);
   const launch = action => hrNative(action).catch(error => setError(messageFor(error)));
-  return <main className="workspace-main">
+  return <GuidedTour key={access?.uid || 'android-access'} user={access} workday><main className="workspace-main">
     <div className="hr-mobile-header"><strong>Shikshavertex · HR</strong><button className="secondary" type="button" onClick={() => launch('signOut')}>Sign out</button></div>
     {error && <p className="alert error" role="alert">{error}</p>}
     {access ? <HrAttendance><WorkdayAdmin settingsOnly />
-      <details className="hr-panel hr-import"><summary>Registration approvals</summary><EmployeeAdministration /></details>
+      <details className="hr-panel hr-import"><summary data-tour="hr-approvals">Registration approvals</summary><EmployeeAdministration /></details>
       <button type="button" onClick={() => launch('personal')}>My attendance</button>
     </HrAttendance> : !error && <p role="status">Loading your HR workspace…</p>}
-  </main>;
+  </main></GuidedTour>;
 }
 
-export default function App() { if (isAndroidHr) return <AndroidHr />; return <><VenueGate><AccountApp /></VenueGate><HelpChat /></>; }
+export default function App() { if (isAndroidHr) return <AndroidHr />; return <VenueGate><AccountApp /></VenueGate>; }

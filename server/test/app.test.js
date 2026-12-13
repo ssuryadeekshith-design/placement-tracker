@@ -1047,3 +1047,48 @@ test('the shared HR register preserves evidence and employee data across month r
   f.advance(Date.parse('2026-12-31T18:30:00.000Z') - Date.parse('2026-11-30T18:30:00.000Z'));
   assert.equal((await f.request(hr + '/register/2027-01', admin)).data.title, 'January 2027');
 });
+
+test('guided tours are claimed once per account and settings and totals are restricted to HR', async t => {
+  const f = await fixture(t);
+  const alice = await f.session('alice');
+  const secondDevice = await f.session('alice');
+  const hr = { token: 'committee', cookie: (await f.session('committee')).cookie };
+  const getTour = options => f.request('/tour', options);
+  const progress = (cookie, action, step, account = 'alice') => f.request('/tour/progress', {
+    cookie, body: { account, action, step },
+  });
+
+  assert.equal((await f.request('/tour')).status, 403);
+  assert.equal((await f.request('/tour', { token: 'hire' })).status, 403);
+  const initial = await getTour({ cookie: alice.cookie });
+  assert.equal(initial.data.role, 'employee');
+  assert.equal(initial.data.bottomTab, true);
+  assert.equal(initial.data.steps.register, undefined);
+  assert.equal(initial.data.progress.status, 'new');
+  assert.equal((await getTour(hr)).data.role, 'hr');
+
+  const claims = await Promise.all([progress(alice.cookie, 'start', 'profile'), progress(secondDevice.cookie, 'start', 'profile')]);
+  assert.equal(claims.filter(result => result.data.started).length, 1);
+  assert.equal((await progress(alice.cookie, 'progress', 'cell')).status, 400);
+  assert.equal((await progress(alice.cookie, 'progress', 'history', 'bob')).status, 400);
+  await progress(alice.cookie, 'progress', 'history');
+  assert.deepEqual((await getTour({ cookie: secondDevice.cookie })).data.progress, { status: 'in-progress', step: 'history' });
+  await progress(secondDevice.cookie, 'completed', 'history');
+  await progress(alice.cookie, 'skipped', 'profile');
+  assert.deepEqual((await getTour({ cookie: alice.cookie })).data.progress, { status: 'completed', step: 'history' });
+
+  const bob = await f.session('bob');
+  await f.request('/tour/progress', { token: 'bob', cookie: bob.cookie, body: { account: 'bob', action: 'skipped', step: 'profile' } });
+  assert.equal((await f.request('/tour/admin', { cookie: alice.cookie })).status, 403);
+  const settings = { bottomTab: false, text: { employee: { profile: 'Review your name and work email.' } } };
+  const update = options => f.request('/tour/admin', { ...options, method: 'PUT', body: settings });
+  assert.equal((await update({ cookie: alice.cookie })).status, 403);
+  assert.equal((await update(hr)).status, 200);
+  const next = await getTour({ cookie: alice.cookie });
+  assert.equal(next.data.bottomTab, false);
+  assert.equal(next.data.steps.profile.text, settings.text.employee.profile);
+  assert.equal(next.data.progress.status, 'completed');
+  assert.deepEqual((await f.request('/tour/admin', hr)).data.stats, { completed: 1, skipped: 1 });
+  assert.equal((await f.request('/tour/admin', { ...hr, method: 'PUT', body: { ...settings, text: { hr: { invented: 'Unsupported' } } } })).status, 400);
+  assert.equal(Object.keys(f.db.dump()).some(key => key.startsWith('AttendanceLogs/')), false);
+});
