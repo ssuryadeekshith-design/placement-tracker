@@ -157,10 +157,12 @@ test('inconsistent report totals cannot produce a complete CSV even when rows ap
 
 test('range export retains original check-in alongside HR departure and half-day leave', () => {
   const amended = report('2026-11-04');
-  Object.assign(amended.rows[0].checkIns[0], { departureTime: '2026-11-04T09:00:00.000Z', halfDayLeave: 'afternoon', hrUpdatedAt: '2026-11-04T10:00:00.000Z' });
+  Object.assign(amended.rows[0].checkIns[0], { departureTime: '2026-11-04T09:00:00.000Z', halfDayLeave: 'afternoon', hrUpdatedAt: '2026-11-04T10:00:00.000Z', fullName: 'Original Roster Name', signedInAt: '2026-11-04T04:45:00.000Z' });
   const csv = buildRangeAttendanceCsv([amended]);
   expect(csv).toContain('"departure_timestamp_utc","half_day_leave","hr_updated_at"');
   expect(csv).toContain('2026-11-04T05:00:00.000Z');
   expect(csv).toContain('2026-11-04T09:00:00.000Z');
   expect(csv).toContain('afternoon');
+  expect(csv).toContain('Original Roster Name');
+  expect(csv).toContain('2026-11-04T04:45:00.000Z');
 });

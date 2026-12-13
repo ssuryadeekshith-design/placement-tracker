@@ -42,7 +42,7 @@ async function fixture(t, extra = {}, venueOverrides = {}, access = { required: 
   const auth = { verifyIdToken: async (token, checkRevoked) => {
     assert.equal(checkRevoked, true, 'revoked authentication tokens must be checked');
     if (!tokens[token]) throw new Error('Invalid authentication token');
-    return structuredClone(tokens[token]);
+    return structuredClone({ auth_time: START / 1000 - 120, ...tokens[token] });
   }, getUser: async uid => ({ uid, email: tokens[uid]?.email, emailVerified: true, customClaims: {} }), setCustomUserClaims: async (uid, claims) => { Object.assign(tokens[uid], claims); } };
   const config = {
     cookieSecret: 'a'.repeat(64), production: false, allowedOrigins: [],
@@ -766,4 +766,42 @@ test('Abhimanyu is configured as HR and receives the verified one-time administr
   const admin = await f.session('abhimanyu');
   assert.equal(admin.data.user.role, 'committee');
   assert.equal((await f.request('/employees', { token: 'abhimanyu', cookie: admin.cookie })).status, 200);
+});
+
+test('employee check-in saves the trusted name and sign-in timestamp, and only HR can delete the record', async t => {
+  const f = await fixture(t, { 'Users/alice': { uid: 'alice', email: ALICE, fullName: 'Official Employee Name' } });
+  const employee = await f.session();
+  const code = await f.code();
+  const mark = () => f.request('/attendance', { cookie: employee.cookie, body: {
+    eventId: 'current', roomCode: code, location: f.location(), fullName: 'Submitted Name', signedInAt: '2020-01-01T00:00:00Z',
+  } });
+  const marked = await mark();
+  assert.equal(marked.status, 200, JSON.stringify(marked.data));
+  const { id, fullName, timestamp, signedInAt } = marked.data.attendance;
+  assert.equal(fullName, 'Official Employee Name');
+  assert.equal(signedInAt, new Date(START - 120000).toISOString());
+  assert.equal(timestamp, new Date(START).toISOString());
+  const report = await f.session('committee');
+  const reportOptions = { token: 'committee', cookie: report.cookie };
+  const originalReport = await f.request('/attendance-report?date=2026-11-04', reportOptions);
+  const checkIn = originalReport.data.rows.find(row => row.email === ALICE).checkIns[0];
+  assert.equal(checkIn.fullName, fullName);
+  assert.equal(checkIn.signedInAt, signedInAt);
+  const body = { expectedTimestamp: timestamp, reason: 'Duplicate employee entry' };
+  const remove = options => f.request(`/attendance/${id}`, { method: 'DELETE', body, ...options });
+  assert.equal((await remove({ cookie: employee.cookie })).status, 403);
+  f.config.attendanceViewerEmails = ['hr_pallavi@shikshavertex.in'];
+  const viewer = await f.session('pallavi');
+  assert.equal((await remove({ token: 'pallavi', cookie: viewer.cookie })).status, 403);
+  assert.equal((await remove(reportOptions)).status, 204);
+  assert.equal((await f.request('/attendance-summary', { cookie: employee.cookie })).data.logs.length, 0);
+  assert.equal((await f.request('/attendance-report?date=2026-11-04', reportOptions)).data.totals.marked, 0);
+  const audits = (await f.db.collection('AttendanceAudit').get()).docs.map(doc => doc.data());
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].action, 'delete');
+  assert.equal(audits[0].operatorUid, 'committee');
+  f.advance(1000);
+  assert.equal((await mark()).status, 200);
+  assert.equal((await remove(reportOptions)).status, 409, 'stale deletion cannot remove a new check-in');
+  assert.equal((await f.request('/attendance-summary', { cookie: employee.cookie })).data.logs.length, 1);
 });

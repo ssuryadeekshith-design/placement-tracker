@@ -162,6 +162,12 @@ function AccountApp() {
   const recorded = useCallback(record => {
     setSummary(previous => ({ ...previous, logs: [record, ...previous.logs.filter(log => !(log.uid === record.uid && log.eventId === record.eventId))] }));
   }, []);
+  const removeRecord = id => {
+    refreshSequence.current += 1;
+    setSummary(previous => ({ ...previous, logs: previous.logs.filter(log => log.id !== id) }));
+    setReportRevision(value => value + 1);
+    setNotice('Check-in deleted.');
+  };
   const accountsChanged = useCallback(() => { setAccountsRevision(value => value + 1); setReportRevision(value => value + 1); }, []);
   const establishSession = useCallback(async (user) => {
     const current = ++sequence.current;
@@ -258,11 +264,11 @@ function AccountApp() {
             : !session && approvalRequired ? <EmployeeApplication email={firebaseUser.email} onApproved={retryApprovedSession} />
               : !session ? <section className="card auth-card"><h2>Account access unavailable</h2><p>Your account could not be registered for attendance. Check the message above or contact HR.</p><button className="secondary" onClick={() => establishSession(firebaseUser)} disabled={busy}>Try again</button></section>
               : <div className="workspace-layout"><WorkspaceNavigation user={session.user} committee={committee} /><div className="workspace-content">
-                {(session.user.role === 'attendance-viewer' || committee) && <div id="all-attendance" className="workspace-section"><AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit={committee} /></div>}
+                {(session.user.role === 'attendance-viewer' || committee) && <div id="all-attendance" className="workspace-section"><AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit={committee} onRecordDeleted={removeRecord} /></div>}
                 {committee && <><div id="hr-directory" className="workspace-section"><EmployeeAdministration onChanged={accountsChanged} /></div><div id="hr-controls" className="workspace-section"><Committee venue={session.venue} events={events} logs={summary.logs} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></div></>}
                 {session.user.role !== 'attendance-viewer' && <><section id="my-check-in" className="workspace-section"><Venue venue={session.venue} /><CheckIn key={session.user.uid} employeeUid={session.user.uid} onRecorded={recorded} events={events} logs={ownLogs} venue={session.venue} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></section>
                   <section id="my-history" className="card workspace-section"><div className="section-heading"><div className="icon-box"><CalendarDays aria-hidden="true" /></div><div><h2>Your attendance</h2><p>Your original recorded session check-ins.</p></div></div><History logs={ownLogs} events={events} /></section></>}
-                {session.user.canViewAllAttendance && !committee && session.user.role !== 'attendance-viewer' && <div id="all-attendance" className="workspace-section"><AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit={committee} /></div>}
+                {session.user.canViewAllAttendance && !committee && session.user.role !== 'attendance-viewer' && <div id="all-attendance" className="workspace-section"><AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit={committee} onRecordDeleted={removeRecord} /></div>}
                 {session.user.role !== 'attendance-viewer' && <div id="movement-report" className="workspace-section"><DailyReport key={session.user.uid} user={session.user} accountsRevision={accountsRevision} /></div>}
                 <p className="privacy-note"><ShieldCheck size={17} aria-hidden="true" />This browser is registered to {session.user.email}. Location is checked when you submit attendance, not when you open the app. Signing out preserves the browser binding.</p>
               </div></div>}

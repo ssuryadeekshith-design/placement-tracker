@@ -15,6 +15,8 @@ data class ViewerCheckIn(
     val venueWifiObserved: Boolean = false,
     val departureTime: String = "",
     val halfDayLeave: String = "",
+    val fullName: String = "",
+    val signedInAt: String = "",
 )
 
 data class ViewerEmployee(
@@ -40,6 +42,9 @@ object ViewerPresentation {
     fun checkInTime(value: String): String = time(value).let { if (it == "Time unavailable") it else "$it IST" }
     fun validRowState(status: String?, count: Int?): Boolean = count != null && count >= 0 &&
         ((status == "marked" && count > 0) || (status == "not-marked" && count == 0))
+    fun signInTime(value: String): String = runCatching {
+        DateTimeFormatter.ofPattern("d MMM yyyy, h:mm:ss a 'IST'", Locale.ENGLISH).withZone(india).format(Instant.parse(value))
+    }.getOrDefault("Time unavailable")
     fun refreshed(value: String): String = runCatching { refreshed.format(Instant.parse(value)) + " IST" }.getOrDefault("Update time unavailable")
 
     fun initials(employee: ViewerEmployee): String {

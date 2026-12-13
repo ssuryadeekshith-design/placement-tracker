@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, ShieldCheck } from 'lucide-react';
 import api from './api';
 import AttendanceAmendment from './AttendanceAmendment';
+import AttendanceDelete from './AttendanceDelete';
 import AttendanceRangeExport from './AttendanceRangeExport';
 import { attendanceMode } from './AttendanceHistory';
 import { attendanceToday as today, attendanceDateNumber, validAttendanceReport, attendanceTime, attendanceColumns, attendanceCsvRows, attendanceCsvText, downloadAttendanceCsv } from './attendanceReport';
@@ -18,7 +19,7 @@ const matches = (row, query) => {
   return query.trim().toLowerCase().split(/\s+/).filter(Boolean).every(term => text.includes(term));
 };
 
-export default function AttendanceDashboard({ revision = 0, canEdit = false }) {
+export default function AttendanceDashboard({ revision = 0, canEdit = false, onRecordDeleted }) {
   const [date, setDate] = useState(today); const [eventId, setEventId] = useState('');
   const [report, setReport] = useState(null); const [sessions, setSessions] = useState([]);
   const [query, setQuery] = useState(''); const [department, setDepartment] = useState(''); const [team, setTeam] = useState(''); const [status, setStatus] = useState('');
@@ -76,7 +77,21 @@ export default function AttendanceDashboard({ revision = 0, canEdit = false }) {
       {downloadNotice && <p className="attendance-download-notice" role="status">{downloadNotice}</p>}
       <div className="report-table-wrap" role="region" aria-label="All-employees attendance records" tabIndex={0}><table className="report-table"><caption>Recorded check-ins · selected session date {report.date} · original recording times shown in IST</caption><thead><tr><th scope="col">Employee / email</th><th scope="col">Department / team</th><th scope="col">Status</th><th scope="col">Original check-ins · IST</th><th scope="col">Verification mode</th></tr></thead><tbody>{rows.map((row, rowIndex) => <tr key={`${row.email}-${rowIndex}`}>
         <td><strong>{row.name || 'Name not linked'}</strong><span>{row.email || 'Email unavailable'}</span><span>{row.employeeId || 'Employee ID not linked'}</span></td><td>{row.department || 'Department not linked'}<br />{row.team || 'Team not linked'}</td><td><span className={`attendance-badge attendance-badge-${row.status === 'marked' ? 'success' : 'warning'}`}>{row.status === 'marked' ? 'Marked' : 'Not marked yet'}</span></td>
-        <td>{row.checkIns.length ? row.checkIns.map((checkIn, index) => <div key={index}><strong>{checkIn.eventTitle || report.events.find(event => event.id === checkIn.eventId)?.title || 'Attendance session'}</strong><br /><span>{attendanceTime(checkIn.timestamp)}</span><br />Departure: {checkIn.departureTime ? attendanceTime(checkIn.departureTime) : 'Not recorded'}<br />Half-day leave: {checkIn.halfDayLeave || 'None'}{checkIn.hrUpdatedAt && <><br />HR updated: {attendanceTime(checkIn.hrUpdatedAt)}</>}{canEdit && checkIn.id && <AttendanceAmendment record={checkIn} date={date} onSaved={load} />}</div>) : 'No check-in recorded'}</td>
+        <td>{row.checkIns.length ? row.checkIns.map((checkIn, index) => (
+          <div key={checkIn.id || index}>
+            <strong>{checkIn.eventTitle || report.events.find(event => event.id === checkIn.eventId)?.title || 'Attendance session'}</strong>
+            <span>{attendanceTime(checkIn.timestamp)}</span>
+            {checkIn.fullName && <p>Name at check-in: {checkIn.fullName}</p>}
+            {checkIn.signedInAt && <p>Signed in: {attendanceTime(checkIn.signedInAt)}</p>}
+            <p>Departure: {checkIn.departureTime ? attendanceTime(checkIn.departureTime) : 'Not recorded'}</p>
+            <p>Half-day leave: {checkIn.halfDayLeave || 'None'}</p>
+            {checkIn.hrUpdatedAt && <p>HR updated: {attendanceTime(checkIn.hrUpdatedAt)}</p>}
+            {canEdit && checkIn.id && <>
+              <AttendanceAmendment record={checkIn} date={date} onSaved={load} />
+              <AttendanceDelete record={checkIn} employee={checkIn.fullName || row.name || row.email} onDeleted={onRecordDeleted || load} />
+            </>}
+          </div>
+        )) : 'No check-in recorded'}</td>
         <td>{row.checkIns.length ? row.checkIns.map((checkIn, index) => { const mode = attendanceMode({ ...checkIn, locationVerified: checkIn.locationChecked }); return <div className="attendance-check-evidence" key={index}><span className={`attendance-badge attendance-badge-${mode.tone}`}>{mode.label}</span>{checkIn.phoneVerified === true && <p>Phone passkey verified</p>}{checkIn.venueWifiObserved === true && <p>Office connection observed</p>}</div>; }) : 'No verification record'}</td>
       </tr>)}</tbody></table></div>
       {!rows.length && <p className="empty-state">{report.rows.length ? 'No accounts match these filters.' : 'No accounts or recorded check-ins are available for this date.'}</p>}

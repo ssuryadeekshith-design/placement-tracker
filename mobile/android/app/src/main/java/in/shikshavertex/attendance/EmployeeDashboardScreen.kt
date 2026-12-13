@@ -30,6 +30,8 @@ data class DashboardReceipt(
     val venueLocationVerified: Boolean = false,
     val departureTime: String = "",
     val halfDayLeave: String = "",
+    val fullName: String = "",
+    val signedInAt: String = "",
 )
 
 data class EmployeeDashboardModel(

@@ -57,7 +57,8 @@ class AttendanceViewerScreen(
         ViewerEmployee(row.optString("name"), row.optString("email"), row.optString("department"), row.optString("team"), row.optString("status") == "marked",
             if (checks == null) emptyList() else (0 until checks.length()).map { n -> checks.getJSONObject(n).let { check ->
                 ViewerCheckIn(check.optString("eventTitle"), check.optString("timestamp"), check.optString("method"), check.optString("attendanceMode", "legacy"), check.opt("locationChecked") == true,
-                    check.opt("phoneVerified") == true, check.opt("venueWifiObserved") == true, check.optString("departureTime", ""), check.optString("halfDayLeave", ""))
+                    check.opt("phoneVerified") == true, check.opt("venueWifiObserved") == true, check.opt("departureTime") as? String ?: "", check.opt("halfDayLeave") as? String ?: "",
+                    check.opt("fullName") as? String ?: "", check.opt("signedInAt") as? String ?: "")
             } })
     } } ?: emptyList()
     private val message = ui.text("", 14f, AttendanceUi.RED).apply {
@@ -289,6 +290,8 @@ class AttendanceViewerScreen(
             ui.space(card, 8)
             card.addView(ui.text(check.session.ifBlank { "Attendance session" }, 13f, AttendanceUi.INK, true))
             card.addView(ui.text(ViewerPresentation.checkInTime(check.timestamp), 19f, AttendanceUi.INDIGO, true).apply { fontFeatureSettings = "tnum" })
+            if (check.fullName.isNotBlank()) card.addView(ui.text("Name at check-in: ${check.fullName}"))
+            if (check.signedInAt.isNotBlank()) card.addView(ui.text("Signed in: ${ViewerPresentation.signInTime(check.signedInAt)}"))
             if (check.departureTime.isNotBlank()) card.addView(ui.text("Departure: ${ViewerPresentation.checkInTime(check.departureTime)}"))
             if (check.halfDayLeave.isNotBlank()) card.addView(ui.text("Half-day leave: ${check.halfDayLeave}"))
             card.addView(ui.text(ViewerPresentation.evidence(check), 12f, if (check.locationChecked && check.method !in listOf("committee", "manual") && check.mode == "onsite") AttendanceUi.GREEN else AttendanceUi.MUTED))

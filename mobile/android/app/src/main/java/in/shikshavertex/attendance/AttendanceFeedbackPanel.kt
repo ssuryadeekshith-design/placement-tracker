@@ -43,6 +43,8 @@ class AttendanceFeedbackPanel(context: Context, parent: LinearLayout, retry: () 
         val verified=AttendanceFeedback.officeVerified(value)
         detail.text="Checked in at $time\n${if(verified) "Verified at Office" else "Office presence is not fully verified in this saved record."}\nYour first check-in timestamp is locked in. Checking again preserves this original time."
         if (value.venueWifiObserved) detail.append("\nOffice connection was observed at check-in. The live readiness card shows the connection now.")
+        if (value.fullName.isNotBlank()) detail.append("\nEmployee: ${value.fullName}")
+        if (value.signedInAt.isNotBlank()) detail.append("\nSigned in: ${ViewerPresentation.signInTime(value.signedInAt)}")
         if (value.departureTime.isNotBlank()) detail.append("\nHR recorded departure: ${ViewerPresentation.checkInTime(value.departureTime)}")
         if (value.halfDayLeave.isNotBlank()) detail.append("\nHR half-day leave: ${value.halfDayLeave}")
         diagnostics.visibility=View.GONE; retryButton.visibility=View.GONE

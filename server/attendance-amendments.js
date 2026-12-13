@@ -38,4 +38,28 @@ async function amendAttendance({ db, id, body, operator, now }) {
         return { success: true, attendance: { id, ...log, ...after, hrUpdatedAt: updatedAt } };
     });
 }
-module.exports = { amendAttendance };
+async function deleteAttendance({ db, id, body, operator, now }) {
+    const { reason, expectedTimestamp } = body;
+    if (typeof reason !== 'string' || reason.trim().length < 5 || reason.length > 500 ||
+        (expectedTimestamp !== null && (typeof expectedTimestamp !== 'string' || expectedTimestamp.length > 128))) {
+        throw new HttpError(400, 'Select the original attendance record and provide a reason of 5–500 characters.');
+    }
+    const ref = db.collection('AttendanceLogs').doc(id);
+    const audit = db.collection('AttendanceAudit').doc();
+    await db.runTransaction(async tx => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) throw new HttpError(404, 'Attendance record not found. Refresh attendance.');
+        const log = snap.data();
+        // New check-ins reuse the session/employee document ID. A stale request
+        // must not remove a replacement check-in made after the original deletion.
+        const timestamp = typeof log.timestamp === 'string' ? log.timestamp : null;
+        if (timestamp !== expectedTimestamp) throw new HttpError(409, 'The attendance record changed. Refresh it before deleting.');
+        tx.create(audit, {
+            action: 'delete', attendanceId: id, eventId: log.eventId || null, uid: log.uid || null,
+            originalCheckIn: log.timestamp ?? null, operatorUid: operator.uid, operatorEmail: operator.email,
+            reason: reason.trim(), updatedAt: new Date(now()).toISOString(),
+        });
+        tx.delete(ref);
+    });
+}
+module.exports = { amendAttendance, deleteAttendance };

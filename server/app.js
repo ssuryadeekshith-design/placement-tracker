@@ -1,7 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('node:crypto');
-const { amendAttendance } = require('./attendance-amendments');
+const { amendAttendance, deleteAttendance } = require('./attendance-amendments');
 const { bootstrapHr } = require('./hr-bootstrap');
 const { viewerAccess, attendanceReport } = require('./attendance-viewers');
 const { registerEmployeeRoutes } = require('./employee-registration');
@@ -29,7 +29,7 @@ function createApp({ db, auth, config, now = Date.now }) {
     }
     app.use(express.json({ limit: '16kb' }));
     app.use('/api', (req, res, next) => {
-        if (['POST', 'PUT', 'PATCH'].includes(req.method) && req.body !== undefined && (!req.body || typeof req.body !== 'object' || Array.isArray(req.body))) {
+        if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && req.body !== undefined && (!req.body || typeof req.body !== 'object' || Array.isArray(req.body))) {
             return next(new HttpError(400, 'A JSON object request body is required.'));
         }
         if (req.body === undefined) req.body = {};
@@ -217,7 +217,16 @@ function createApp({ db, auth, config, now = Date.now }) {
                 const activeCode = snapshotData(codeSnap);
                 if (typeof roomCode !== 'string' || !/^\d{6}$/.test(roomCode) || !activeCode || activeCode.expiresAt <= now() || !safeEqual(activeCode.hash, hmac(`${eventId}:${roomCode}`, config.cookieSecret))) throw new HttpError(403, 'Enter the current room code shown by the committee. Codes expire after 60 seconds.');
             }
-            const record = { eventId, uid: req.identity.uid, email: req.email, timestamp: new Date(now()).toISOString(), location: savedLocation, method: 'self', attendanceMode: locationRequired ? 'onsite' : 'setup', locationVerified: locationRequired, venueAddress: savedLocation ? config.venue.address : null, ...(wifi ? { wifi } : {}), ...(biometric ? { verification: biometric.evidence } : {}) };
+            // Firebase auth_time stays tied to sign-in when the ID token refreshes.
+            const { auth_time: authTime } = req.identity;
+            if (!Number.isSafeInteger(authTime) || authTime <= 0 || authTime > 253402300799) {
+                throw new HttpError(401, 'Sign in again so your sign-in time can be saved with attendance.');
+            }
+            const profileName = typeof req.user.fullName === 'string' ? req.user.fullName.trim() : '';
+            const accountName = typeof req.identity.name === 'string' ? req.identity.name.trim().slice(0, 120) : '';
+            const fullName = profileName || accountName || null;
+            const record = { eventId, uid: req.identity.uid, email: req.email, fullName,
+                signedInAt: new Date(authTime * 1000).toISOString(), timestamp: new Date(now()).toISOString(), location: savedLocation, method: 'self', attendanceMode: locationRequired ? 'onsite' : 'setup', locationVerified: locationRequired, venueAddress: savedLocation ? config.venue.address : null, ...(wifi ? { wifi } : {}), ...(biometric ? { verification: biometric.evidence } : {}) };
             if (biometric) transaction.set(biometric.ref, { used: true, usedAt: new Date(now()).toISOString() }, { merge: true });
             transaction.create(logRef, record);
             attendance = { id: logRef.id, ...record };
@@ -248,6 +257,11 @@ function createApp({ db, auth, config, now = Date.now }) {
     app.patch('/api/attendance/:id', ...interactiveRoute, committee, asyncRoute(async (req, res) => {
         if (!validId(req.params.id)) throw new HttpError(400, 'Select a valid attendance record.');
         res.json(await amendAttendance({ db, id: req.params.id, body: req.body, operator: req.identity, now }));
+    }));
+    app.delete('/api/attendance/:id', ...interactiveRoute, committee, asyncRoute(async (req, res) => {
+        if (!validId(req.params.id)) throw new HttpError(400, 'Select a valid attendance record.');
+        await deleteAttendance({ db, id: req.params.id, body: req.body, operator: req.identity, now });
+        res.status(204).end();
     }));
     app.get('/api/attendance-summary', ...interactiveRoute, asyncRoute(async (req, res) => {
         const query = req.identity.committee === true ? db.collection('AttendanceLogs') : db.collection('AttendanceLogs').where('uid', '==', req.identity.uid);

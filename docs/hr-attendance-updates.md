@@ -8,6 +8,12 @@ Each transaction preserves `timestamp`, identity and verification evidence, merg
 
 The bottom help chat is an automated topic guide, available before and after sign-in on web/iPhone and Android. It explains registration, email verification, approval, check-in and history. It does not send messages, collect credentials or change accounts.
 
+## Employee sign-in and HR deletion
+
+A successful employee check-in automatically saves the employee UID, email, name from their approved profile or Firebase account, Firebase sign-in date and time, and the separate server check-in time. Token refresh leaves the sign-in time intact. The record uses UTC timestamps and reports display India time. Daily and date-range CSVs include the original name and both times. Older records retain their existing details, with no historical sign-in time inferred.
+
+An HR administrator can select **Delete check-in** in **Everyone’s attendance**, enter a reason, and confirm. The API removes the check-in from attendance and creates an audit entry with the HR operator, reason, and original check-in time in the same transaction. History and reports reflect the deletion when refreshed. If the session is still open, the employee can check in again using the normal attendance flow.
+
 ## HR administrator setup
 
 `hr_abhimanyu@shikshavertex.in` was already in the main branch’s additional HR administrator defaults. It is now also documented in `server/.env.example`. The primary `HR_ADMIN_EMAIL` default has been corrected to one mailbox (`hr@shikshavertex.in`); a comma-separated primary default previously caused startup validation to fail. Existing explicit environment overrides still take precedence. If Render sets `HR_ADDITIONAL_ADMIN_EMAILS`, include Abhimanyu in that existing list. Verified first sign-in uses the existing one-time bootstrap and token refresh flow; disabled/reassigned grants remain protected. Production account state was not inspected or changed.

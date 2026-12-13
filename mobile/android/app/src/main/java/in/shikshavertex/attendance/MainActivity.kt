@@ -409,20 +409,21 @@ class MainActivity : FragmentActivity() {
         if (employee.optString("role") == "attendance-viewer") { renderAttendanceReport(); return }
         val eventResponse = api.array("/events")
         val biometric = api.json("/biometrics")
-        val history = api.json("/attendance-summary").optJSONArray("logs")
+        val history = api.json("/attendance-summary").getJSONArray("logs")
         registeredPasskey = biometric.optBoolean("registered")
         biometricConfigured = biometric.optBoolean("configured")
         val allEvents = (0 until eventResponse.length()).map { eventResponse.getJSONObject(it) }
         val today = allEvents.filter { it.optString("date") == Workday.date() }
         val uid = employee.optString("uid")
-        if (history != null) for (i in 0 until history.length()) {
-            val record = history.getJSONObject(i)
-            if (record.optString("uid") == uid) savedReceipts["$uid:${record.optString("eventId")}"] = record
-        }
+        val currentReceipts = (0 until history.length()).map(history::getJSONObject)
+            .filter { it.optString("uid") == uid }
+        savedReceipts.keys.removeAll { it.startsWith("$uid:") }
+        for (record in currentReceipts) savedReceipts["$uid:${record.optString("eventId")}"] = record
         val receipts = savedReceipts.values.filter { it.optString("uid") == uid }.map { record ->
             ReceiptRecord(uid, record.optString("eventId"), record.optString("timestamp"), record.optString("attendanceMode", "legacy"),
                 record.optJSONObject("verification")?.optString("method") == "passkey-user-verification",
-                officeConnectionObserved(record), record.opt("locationVerified") == true, record.optString("departureTime", ""), record.optString("halfDayLeave", ""))
+                officeConnectionObserved(record), record.opt("locationVerified") == true, record.opt("departureTime") as? String ?: "", record.opt("halfDayLeave") as? String ?: "",
+                record.opt("fullName") as? String ?: "", record.opt("signedInAt") as? String ?: "")
         }
         val todayReceipts = EmployeePresentation.receipts(uid, today.map { it.optString("id") }.toSet(), receipts)
         val sessions = today.filter { it.optBoolean("checkInOpen") || todayReceipts.containsKey(it.optString("id")) }
@@ -611,7 +612,8 @@ class MainActivity : FragmentActivity() {
         if (model != null && model.employeeUid == record.optString("uid") && model.events.any { it.id == eventId }) {
             val receipt = DashboardReceipt(record.optString("timestamp"), record.optString("attendanceMode", "legacy"),
                 phoneVerified = record.optJSONObject("verification")?.optString("method") == "passkey-user-verification",
-                venueWifiObserved = officeConnectionObserved(record), venueLocationVerified = record.opt("locationVerified")==true)
+                venueWifiObserved = officeConnectionObserved(record), venueLocationVerified = record.opt("locationVerified")==true,
+                fullName = record.opt("fullName") as? String ?: "", signedInAt = record.opt("signedInAt") as? String ?: "")
             mountDashboard(model.copy(receipts = model.receipts + (eventId to receipt), preferredSessionId = eventId,
                 refreshRequired = true, trackingStatus = TrackingService.status.current.message, sharingSnapshot = TrackingService.status.current,
                 celebrateEventId = if(celebrate) eventId else ""))

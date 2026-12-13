@@ -3,7 +3,8 @@ package `in`.shikshavertex.attendance
 import java.time.Instant
 
 data class ReceiptRecord(val uid: String, val eventId: String, val timestamp: String, val mode: String,
-                         val phoneVerified: Boolean, val venueWifiObserved: Boolean, val venueLocationVerified: Boolean = false, val departureTime: String = "", val halfDayLeave: String = "")
+                         val phoneVerified: Boolean, val venueWifiObserved: Boolean, val venueLocationVerified: Boolean = false, val departureTime: String = "", val halfDayLeave: String = "",
+                         val fullName: String = "", val signedInAt: String = "")
 
 enum class CheckInGate { RECORDED, REFRESH_REQUIRED, NO_SESSIONS, PASSKEY_SETUP, PASSKEY_ENROLLMENT,
     NO_SELECTION, SESSION_CLOSED, STATEMENT_REQUIRED, READY }
@@ -30,6 +31,7 @@ object EmployeePresentation {
     fun receipts(uid: String, todaySessions: Set<String>, records: List<ReceiptRecord>): Map<String, DashboardReceipt> =
         records.filter { it.uid == uid && it.eventId in todaySessions }.groupBy { it.eventId }.mapValues { (_, entries) ->
             val first = entries.minBy { runCatching { Instant.parse(it.timestamp) }.getOrDefault(Instant.MAX) }
-            DashboardReceipt(first.timestamp, first.mode, phoneVerified = first.phoneVerified, venueWifiObserved = first.venueWifiObserved, venueLocationVerified = first.venueLocationVerified, departureTime = first.departureTime, halfDayLeave = first.halfDayLeave)
+            DashboardReceipt(first.timestamp, first.mode, phoneVerified = first.phoneVerified, venueWifiObserved = first.venueWifiObserved, venueLocationVerified = first.venueLocationVerified, departureTime = first.departureTime, halfDayLeave = first.halfDayLeave,
+                fullName = first.fullName, signedInAt = first.signedInAt)
         }
 }
