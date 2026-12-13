@@ -194,7 +194,8 @@ class DailyAttendanceScreen(
         val pending = legacy == null && store.get(pendingKey) != null
         if (pending) add("Pending sync. Attendance will sync when the phone reconnects.", 15f, true)
         if (legacy != null && !checkedIn && today.opt("eventId") !is String) add("Check-in hasn’t opened for today. Contact HR if you’re at the office.")
-        if ((legacy == null && !checkedOut || legacy != null && !checkedIn && today.opt("eventId") is String) && record?.optString("status") != "Leave") button(if (checkedIn) "Mark check-out" else "Tap here to mark your attendance today", true) {
+        val canMark = if (legacy == null) !checkedOut else !checkedIn
+        if (canMark && record?.optString("status") != "Leave") button(if (checkedIn) "Mark check-out" else "Tap here to mark your attendance today", true) {
             requestMark(if (checkedIn) "out" else "in")
         }.also { anchors[if (checkedIn) "check-out" else "check-in"] = it }.isEnabled = !working && !pending
         if (passkeyRequired) button("Set up passkey", action = ::enrollPasskey).isEnabled = !working
@@ -290,10 +291,11 @@ class DailyAttendanceScreen(
                 val location = LocationAccess.current(activity, reportMock = true, gpsOnly = true)
                 val office = locateOffice(location, offices)
                 if (legacy != null) {
+                    val event = today.opt("eventId") as? String
+                        ?: error("Check-in hasn’t opened for today. Contact HR to open today’s session.")
                     feedback = "Checking office Wi-Fi..."; home()
                     AttendanceWifi.awaitConnected(activity)
                     feedback = "Verify your passkey..."; home()
-                    val event = today.getString("eventId")
                     val receipt = legacy.mark(event) {
                         check(FirebaseAuth.getInstance().currentUser?.uid == uid) { "Your account changed. Try again." }
                         val fresh = LocationAccess.current(activity, reportMock = true, gpsOnly = true)
