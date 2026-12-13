@@ -91,7 +91,7 @@ final class WorkspaceController: UIViewController, WKNavigationDelegate, WKUIDel
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self }
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
                   completionHandler: @escaping (URL?) -> Void) {
-        guard suggestedFilename.lowercased().hasSuffix(".csv") else { completionHandler(nil); return }
+        guard ["csv", "xlsx"].contains((suggestedFilename as NSString).pathExtension.lowercased()) else { completionHandler(nil); return }
         do {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -109,7 +109,7 @@ final class WorkspaceController: UIViewController, WKNavigationDelegate, WKUIDel
     }
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         if let file = exports.removeValue(forKey: ObjectIdentifier(download)) { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        let alert = UIAlertController(title: "Export unavailable", message: "The CSV could not be downloaded. Refresh the report and try again.", preferredStyle: .alert)
+        let alert = UIAlertController(title: "Export unavailable", message: "The report could not be downloaded. Refresh the report and try again.", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default)); present(alert, animated: true)
     }
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,

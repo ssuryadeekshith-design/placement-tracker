@@ -25,7 +25,7 @@ async function importEmployeeEmails({ db, body, actor, now = Date.now }) {
     return db.runTransaction(async transaction => {
         // Read every known profile before writing so duplicate mailbox ownership
         // cannot be introduced, even by concurrent imports or HR approvals.
-        const snapshots = await transaction.getAll(...roster.map(employee => db.collection('Employees').doc(employee.employeeId)));
+        const { docs: snapshots } = await transaction.get(db.collection('Employees'));
         const existing = new Map(snapshots.filter(s => s.exists).map(s => [s.id, s.data()]));
         const changes = [];
         for (const row of rows) {

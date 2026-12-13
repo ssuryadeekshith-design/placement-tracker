@@ -69,6 +69,27 @@ class MainActivity : FragmentActivity() {
     private var dailyScreen: DailyAttendanceScreen? = null
     private var approvalPhoto: String? = null
     private var approvalScreen: EmployeeApprovalScreen? = null
+    private var hrWorkspace: HrWorkspace? = null
+    private var hrFileCallback: android.webkit.ValueCallback<Array<Uri>>? = null
+    private var pendingExcel: ApiClient.ExcelDownload? = null
+    private val hrFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        hrFileCallback?.onReceiveValue(android.webkit.WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+        hrFileCallback = null
+    }
+    private val hrExcel = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri ->
+        val download = pendingExcel
+        pendingExcel = null
+        if (download != null) lifecycleScope.launch {
+            try {
+                if (uri != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val output = contentResolver.openOutputStream(uri) ?: error("The report destination is unavailable.")
+                    download.file.inputStream().use { input -> output.use { input.copyTo(it) } }
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { showMessage("The attendance report could not be saved.") }
+            finally { download.file.delete() }
+        }
+    }
     private val approvalPhotoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) runCatching { AttendancePhoto.jpeg(contentResolver, uri) }
             .onSuccess { approvalPhoto = it; approvalScreen?.setPhotoReady() }
@@ -150,6 +171,8 @@ class MainActivity : FragmentActivity() {
         super.onPause()
     }
     override fun onDestroy() {
+        hrWorkspace?.close(); hrWorkspace = null
+        pendingExcel?.file?.delete()
         if (pendingSharingPermission != null || sharingStartJob?.isActive == true) stopDailySharing()
         super.onDestroy()
     }
@@ -198,6 +221,7 @@ class MainActivity : FragmentActivity() {
     }
     private fun mountDesigned(view: View, setBusy: (Boolean) -> Unit, displayMessage: (String) -> Unit, displayNotice: (String) -> Unit = displayMessage) {
         restoreAfterPrompt = false
+        if (hrWorkspace?.view !== view) { hrWorkspace?.close(); hrWorkspace = null }
         if (verificationScreen?.root !== view) { verificationJob?.cancel(); verificationScreen = null }
         if (authScreen?.root !== view) authScreen = null
         buttons.clear(); trackingLabel = null
@@ -459,7 +483,7 @@ class MainActivity : FragmentActivity() {
                 if (pdf) pdfDownload.launch("attendance-$month.pdf") else csvDownload.launch("attendance-$month.csv")
             },
             onSignOut = { WorkdayReminder.cancel(this); signOutAccount() },
-            onReports = { runAction { renderAttendanceReport() } })
+            onReports = { runAction { if (employee.optString("role") == "committee") renderDashboard() else renderAttendanceReport() } })
         dailyScreen = screen
         mountDesigned(screen.root, {}, { message -> if (message.isNotBlank()) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show() })
     }
@@ -481,12 +505,41 @@ class MainActivity : FragmentActivity() {
             throw error
         }
     }
+    private fun openHrWorkspace(employee: JSONObject) {
+        if (hrWorkspace != null) return
+        dailyScreen = null; dashboardScreen = null; viewerScreen = null
+        val workspace = HrWorkspace(this, api, employee.getString("uid"),
+            chooseFile = { intent, callback ->
+                hrFileCallback?.onReceiveValue(null)
+                hrFileCallback = callback
+                try { hrFile.launch(intent); true }
+                catch (_: android.content.ActivityNotFoundException) { hrFileCallback = null; false }
+            },
+            saveExport = { download ->
+                if (pendingExcel != null) download.file.delete()
+                else {
+                    pendingExcel = download
+                    try { hrExcel.launch(download.filename) }
+                    catch (error: Exception) { pendingExcel = null; download.file.delete(); throw error }
+                }
+            },
+            personal = { runAction { renderWorkday(employee) } },
+            signOut = ::signOutAccount)
+        hrWorkspace = workspace
+        mountDesigned(workspace.view, {}, { value ->
+            if (value.isNotBlank()) android.widget.Toast.makeText(this, value, android.widget.Toast.LENGTH_LONG).show()
+        })
+    }
+
     private suspend fun renderDashboard(celebrateEventId: String = "") {
         if (!appAvailable) return
         val employee = session?.optJSONObject("user") ?: return
         if (dashboardScreen == null && viewerScreen == null) showDesignLoading(if (employee.optString("role") == "attendance-viewer") "Loading attendance records" else "Loading my attendance")
         if (employee.optString("role") == "attendance-viewer") { renderAttendanceReport(); return }
-        if (session?.optJSONObject("venue")?.optBoolean("workdayAttendance") == true) { renderWorkday(employee); return }
+        if (session?.optJSONObject("venue")?.optBoolean("workdayAttendance") == true) {
+            if (employee.optString("role") == "committee") openHrWorkspace(employee) else renderWorkday(employee)
+            return
+        }
         val eventResponse = api.array("/events")
         val biometric = api.json("/biometrics")
         val history = api.json("/attendance-summary").getJSONArray("logs")

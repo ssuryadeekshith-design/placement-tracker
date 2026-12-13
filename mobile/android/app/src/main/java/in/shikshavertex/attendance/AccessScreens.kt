@@ -357,14 +357,14 @@ class EmployeeApprovalScreen(context: Context, email: String, private val status
                 words(R.string.approval_name_help)
                 val profileRequired = status.optBoolean("requireWorkdayProfile")
                 val employeeId = if (profileRequired) ui.field(panel, "Employee ID").apply {
-                    filters = arrayOf(InputFilter.LengthFilter(5)); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                    filters = arrayOf(InputFilter.LengthFilter(32)); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
                     frame.track(this); onChanged(frame::update)
                 } else null
                 if (profileRequired) photoButton = frame.action(panel, if (hasPhoto) "Change profile photo" else "Choose profile photo", action = actions.onPhoto)
 
                 request = frame.action(panel, root.context.getString(R.string.approval_request_title), true,
                     predicate = { state == EmployeeApprovalState.REQUEST && ApprovalPresentation.validName(name.text.toString()) &&
-                        (!profileRequired || (hasPhoto && Regex("SV[0-9]{3}").matches(employeeId?.text.toString().trim().uppercase(Locale.ROOT)))) }) {
+                        (!profileRequired || (hasPhoto && Regex("[A-Z0-9][A-Z0-9_-]{0,31}").matches(employeeId?.text.toString().trim().uppercase(Locale.ROOT)))) }) {
                     actions.onRequest(name.text.toString().trim(), employeeId?.text.toString().trim().uppercase(Locale.ROOT))
                 }
                 name.onChanged(frame::update)

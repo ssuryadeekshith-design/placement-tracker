@@ -1,3 +1,4 @@
+const { markMonthChanged } = require('./attendance-register');
 const { durationSeconds } = require('./workday-attendance');
 const { HttpError, indiaDate } = require('./security');
 
@@ -34,7 +35,8 @@ async function amendAttendance({ db, id, body, operator, now }) {
         for (const key of ['departureTime', 'halfDayLeave']) if (key in body) after[key] = body[key];
         const updatedAt = new Date(now()).toISOString();
         const workedSeconds = durationSeconds(log.timestamp, after.departureTime);
-        tx.set(ref, { ...after, workedSeconds, hrUpdatedAt: updatedAt }, { merge: true });
+        tx.set(ref, { ...after, workedSeconds, hrUpdatedAt: updatedAt, hrEditedBy: operator.fullName || operator.email, hrEditNote: body.reason.trim() }, { merge: true });
+        if (log.workDate) markMonthChanged(tx, db, log.workDate);
         tx.create(audit, { attendanceId: id, eventId: log.eventId, uid: log.uid, originalCheckIn: log.timestamp,
             before, after, reason: body.reason.trim(), operatorUid: operator.uid, operatorEmail: operator.email, updatedAt });
         return { success: true, attendance: { id, ...log, ...after, workedSeconds, hrUpdatedAt: updatedAt } };
@@ -62,6 +64,7 @@ async function deleteAttendance({ db, id, body, operator, now }) {
             reason: reason.trim(), updatedAt: new Date(now()).toISOString(),
         });
         tx.delete(ref);
+        if (log.workDate) markMonthChanged(tx, db, log.workDate);
     });
 }
 module.exports = { amendAttendance, deleteAttendance };

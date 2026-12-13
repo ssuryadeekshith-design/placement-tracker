@@ -8,6 +8,7 @@ const { registerEmployeeRoutes } = require('./employee-registration');
 const { checkAttendanceWifi } = require('./wifi-attendance');
 const { createVenueAccess } = require('./venue-access');
 const { registerWorkdayRoutes } = require('./workday-attendance');
+const { registerHrAttendance, findListedEmployee } = require('./hr-attendance');
 const { registerTrackingRoutes } = require('./tracking');
 const { registerBiometricRoutes, readAttendanceProof } = require('./biometrics');
 const { HttpError, digest, normalizeEmail, hmac, safeEqual, readDevice, checkLocation, checkEvent, indiaDate } = require('./security');
@@ -104,7 +105,11 @@ function createApp({ db, auth, config, now = Date.now }) {
     app.get('/.well-known/apple-app-site-association', (req, res) => {
         res.json({ webcredentials: { apps: config.ios?.appIds || [] } });
     });
-    if (config.workdayAttendance) registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committee, asyncRoute, limit });
+    const register = config.workdayAttendance ? registerHrAttendance({ app, db, config, now, route: employeeRoute, committee, asyncRoute, limit }) : null;
+    if (register) {
+        app.locals.attendanceRegister = register;
+        registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committee, asyncRoute, limit });
+    }
     registerTrackingRoutes({ app, db, config, now, protectedRoute: employeeRoute, committee, asyncRoute, limit, venueAccess: venueAccess.middleware });
     registerBiometricRoutes({ app, db, config, now, protectedRoute: interactiveRoute, asyncRoute, limit });
 
@@ -127,18 +132,25 @@ function createApp({ db, auth, config, now = Date.now }) {
             const approved = snapshotData(approvedSnap);
             const grant = snapshotData(viewerSnap);
             if (approved ? approved.enabled !== true || (approved.uid && approved.uid !== req.identity.uid) : !(req.viewer && grant?.enabled === true && grant.uid === req.identity.uid)) throw new HttpError(403, 'Email registration is unavailable. Contact the committee.');
+            const listed = register && approved && !approved.uid && req.identity.committee !== true ? await findListedEmployee(db, req.email, transaction) : null;
+            if (register && approved && !approved.uid && req.identity.committee !== true && (!listed || (listed.uid && listed.uid !== req.identity.uid))) {
+                throw new HttpError(403, 'Ask HR to add your email to the active employee directory before registering.');
+            }
             if (oldToken && !device) throw new HttpError(403, 'This browser binding was revoked. Contact the committee.');
             if (device && (device.email !== req.email || device.uid !== req.identity.uid)) throw new HttpError(403, 'This browser is already linked to a different email. Use its original email.');
             if (existing && existing.email !== req.email) throw new HttpError(403, 'Account email changes require committee help.');
-            user = existing || { uid: req.identity.uid, email: req.email, fullName: typeof req.identity.name === 'string' ? req.identity.name.slice(0, 120) : '', createdAt: new Date(now()).toISOString() };
+            const rosterProfile = listed ? { employeeId: listed.employeeId, fullName: listed.fullName, department: listed.department || '', designation: listed.designation || '', team: listed.team || '' } : {};
+            user = existing || { ...rosterProfile, uid: req.identity.uid, email: req.email, fullName: rosterProfile.fullName || (typeof req.identity.name === 'string' ? req.identity.name.slice(0, 120) : ''), createdAt: new Date(now()).toISOString() };
             if (!existing) transaction.create(userRef, user);
             if (!device) transaction.create(deviceRef, { uid: req.identity.uid, email: req.email, createdAt: new Date(now()).toISOString() });
-            if (approved) transaction.set(approvedRef, { uid: req.identity.uid }, { merge: true });
+            if (approved) transaction.set(approvedRef, { uid: req.identity.uid, ...(listed ? { employeeId: listed.employeeId } : {}) }, { merge: true });
+            if (listed) transaction.set(db.collection('Employees').doc(listed.employeeId), { uid: req.identity.uid, email: req.email }, { merge: true });
         });
         // Logout deliberately leaves this cookie in place. It is a browser binding, not an auth session.
         res.cookie('placement_device', `${deviceToken}.${hmac(deviceToken, config.cookieSecret)}`, {
             httpOnly: true, secure: config.production, sameSite: 'lax', maxAge: 365 * 24 * 60 * 60 * 1000, path: '/'
         });
+        register?.onOpen();
         res.json({ user: profile(user, req.identity, req), venue: { ...config.venue, workdayAttendance: config.workdayAttendance === true } });
     }));
     app.get('/api/me', ...protectedRoute, (req, res) => res.json({ user: req.user, venue: config.venue }));
@@ -259,11 +271,11 @@ function createApp({ db, auth, config, now = Date.now }) {
     }));
     app.patch('/api/attendance/:id', ...interactiveRoute, committee, asyncRoute(async (req, res) => {
         if (!validId(req.params.id)) throw new HttpError(400, 'Select a valid attendance record.');
-        res.json(await amendAttendance({ db, id: req.params.id, body: req.body, operator: req.identity, now }));
+        res.json(await amendAttendance({ db, id: req.params.id, body: req.body, operator: { ...req.identity, fullName: req.user.fullName }, now }));
     }));
     app.delete('/api/attendance/:id', ...interactiveRoute, committee, asyncRoute(async (req, res) => {
         if (!validId(req.params.id)) throw new HttpError(400, 'Select a valid attendance record.');
-        await deleteAttendance({ db, id: req.params.id, body: req.body, operator: req.identity, now });
+        await deleteAttendance({ db, id: req.params.id, body: req.body, operator: { ...req.identity, fullName: req.user.fullName }, now });
         res.status(204).end();
     }));
     app.get('/api/attendance-summary', ...interactiveRoute, asyncRoute(async (req, res) => {

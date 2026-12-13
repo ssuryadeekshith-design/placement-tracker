@@ -1,6 +1,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const express = require('express');
+const cron = require('node-cron');
 const { createApp } = require('./app');
 const { loadConfig } = require('./config');
 const { initializeFirebase } = require('./firebase');
@@ -45,7 +46,11 @@ async function start() {
     void finalizeReports(true);
     const reportTimer = setInterval(() => { void finalizeReports(); }, 60000);
     reportTimer.unref();
-    const stop = () => { clearInterval(reportTimer); server.close(() => process.exit(0)); };
+    const monthly = app.locals.attendanceRegister;
+    const rollover = monthly ? cron.schedule('0 0 1 * *', () => monthly.synchronize()
+        .catch(() => console.error('Monthly attendance rollover will retry on app open.')), { timezone: 'Asia/Kolkata' }) : null;
+    monthly?.onOpen();
+    const stop = () => { clearInterval(reportTimer); rollover?.destroy(); server.close(() => process.exit(0)); };
     process.on('SIGTERM', stop);
     process.on('SIGINT', stop);
 }

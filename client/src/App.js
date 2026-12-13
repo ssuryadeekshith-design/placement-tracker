@@ -1,3 +1,5 @@
+import HrAttendance from './HrAttendance';
+import { hrNative, isAndroidHr } from './hrNative';
 import WorkdayAttendance from './WorkdayAttendance';
 import WorkdayAdmin from './WorkdayAdmin';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -271,6 +273,14 @@ function AccountApp() {
           : !firebaseUser.emailVerified ? <section className="card auth-card verification-card"><ol className="account-stepper" aria-label="Account setup progress"><li>1 · Account</li><li aria-current="step">2 · Verify email</li><li>3 · Approval</li></ol><div className="icon-box mail-pulse"><Mail size={28} aria-hidden="true" /></div><h2>Verify your email</h2><p>Open the verification link sent to <strong>{firebaseUser.email}</strong>, then return here.</p><div className="stack"><button className="primary" type="button" onClick={verifyAgain} disabled={busy}>I have verified my email</button><button className="secondary" type="button" onClick={sendVerification} disabled={busy || resendWait > 0}>{resendWait ? `Resend in ${resendWait}s` : 'Resend verification email'}</button></div></section>
             : !session && approvalRequired ? <EmployeeApplication email={firebaseUser.email} onApproved={retryApprovedSession} />
               : !session ? <section className="card auth-card"><h2>Account access unavailable</h2><p>Your account could not be registered for attendance. Check the message above or contact HR.</p><button className="secondary" onClick={() => establishSession(firebaseUser)} disabled={busy}>Try again</button></section>
+              : committee && workday ? <HrAttendance key={session.user.uid}>
+                <WorkdayAdmin onChanged={accountsChanged} settingsOnly />
+                <details className="hr-panel hr-import"><summary>Registration approvals</summary><EmployeeAdministration onChanged={accountsChanged} /></details>
+                <details className="hr-panel hr-import"><summary>Attendance records and HR amendments</summary>
+                  <AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit onRecordDeleted={removeRecord} live />
+                </details>
+                <details className="hr-panel hr-import"><summary>My attendance</summary><WorkdayAttendance user={session.user} onRecorded={accountsChanged} /></details>
+              </HrAttendance>
               : <div className={`workspace-layout${personalWorkday ? ' workday-personal' : ''}`}>{!personalWorkday && <WorkspaceNavigation user={session.user} committee={committee} workday={workday} />}<div className="workspace-content">
                 {(session.user.role === 'attendance-viewer' || committee) && <div id="all-attendance" className="workspace-section"><AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit={committee} onRecordDeleted={removeRecord} live={workday && committee} /></div>}
                 {committee && <><div id="hr-directory" className="workspace-section"><EmployeeAdministration onChanged={accountsChanged} /></div><div id="hr-controls" className="workspace-section">{workday && <WorkdayAdmin onChanged={accountsChanged} />}<Committee venue={session.venue} events={events} logs={summary.logs} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></div></>}
@@ -283,4 +293,24 @@ function AccountApp() {
     </main><footer>Shikshavertex · Employee attendance workspace · Times shown in India time</footer>
   </div>;
 }
-export default function App() { return <><VenueGate><AccountApp /></VenueGate><HelpChat /></>; }
+function AndroidHr() {
+  const [access, setAccess] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api.get('/me').then(({ data }) => {
+      if (data.user?.role !== 'committee') throw new Error('HR access is required.');
+      setAccess(data.user);
+    }).catch(error => setError(messageFor(error)));
+  }, []);
+  const launch = action => hrNative(action).catch(error => setError(messageFor(error)));
+  return <main className="workspace-main">
+    <div className="hr-mobile-header"><strong>Shikshavertex · HR</strong><button className="secondary" type="button" onClick={() => launch('signOut')}>Sign out</button></div>
+    {error && <p className="alert error" role="alert">{error}</p>}
+    {access ? <HrAttendance><WorkdayAdmin settingsOnly />
+      <details className="hr-panel hr-import"><summary>Registration approvals</summary><EmployeeAdministration /></details>
+      <button type="button" onClick={() => launch('personal')}>My attendance</button>
+    </HrAttendance> : !error && <p role="status">Loading your HR workspace…</p>}
+  </main>;
+}
+
+export default function App() { if (isAndroidHr) return <AndroidHr />; return <><VenueGate><AccountApp /></VenueGate><HelpChat /></>; }

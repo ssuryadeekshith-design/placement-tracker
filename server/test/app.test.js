@@ -21,6 +21,10 @@ async function fixture(t, extra = {}, venueOverrides = {}, access = { required: 
     'Events/current': { title: 'Placement preparation', date: '2026-11-04', isMandatory: true, checkInOpen: true },
     'Events/closed': { title: 'Closed event', date: '2026-11-04', isMandatory: false, checkInOpen: false },
     'Events/old': { title: 'Past event', date: '2026-11-03', isMandatory: true, checkInOpen: true },
+    ...(configOverrides.workdayAttendance ? {
+      'Employees/SV997': { active: true, fullName: 'Supriti', registrationEmail: ALICE },
+      'Employees/SV998': { active: true, fullName: 'Bavitha', registrationEmail: BOB },
+    } : {}),
     ...extra,
   });
   const tokens = {
@@ -936,9 +940,11 @@ test('HR manages office policy and applies a correction without granting the emp
 });
 
 test('daily registration checks the roster ID and moves the photo into the employee’s private profile on approval', async t => {
-  const f = await fixture(t, { 'Employees/SV001': { ...employeeRoster[0], active: true }, 'Employees/SV002': { ...employeeRoster[1], active: true } }, {}, { required: false }, { workdayAttendance: true });
+  const f = await fixture(t, { 'Employees/SV001': { ...employeeRoster[0], active: true, registrationEmail: 'new.employee@shikshavertex.in' }, 'Employees/SV002': { ...employeeRoster[1], active: true } }, {}, { required: false }, { workdayAttendance: true });
   const body = { fullName: employeeRoster[0].fullName, employeeId: 'SV001', photo: 'data:image/jpeg;base64,/9j/2Q==' };
   assert.equal((await f.request('/registration/request', { token: 'hire', body: { ...body, employeeId: '' } })).status, 400);
+  assert.equal((await f.request('/registration/request', { token: 'hire2', body })).status, 403);
+  assert.equal((await f.request('/registration/request', { token: 'hire', body: { ...body, employeeId: 'SV002' } })).status, 403);
   assert.equal((await f.request('/registration/request', { token: 'hire', body })).status, 200);
   const cookie = (await f.session('committee')).cookie;
   const admins = { token: 'committee', cookie };
@@ -953,4 +959,83 @@ test('daily registration checks the roster ID and moves the photo into the emplo
   assert.equal(today.data.photo, body.photo);
   const other = await f.request('/workday/today', admins);
   assert.equal(other.data.photo, null);
+});
+
+test('the shared HR register preserves evidence and employee data across month rollover and exports styled workbooks', async t => {
+  const ExcelJS = require('exceljs');
+  const f = await fixture(t, {}, {}, { required: false }, { workdayAttendance: true, wifi: { allowedBssids: [] } });
+  const admin = { token: 'committee', cookie: (await f.session('committee')).cookie };
+  const alice = { cookie: (await f.session()).cookie };
+  const hr = '/hr/attendance';
+  const update = (path, body) => f.request(hr + path, { ...admin, body, method: 'PATCH' });
+  assert.equal((await f.request(hr + '/today', alice)).status, 403);
+  assert.equal((await f.request(hr + '/export?month=2026-11', alice)).status, 403);
+  assert.equal((await f.request(hr + '/register/2026-12', admin)).status, 400);
+  const upload = async (mode, content) => {
+    const form = new FormData();
+    form.set('file', new Blob([content]), 'employees.csv');
+    return fetch(f.url + hr + '/import/' + mode, { method: 'POST', body: form,
+      headers: { Authorization: 'Bearer committee', Cookie: admin.cookie } });
+  };
+  const headers = 'Employee ID,Name,Email,Department,Designation,Shift Start\n';
+  const duplicates = headers + 'OPS-001,New Operator,ops@shikshavertex.in,Operations,Associate,11:25\nOPS-002,Second Operator,ops@shikshavertex.in,Operations,Associate,11:30';
+  const failedPreview = await upload('preview', duplicates);
+  assert.equal(failedPreview.status, 200);
+  assert.equal((await failedPreview.json()).valid, false);
+  assert.equal((await upload('commit', duplicates)).status, 409);
+  assert.equal(f.db.dump()['Employees/OPS-001'], undefined);
+  const rows = headers + 'OPS-001,New Operator,ops@shikshavertex.in,Operations,Associate,11:25';
+  const preview = await upload('preview', rows);
+  assert.equal((await preview.json()).valid, true);
+  assert.equal(f.db.dump()['Employees/OPS-001'], undefined);
+  assert.equal((await upload('commit', rows)).status, 200);
+
+  const date = '2026-11-04', attendanceId = digest(`workday-${date}:alice`);
+  await f.db.collection('AttendanceLogs').doc(attendanceId).set({ uid: 'alice', employeeId: 'SV997', eventId: `workday-${date}`, email: ALICE, workDate: date,
+    timestamp: '2026-11-04T05:25:00.000Z', departureTime: '2026-11-04T13:30:00.000Z', dayStatus: 'Present', locationVerified: true, wifi: { verification: 'approved-bssid' } });
+  let today = (await f.request(hr + '/today', admin)).data;
+  assert.equal(today.employees.find(employee => employee.employeeId === 'OPS-001').shiftStart, '11:25');
+  assert.equal(today.employees[0].code, 'P');
+  assert.equal((await update('/cell/SV997/' + date, { status: 'Half Day', note: 'Medical appointment' })).status, 200);
+  assert.equal((await f.request('/workday/history?month=2026-11', alice)).data.days.find(day => day.date === date).status, 'Half Day');
+  const snapshot = (await f.request(hr + '/register/2026-11', admin)).data;
+  assert.equal(snapshot.dates.length, 30);
+  const worked = snapshot.rows.find(employee => employee.employeeId === 'SV997').cells.find(cell => cell.date === date);
+  assert.deepEqual([worked.code, worked.checkIn, worked.verification, worked.note], ['HD', '2026-11-04T05:25:00.000Z', 'Location + Wi-Fi', 'Medical appointment']);
+  assert.equal(f.db.dump()['AttendanceLogs/' + attendanceId].timestamp, worked.checkIn);
+  const edit = Object.values(f.db.dump()).find(row => row.action === 'register-status');
+  assert.deepEqual([edit.before.code, edit.after.code, edit.operatorUid, edit.note], ['P', 'HD', 'committee', 'Medical appointment']);
+  const roster = (await f.request(hr + '/employees', admin)).data;
+  assert.equal((await update('/employees/OPS-001', { ...roster.find(employee => employee.employeeId === 'OPS-001'), active: false })).status, 200);
+
+  // Pass the first midnight in India without invoking the scheduled job.
+  f.advance(Date.parse('2026-11-30T18:30:00.000Z') - START);
+  const current = (await f.request(hr + '/register/2026-12', admin)).data;
+  assert.equal(current.dates.length, 31);
+  assert.equal(current.rows.some(row => row.employeeId === 'OPS-001'), false);
+  assert.ok(current.rows[0].cells.some(cell => cell.code === 'WO'));
+  assert.equal(current.rows[0].cells[0].code, '');
+  await f.session('committee', admin.cookie);
+  assert.equal((await update('/cell/SV997/' + date, { status: 'Leave' })).status, 409);
+  const response = await fetch(f.url + hr + '/export?month=2026-11', { headers: { Authorization: 'Bearer committee', Cookie: admin.cookie } });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-disposition'), /Attendance_November_2026.xlsx/);
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(Buffer.from(await response.arrayBuffer()));
+  assert.deepEqual(book.worksheets.map(sheet => sheet.name), ['Register', 'Details', 'Summary']);
+  let cell;
+  book.getWorksheet('Register').eachRow(row => { if (row.getCell(1).value === 'SV997') cell = row.getCell(8); });
+  assert.equal(cell.value, 'HD');
+  assert.equal(cell.fill.fgColor.argb, 'FFFEF3C7');
+  assert.ok(book.getWorksheet('Summary').getColumn(1).values.includes('OPS-001'));
+  today = (await f.request(hr + '/today', admin)).data;
+  assert.ok(today.notices.some(notice => notice.message.includes('December 2026 table has started')));
+  assert.equal((await update('/cell/SV997/' + date, { status: 'Leave', editClosed: true })).status, 200);
+  const single = await fetch(f.url + hr + '/export?from=2026-11-04&to=2026-12-01&employeeId=SV997', { headers: { Authorization: 'Bearer committee', Cookie: admin.cookie } });
+  assert.equal(single.status, 200);
+  await book.xlsx.load(Buffer.from(await single.arrayBuffer()));
+  assert.equal(book.getWorksheet('Summary').getColumn(1).values.filter(Boolean).length, 2);
+  assert.equal(book.getWorksheet('Register').getCell('E2').value, 'LV');
+  f.advance(Date.parse('2026-12-31T18:30:00.000Z') - Date.parse('2026-11-30T18:30:00.000Z'));
+  assert.equal((await f.request(hr + '/register/2027-01', admin)).data.title, 'January 2027');
 });

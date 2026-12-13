@@ -7,7 +7,7 @@ const officeTemplate = id => ({ id, name: '', latitude: '', longitude: '', radiu
 const errorText = error => error.response?.data?.error || error.message || 'Could not save the change.';
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-export default function WorkdayAdmin({ onChanged }) {
+export default function WorkdayAdmin({ onChanged, settingsOnly = false }) {
   const [policy, setPolicy] = useState(null), [requests, setRequests] = useState([]), [integrity, setIntegrity] = useState([]), [employees, setEmployees] = useState([]);
   const [phone, setPhone] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   async function load() {
@@ -57,13 +57,13 @@ export default function WorkdayAdmin({ onChanged }) {
     <details><summary>Reset an attendance phone</summary><form onSubmit={event => { event.preventDefault(); if (window.confirm('Reset this employee’s attendance phone? They will need to register their replacement phone.')) run(() => api.post('/workday/admin/reset-phone', { uid: phone }), 'Phone reset. The employee can register a replacement.'); }}>
       <label>Employee<select value={phone} required disabled={busy} onChange={e => setPhone(e.target.value)}><option value="">Select employee</option>{employees.map(employee => <option key={employee.uid} value={employee.uid}>{employee.fullName || employee.email}</option>)}</select></label><button type="submit" disabled={busy || !phone}>Reset phone binding</button>
     </form></details>
-    <details><summary>Correction requests ({requests.length})</summary>
+    {!settingsOnly && <details><summary>Correction requests ({requests.length})</summary>
       {requests.map(request => <article key={request.id}><h3>{request.fullName || request.email} · {request.date}</h3><p>{request.reason}</p>
         <form onSubmit={event => { event.preventDefault(); const values = new FormData(event.currentTarget); run(() => api.patch(`/workday/admin/corrections/${request.id}`, Object.fromEntries(values)), 'Correction reviewed.'); }}>
           <label>Decision<select name="resolution" disabled={busy}><option value="approve">Approve corrected hours</option><option value="leave">Record leave</option><option value="reject">Reject</option></select></label>
           <label>Check-in (IST)<input name="checkIn" type="time" disabled={busy} /></label><label>Check-out (IST)<input name="checkOut" type="time" disabled={busy} /></label><button disabled={busy} type="submit">Save decision</button>
         </form></article>)}
-    </details>
+    </details>}
     <details><summary>Device integrity alerts ({integrity.length})</summary>{integrity.map((alert, index) => <p key={`${alert.updatedAt}-${index}`}>{alert.operatorEmail} · {alert.signal === 'mock-location' ? 'Simulated location' : 'Modified device signal'} · {new Date(alert.updatedAt).toLocaleString('en-IN', { timeZone:'Asia/Kolkata' })} IST</p>)}</details>
   </section>;
 }

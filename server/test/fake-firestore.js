@@ -31,9 +31,10 @@ function createFakeFirestore(initial = {}) {
     target.set(path, options.merge ? { ...target.get(path), ...value } : value);
   }
 
-  function query(path, clauses = [], max = Infinity, ordering) {
+  function query(path, clauses = [], max = Infinity, ordering, source = () => records) {
     return {
       path,
+      withSource: map => query(path, clauses, max, ordering, () => map),
       doc: id => reference(`${path}/${id || randomUUID()}`),
       where: (field, operator, value) => query(path, [...clauses, [field, operator, value]], max, ordering),
       limit: limit => query(path, clauses, limit, ordering),
@@ -44,14 +45,17 @@ function createFakeFirestore(initial = {}) {
         return ref;
       },
       get: async () => {
-        let docs = [...records.entries()]
+        let docs = [...source().entries()]
           .filter(([key]) => key.startsWith(`${path}/`) && !key.slice(path.length + 1).includes('/'))
           .filter(([, value]) => clauses.every(([field, operator, expected]) => {
             if (operator === '==') return value[field] === expected;
+            if (operator === '>=') return value[field] >= expected;
+            if (operator === '<=') return value[field] <= expected;
             if (operator === 'in') return expected.includes(value[field]);
             throw new Error(`Unsupported fake query operator: ${operator}`);
           }))
-          .map(([key]) => snapshot(reference(key)));
+          .filter(([, value]) => !ordering || value[ordering[0]] !== undefined)
+          .map(([key]) => snapshot(reference(key), source()));
         if (ordering) {
           const [field, direction] = ordering;
           docs.sort((a, b) => (a.data()[field] > b.data()[field] ? 1 : -1) * (direction === 'desc' ? -1 : 1));
@@ -76,7 +80,7 @@ function createFakeFirestore(initial = {}) {
         if (written) throw new Error('Firestore transactions require all reads before writes');
       }
       const transaction = {
-        get: async ref => { canRead(); return snapshot(ref, pending); },
+        get: async ref => { canRead(); return ref.withSource ? ref.withSource(pending).get() : snapshot(ref, pending); },
         getAll: async (...refs) => { canRead(); return refs.map(ref => snapshot(ref, pending)); },
         set: (ref, data, options) => { written = true; write(pending, ref.path, data, options); return transaction; },
         create: (ref, data) => {

@@ -7,6 +7,7 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -46,6 +47,37 @@ class ApiClient(context: Context, onConnecting: (Boolean) -> Unit = {}) {
     suspend fun workday(path: String, method: String = "GET", body: JSONObject? = null, network: android.net.Network? = null): JSONObject =
         JSONObject(request("/workday$path", method, body, network, secureStore.phone()))
     suspend fun array(path: String): JSONArray = JSONArray(request(path))
+
+    data class ExcelDownload(val file: File, val filename: String)
+
+    suspend fun excel(query: String): ExcelDownload {
+        require(query.length <= 180 && query.matches(Regex("[A-Za-z0-9_&=.%\\-]+")))
+        val user = FirebaseAuth.getInstance().currentUser ?: throw ApiException(401, "Sign in first.")
+        val token = user.getIdToken(false).await().token ?: throw ApiException(401, "Sign in first.")
+        val binding = secureStore.get("placement_device") ?: throw ApiException(401, "Open your signed-in workspace again.")
+        return withContext(Dispatchers.IO) {
+            val connection = URL("$base/hr/attendance/export?$query").openConnection() as HttpURLConnection
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 15000; connection.readTimeout = 30000
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("Cookie", binding)
+            try {
+                if (connection.responseCode != 200) {
+                    val message = connection.errorStream?.bufferedReader()?.use { it.readText() }?.let {
+                        runCatching { JSONObject(it).optString("error") }.getOrNull()
+                    }
+                    throw ApiException(connection.responseCode, message ?: "The attendance report could not be downloaded.")
+                }
+                val filename = Regex("filename=\"(Attendance_[A-Za-z0-9_-]+[.]xlsx)\"")
+                    .find(connection.getHeaderField("Content-Disposition").orEmpty())?.groupValues?.get(1) ?: "Attendance.xlsx"
+                val file = File.createTempFile("attendance-", ".xlsx", applicationContext.cacheDir)
+                try {
+                    connection.inputStream.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+                    ExcelDownload(file, filename)
+                } catch (error: Exception) { file.delete(); throw error }
+            } finally { connection.disconnect() }
+        }
+    }
 
     suspend fun loadPolicy(): AttendancePolicy {
         server.awaitReady()
