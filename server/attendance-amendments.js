@@ -1,3 +1,4 @@
+const { durationSeconds } = require('./workday-attendance');
 const { HttpError, indiaDate } = require('./security');
 
 // Keep the original check-in and verification evidence immutable. The amendment
@@ -32,10 +33,11 @@ async function amendAttendance({ db, id, body, operator, now }) {
         const after = { ...before };
         for (const key of ['departureTime', 'halfDayLeave']) if (key in body) after[key] = body[key];
         const updatedAt = new Date(now()).toISOString();
-        tx.set(ref, { ...after, hrUpdatedAt: updatedAt }, { merge: true });
+        const workedSeconds = durationSeconds(log.timestamp, after.departureTime);
+        tx.set(ref, { ...after, workedSeconds, hrUpdatedAt: updatedAt }, { merge: true });
         tx.create(audit, { attendanceId: id, eventId: log.eventId, uid: log.uid, originalCheckIn: log.timestamp,
             before, after, reason: body.reason.trim(), operatorUid: operator.uid, operatorEmail: operator.email, updatedAt });
-        return { success: true, attendance: { id, ...log, ...after, hrUpdatedAt: updatedAt } };
+        return { success: true, attendance: { id, ...log, ...after, workedSeconds, hrUpdatedAt: updatedAt } };
     });
 }
 async function deleteAttendance({ db, id, body, operator, now }) {

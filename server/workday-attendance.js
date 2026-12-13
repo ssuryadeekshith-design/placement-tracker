@@ -57,12 +57,16 @@ function validatePolicy(body, current, now) {
     return { shiftStart, shiftEnd, holidays: [...new Set(holidays)], workDays: [...new Set(workDays)], offices: verifiedOffices, absenceFrom: current.absenceFrom || indiaDate(now()) };
 }
 
+function durationSeconds(checkIn, checkOut) {
+    const elapsed = Date.parse(checkOut) - Date.parse(checkIn);
+    return Number.isFinite(elapsed) && elapsed >= 0 ? Math.floor(elapsed / 1000) : null;
+}
+
 function publicRecord(log) {
     if (!log) return null;
     const departureTime = log.departureTime || null;
-    const elapsed = Date.parse(departureTime) - Date.parse(log.timestamp);
     return { checkIn: log.timestamp || null, checkOut: departureTime, signedInAt: log.signedInAt || null,
-        workedSeconds: Number.isFinite(elapsed) && elapsed >= 0 ? Math.floor(elapsed / 1000) : null,
+        workedSeconds: log.workedSeconds ?? durationSeconds(log.timestamp, departureTime),
         status: log.dayStatus || (log.halfDayLeave ? 'Leave' : 'Present'), halfDayLeave: log.halfDayLeave || null,
         office: log.officeName || null };
 }
@@ -183,7 +187,7 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
             // The timestamp written to the attendance log always comes from the server.
             const fix = checkLocation(location, { ...office, configured: true }, location.capturedAt);
             if (kind === 'out') {
-                const update = { departureTime: iso(time), checkOutAttemptId: attemptId, checkoutOfficeId: office.id, checkoutDistanceMeters: fix.distanceMeters };
+                const update = { departureTime: iso(time), workedSeconds: durationSeconds(existing.timestamp, iso(time)), checkOutAttemptId: attemptId, checkoutOfficeId: office.id, checkoutDistanceMeters: fix.distanceMeters };
                 tx.update(ref, update);
                 return { ...existing, ...update };
             }
@@ -289,6 +293,7 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
                     timestamp, departureTime: leave ? before?.departureTime || null : checkOut ? iso(atTime(date, checkOut)) : null,
                     dayStatus: leave ? 'Leave' : checkIn > (policy.data()?.shiftStart || defaults(config).shiftStart) ? 'Late' : 'Present',
                     method: 'committee', locationVerified: false, hrUpdatedAt: iso(now()) };
+                after.workedSeconds = durationSeconds(after.timestamp, after.departureTime);
                 if (!savedEvent.exists) tx.create(event, { date, title: 'Daily attendance', checkInOpen: false, isMandatory: true });
                 // Retain any original verified time independently of the approved correction.
                 tx.set(ref, { ...after, originalCheckIn: before?.originalCheckIn || before?.timestamp || null }, { merge: true });
@@ -300,4 +305,4 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
     }));
 }
 
-module.exports = { registerWorkdayRoutes, validAttendancePhoto };
+module.exports = { registerWorkdayRoutes, validAttendancePhoto, durationSeconds };

@@ -840,6 +840,7 @@ test('daily attendance binds one phone, checks the same office for Wi-Fi and GPS
   const done = await request('/mark', { ...checkout, confirmedEarly: true });
   assert.equal(done.status, 200, JSON.stringify(done.data));
   assert.equal(done.data.record.workedSeconds, 60);
+  assert.equal(f.db.dump()[`AttendanceLogs/${digest('workday-2026-11-04:alice')}`].workedSeconds, 60);
   assert.equal((await request('/mark', checkout)).data.record.checkOut, done.data.record.checkOut);
   assert.equal((await request('/admin/reset-phone', { uid: 'alice' })).status, 403);
   assert.equal((await request('/admin/reset-phone', { uid: 'alice' }, admin)).status, 200);
