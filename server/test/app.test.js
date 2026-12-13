@@ -1092,3 +1092,13 @@ test('guided tours are claimed once per account and settings and totals are rest
   assert.equal((await f.request('/tour/admin', { ...hr, method: 'PUT', body: { ...settings, text: { hr: { invented: 'Unsupported' } } } })).status, 400);
   assert.equal(Object.keys(f.db.dump()).some(key => key.startsWith('AttendanceLogs/')), false);
 });
+
+test('tour traffic has its own limit and cannot exhaust attendance requests for the office connection', async t => {
+  const f = await fixture(t);
+  for (let index = 0; index < 240; index++) {
+    assert.equal((await f.request('/tour', { token: null })).status, 401);
+  }
+  assert.equal((await f.request('/tour', { token: null })).status, 429);
+  const { cookie } = await f.session();
+  assert.equal((await f.request('/events', { cookie })).status, 200);
+});

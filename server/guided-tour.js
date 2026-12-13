@@ -11,9 +11,9 @@ const steps = {
         'session-check-in': ['Session check-in', 'Choose an open session and accept the attendance statement. Use Verify Phone & Mark Attendance from the office.'],
         'session-history': ['Session attendance history', 'See your recorded check-ins and their times here.'],
         help: ['Replay the tour', 'You can watch this guide again anytime from here.'],
-        'office-help': ['Trouble marking attendance?', 'Allow precise location in your phone settings and retry from inside the office. If HR requires Wi-Fi, connect to the approved office network first.'],
-        'location-help': ['Trouble marking attendance? (Location only)', 'Allow precise location in your phone settings. If the app says you are outside the office area, retry from inside the office.'],
-        'check-out': ['Mark check-out', 'After you check in, use Mark check-out when you leave. Confirm early check-out if the app asks.'],
+        'office-help': ['Trouble marking attendance?', 'Location is checked only when you mark attendance. If a check fails, allow precise location, move inside the office, and connect to approved Wi-Fi where HR requires it.'],
+        'location-help': ['Trouble marking attendance? (Location only)', 'Location is checked only when you mark attendance. Allow precise location in Settings and retry from inside the office.'],
+        'check-out': ['Mark check-out', 'After check-in, use Mark check-out on your registered phone when you leave. Confirm early check-out if the app asks.'],
         'correction': ['Request a correction', 'Open History and select the date that needs correcting. Explain the issue and send it to HR.'],
     },
     hr: {

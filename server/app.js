@@ -55,7 +55,12 @@ function createApp({ db, auth, config, now = Date.now }) {
             if (hits.size > 10000) throw new HttpError(503, 'Check-in is busy. Please try again shortly.');
         }
     }
-    app.use('/api', asyncRoute(async (req, res, next) => { limit(`ip:${req.ip}`, 240); next(); }));
+    app.use('/api', asyncRoute(async (req, res, next) => {
+        // Do not let first-run guides use up the office connection's check-in allowance.
+        const scope = req.path === '/tour' || req.path.startsWith('/tour/') ? 'tour-ip' : 'ip';
+        limit(`${scope}:${req.ip}`, 240);
+        next();
+    }));
 
     const authenticate = asyncRoute(async (req, res, next) => {
         const match = /^Bearer ([^\s]+)$/.exec(req.headers.authorization || '');
