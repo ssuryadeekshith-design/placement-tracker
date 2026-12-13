@@ -1,6 +1,6 @@
 import { workdayPhoto } from './workdayPhoto';
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Clock, UserRound } from 'lucide-react';
+import { Check, Clock } from 'lucide-react';
 import { startAuthentication } from '@simplewebauthn/browser';
 import api from './api';
 import { auth } from './firebase';
@@ -11,6 +11,11 @@ import PhoneVerification, { useAttendanceVerification } from './PhoneVerificatio
 import './WorkdayAttendance.css';
 
 const zone = 'Asia/Kolkata';
+function employeeName({ email = '', fullName }) {
+  const mailbox = email.includes('@') ? email.split('@', 1)[0].split('+', 1)[0] : '';
+  const words = mailbox.split(/[^\p{L}\p{M}\p{N}]+/u).filter(word => /\p{L}/u.test(word));
+  return words.map(word => word.toLowerCase().replace(/^./u, initial => initial.toUpperCase())).join(' ') || fullName?.trim() || 'Employee';
+}
 const format = (value, options) => value ? new Intl.DateTimeFormat('en-IN', { timeZone: zone, ...options }).format(new Date(value)) : '—';
 const dateLabel = value => format(value, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 const timeLabel = value => format(value, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
@@ -114,10 +119,10 @@ export default function WorkdayAttendance({ user, onRecorded }) {
     {view === 'today' ? <section className="workday-home">
       <div data-tour="employee-profile" data-tour-copy={guide?.step === 'office-help' && !officeWifi ? "location-help" : undefined}>
         <div data-tour="employee-confirmation" data-tour-example={!record?.checkIn} className={`workday-avatar ${celebrate ? 'workday-animate' : ''}`}>
-          {today?.photo ? <img src={today.photo} alt="" /> : <UserRound size={48} aria-hidden="true" />}
+          {today?.photo ? <img src={today.photo} alt="" /> : <img className="workday-logo" src="/shikshavertex-192.png" alt="Shikshavertex logo" />}
           {record?.checkIn && <span aria-label="Attendance marked"><Check size={19} /></span>}
         </div>
-        <h2>{user.fullName || 'My attendance'}</h2><p>{user.email}{user.employeeId ? ` · ${user.employeeId}` : ''}</p>
+        <h2>{employeeName(user)}</h2><p>{user.email}{user.employeeId ? ` · ${user.employeeId}` : ''}</p>
       </div>
       <div className="workday-clock"><span>{dateLabel(serverClock)}</span><strong>{timeLabel(serverClock)}</strong><small>India time</small></div>
       {record?.checkIn && <div className="workday-result" role="status"><strong>Attendance marked</strong><p>{dateLabel(record.checkIn)} · {timeLabel(record.checkIn)}</p><span className="workday-status" data-status={record.status}>{record.status === 'Present' ? 'On time' : record.status}</span>

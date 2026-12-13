@@ -1,7 +1,6 @@
 package `in`.shikshavertex.attendance
 
 import android.animation.ValueAnimator
-import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -50,12 +49,10 @@ internal class GuidedTour(
     private val cacheKey = "guided-tour-$uid"
     private val pendingKey = "guided-tour-pending-$uid"
     private val hiddenKey = "hide-$uid"
-    private val dark = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    private val ink = if (dark) 0xffedf5ff.toInt() else 0xff152a4c.toInt()
-    private val paper = if (dark) 0xff172641.toInt() else Color.WHITE
-    private val soft = if (dark) 0xff1f3355.toInt() else 0xffedf4ff.toInt()
-    private val line = if (dark) 0xff435f8b.toInt() else 0xffc9dcfa.toInt()
-    private val blue = 0xff2355b5.toInt()
+    private val ink = AttendanceUi.INK
+    private val paper = Color.WHITE
+    private val soft = Color.rgb(248, 248, 248)
+    private val line = AttendanceUi.BORDER
     private val extras = if (workday) listOf(TourLesson("office-help", "profile"), TourLesson("check-out"), TourLesson("correction", history = true)) else emptyList()
     private var data = localJson(cacheKey)?.takeIf { it.optString("role") == role }
     private var queued = localJson(pendingKey)
@@ -323,7 +320,7 @@ internal class GuidedTour(
                 setPadding(0, ui.dp(7), 0, ui.dp(9))
             })
             if (step.id == "confirmation" && !hasReceipt()) card.addView(ui.text("✓  Example · Attendance marked\n    4 Nov · 9:02 AM IST", 13f, ink, true).apply {
-                background = ui.rounded(soft, blue, 10)
+                background = ui.rounded(soft, line, 10)
                 setPadding(ui.dp(9), ui.dp(6), ui.dp(9), ui.dp(6))
             })
         } else if (!current.optional) extras.forEach { extra ->
@@ -395,10 +392,10 @@ internal class GuidedTour(
         isAllCaps = false
         minWidth = ui.dp(44); minHeight = ui.dp(44)
         minimumWidth = ui.dp(44); minimumHeight = ui.dp(44)
-        setTextColor(if (primary) Color.WHITE else ink)
+        setTextColor(ink)
         textSize = 13f
         setPadding(ui.dp(5), ui.dp(4), ui.dp(5), ui.dp(4))
-        background = ui.rounded(if (primary) blue else paper, line, 8)
+        background = ui.rounded(paper, if (primary) AttendanceUi.ACCENT else line, 8)
         setOnClickListener { onClick() }
     }
 }
@@ -425,7 +422,7 @@ private class TourShade(context: android.content.Context, private val paper: Int
         val target = hole
         val radius = if (circle && target != null) target.width() / 2 else arrow
         ink.style = Paint.Style.FILL
-        ink.color = 0xc408172d.toInt()
+        ink.color = 0xc4171717.toInt()
         path.reset()
         path.fillType = Path.FillType.EVEN_ODD
         path.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
@@ -434,10 +431,10 @@ private class TourShade(context: android.content.Context, private val paper: Int
         if (target == null) return
         ink.style = Paint.Style.STROKE
         ink.strokeWidth = arrow * .55f
-        ink.color = 0x706bb3ff
+        ink.color = 0x70b0b0b0
         canvas.drawRoundRect(target, radius, radius, ink)
         ink.strokeWidth = arrow * .25f
-        ink.color = 0xff9dceff.toInt()
+        ink.color = Color.WHITE
         canvas.drawRoundRect(target, radius, radius, ink)
 
         val below = underneath ?: return

@@ -208,7 +208,7 @@ class EmployeeDashboardScreen(
         values.forEachIndexed { index, (label, value) ->
             val card = ui.card(metrics)
             card.addView(ui.text(label, 12f, AttendanceUi.MUTED, true))
-            card.addView(ui.text(value.toString(), 28f, if (index == 0) AttendanceUi.GREEN else AttendanceUi.INDIGO, true))
+            card.addView(ui.text(value.toString(), 28f, if (index == 0) AttendanceUi.GREEN else AttendanceUi.HEADING, true))
             card.addView(ui.text("Latest loaded records", 11f, AttendanceUi.MUTED))
             if (metrics.orientation == LinearLayout.HORIZONTAL) {
                 card.layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
@@ -227,7 +227,7 @@ class EmployeeDashboardScreen(
         identity.addView(ui.text(initials, 18f, Color.WHITE, true).apply {
             gravity = android.view.Gravity.CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(AttendanceUi.INDIGO) }
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(AttendanceUi.HEADING) }
         }, LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)).apply { marginEnd = ui.dp(12) })
         val details = ui.column()
         details.addView(ui.text(model.employeeName.ifBlank { "Your employee profile" }, 20f, AttendanceUi.INK, true))
@@ -317,9 +317,9 @@ class EmployeeDashboardScreen(
     private fun step(parent: LinearLayout, number: String, title: String, body: String = ""): LinearLayout {
         ui.space(parent, 16)
         val line = ui.row()
-        line.addView(ui.text(number, 12f, AttendanceUi.BLUE, true).apply {
+        line.addView(ui.text(number, 12f, AttendanceUi.ACCENT, true).apply {
             gravity = android.view.Gravity.CENTER
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(239, 246, 255)) }
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(247, 247, 247)) }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)).apply { marginEnd = ui.dp(10) })
         line.addView(ui.text(title, 15f, AttendanceUi.INK, true), LinearLayout.LayoutParams(0, -2, 1f))
@@ -374,7 +374,7 @@ class EmployeeDashboardScreen(
         }
         enabled.add(statement to { true })
         consent.addView(statement, LinearLayout.LayoutParams(-1, -2))
-        step(checkInControls, "4", "Verify Phone & Mark Attendance", "Use the blue action below to finish securely.")
+        step(checkInControls, "4", "Verify Phone & Mark Attendance", "Use the attendance button below to finish securely.")
         ui.space(card, 12)
         card.addView(ui.text("Verified via Android fingerprint, face or device PIN. Shikshavertex never collects or stores your biometric templates.", 12f, AttendanceUi.MUTED))
         sessions.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {

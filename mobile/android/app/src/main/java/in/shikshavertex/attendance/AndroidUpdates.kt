@@ -74,10 +74,10 @@ internal class AndroidUpdates(private val activity: MainActivity) {
         val ui = AttendanceUi(activity)
         val panel = ui.column().apply {
             setPadding(ui.dp(14), ui.dp(7), ui.dp(14), ui.dp(7))
-            setBackgroundColor(0xffe8f0ff.toInt())
+            background = ui.rounded()
         }
         this.panel = panel
-        message = ui.text("", 14f, 0xff173263.toInt(), true).apply {
+        message = ui.text("", 14f, AttendanceUi.INK, true).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }.also { panel.addView(it) }
         val actions = ui.row().apply { gravity = Gravity.END }

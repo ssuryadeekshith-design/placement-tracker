@@ -22,15 +22,15 @@ enum class Tone { NEUTRAL, SUCCESS, WARNING, DANGER }
 /** Shared native design tokens. Views remain regular accessible Android controls. */
 class AttendanceUi(private val context: Context) {
     companion object {
-        val INK = Color.rgb(24, 35, 57)
-        val MUTED = Color.rgb(82, 97, 122)
-        val BLUE = Color.rgb(45, 85, 223)
-        val INDIGO = Color.rgb(36, 34, 85)
+        val INK = Color.rgb(32, 32, 32)
+        val MUTED = Color.rgb(88, 88, 88)
+        val ACCENT = Color.rgb(40, 40, 40)
+        val HEADING = Color.rgb(22, 22, 22)
         val GREEN = Color.rgb(4, 120, 87)
         val AMBER = Color.rgb(146, 64, 14)
         val RED = Color.rgb(185, 28, 28)
-        val CANVAS = Color.rgb(244, 246, 251)
-        val BORDER = Color.rgb(223, 229, 239)
+        val CANVAS = Color.WHITE
+        val BORDER = Color.rgb(210, 210, 210)
         private var font: Typeface? = null
     }
     fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
@@ -60,12 +60,12 @@ class AttendanceUi(private val context: Context) {
         Tone.SUCCESS -> Color.rgb(236, 253, 245) to GREEN
         Tone.WARNING -> Color.rgb(255, 251, 235) to AMBER
         Tone.DANGER -> Color.rgb(254, 242, 242) to RED
-        Tone.NEUTRAL -> Color.rgb(239, 246, 255) to Color.rgb(30, 64, 175)
+        Tone.NEUTRAL -> Color.WHITE to INK
     }
     fun chip(parent: LinearLayout, text: String, tone: Tone = Tone.NEUTRAL): TextView {
         val (bg, fg) = colors(tone)
         return text(text, 12f, fg, true).apply {
-            background = rounded(bg, bg, 10); setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = rounded(bg, if (tone == Tone.NEUTRAL) BORDER else bg, 10); setPadding(dp(10), dp(6), dp(10), dp(6))
             parent.addView(this, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6); bottomMargin = dp(6) })
         }
     }
@@ -73,16 +73,13 @@ class AttendanceUi(private val context: Context) {
         text = label; textSize = 14f; typeface = face(650); isAllCaps = false; minHeight = dp(52)
         setPadding(dp(16), dp(12), dp(16), dp(12))
         val states = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf())
-        setTextColor(ColorStateList(states, intArrayOf(MUTED, if (primary) Color.WHITE else BLUE)))
+        setTextColor(ColorStateList(states, intArrayOf(MUTED, if (primary) HEADING else INK)))
         val surface = rounded(radius = 13).apply {
-            setColor(ColorStateList(states, intArrayOf(if (primary) Color.rgb(219, 234, 254) else CANVAS, if (primary) BLUE else Color.WHITE)))
-            setStroke(dp(1).coerceAtLeast(1), ColorStateList(states, intArrayOf(BORDER, if (primary) BLUE else BORDER)))
+            setColor(ColorStateList(states, intArrayOf(Color.rgb(246, 246, 246), Color.WHITE)))
+            val width = if (primary) dp(2) else dp(1)
+            setStroke(width.coerceAtLeast(1), ColorStateList(states, intArrayOf(BORDER, if (primary) ACCENT else BORDER)))
         }
-        val drawable = if (primary) StateListDrawable().apply {
-            addState(intArrayOf(-android.R.attr.state_enabled), surface)
-            addState(intArrayOf(), GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(BLUE, Color.rgb(64, 57, 178))).apply { cornerRadius = dp(13).toFloat() })
-        } else surface
-        background = RippleDrawable(ColorStateList.valueOf(Color.rgb(191, 219, 254)), drawable, null)
+        background = RippleDrawable(ColorStateList.valueOf(Color.rgb(222, 222, 222)), surface, null)
         stateListAnimator = null
         setOnClickListener { action() }
         parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
@@ -94,19 +91,19 @@ class AttendanceUi(private val context: Context) {
             setTextColor(INK); setHintTextColor(MUTED); isSingleLine = true; minHeight = dp(52)
             setPadding(dp(14), dp(13), dp(14), dp(13))
             background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), rounded(Color.WHITE, BLUE, 12))
-                addState(intArrayOf(), rounded(Color.rgb(251, 252, 255), BORDER, 12))
+                addState(intArrayOf(android.R.attr.state_focused), rounded(Color.WHITE, ACCENT, 12))
+                addState(intArrayOf(), rounded(Color.WHITE, BORDER, 12))
             }
             parent.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
     }
     fun section(parent: LinearLayout, title: String, description: String = "") {
-        parent.addView(text(title, 19f, INDIGO, true))
+        parent.addView(text(title, 19f, HEADING, true))
         if (description.isNotBlank()) parent.addView(text(description, 13f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
     }
     fun brandHeader(subtitle: String = "Employee workspace"): LinearLayout = row().apply {
         setPadding(dp(16), dp(18), dp(16), dp(18))
-        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(INDIGO, Color.rgb(29, 43, 77))).apply { cornerRadius = dp(20).toFloat() }
+        background = rounded(radius = 20)
         addView(ImageView(context).apply {
             setImageResource(R.drawable.shikshavertex_launcher)
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -114,8 +111,8 @@ class AttendanceUi(private val context: Context) {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(13) })
         addView(column().apply {
-            addView(text("SHIKSHAVERTEX", 12f, Color.WHITE, true).apply { letterSpacing = .1f })
-            addView(text(subtitle, 12f, Color.rgb(213, 223, 249)))
+            addView(text("SHIKSHAVERTEX", 12f, HEADING, true).apply { letterSpacing = .1f })
+            addView(text(subtitle, 12f, MUTED))
         }, LinearLayout.LayoutParams(0, -2, 1f))
     }
     fun disclosure(parent: LinearLayout, title: String, explanation: String) {
@@ -128,7 +125,7 @@ class AttendanceUi(private val context: Context) {
             toggle.contentDescription = "$title, ${if (expanded) "expanded" else "collapsed"}"
         }.apply {
             minHeight = dp(48); textSize = 12f; gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            background = RippleDrawable(ColorStateList.valueOf(Color.rgb(219, 228, 255)), rounded(Color.rgb(247, 249, 255), Color.rgb(232, 237, 248), 11), null)
+            background = RippleDrawable(ColorStateList.valueOf(Color.rgb(229, 229, 229)), rounded(radius = 11), null)
             contentDescription = "$title, collapsed"
         }
         parent.addView(details, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })

@@ -203,14 +203,14 @@ class MainActivity : FragmentActivity() {
         buttons.clear(); trackingLabel = null
         val ui = AttendanceUi(this)
         val body = ui.canvas()
-        body.addView(ui.text("SHIKSHAVERTEX", 12f, AttendanceUi.INDIGO, true))
+        body.addView(ui.text("SHIKSHAVERTEX", 12f, AttendanceUi.HEADING, true))
         ui.space(body, 18)
         content = ui.card(body)
         mountWithConnectionBanner(ScrollView(this).apply { isFillViewport = true; fitsSystemWindows = true; addView(body) }, false)
         heading("Employee workspace")
         message = text("").apply { setTextColor(AttendanceUi.RED); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
     }
-    private fun heading(value: String) = AttendanceUi(this).text(value, 24f, AttendanceUi.INDIGO, true).apply { setPadding(0, dp(10), 0, dp(12)); content.addView(this) }
+    private fun heading(value: String) = AttendanceUi(this).text(value, 24f, AttendanceUi.HEADING, true).apply { setPadding(0, dp(10), 0, dp(12)); content.addView(this) }
     private fun text(value: String, size: Float = 15f): TextView = AttendanceUi(this).text(value, size).apply {
         setPadding(0, dp(6), 0, dp(8)); content.addView(this)
     }
@@ -281,7 +281,7 @@ class MainActivity : FragmentActivity() {
     private fun showDesignLoading(title: String) {
         val ui = AttendanceUi(this)
         val root = ui.canvas()
-        root.addView(ui.text("SHIKSHAVERTEX", 12f, AttendanceUi.INDIGO, true))
+        root.addView(ui.text("SHIKSHAVERTEX", 12f, AttendanceUi.HEADING, true))
         ui.space(root); ui.section(root, title, "Retrieving your authorized attendance data.")
         ui.space(root)
         val card = ui.card(root)
@@ -458,9 +458,12 @@ class MainActivity : FragmentActivity() {
         mountWorkday(profile, cached)
         return true
     }
-    private fun canOpenLiveAttendance(employee: JSONObject): Boolean = employee.optString("role") == "committee" &&
-        employee.optString("email").lowercase(java.util.Locale.ROOT) in setOf(
+    private fun canOpenLiveAttendance(employee: JSONObject): Boolean {
+        if (employee.optString("role") != "committee") return false
+        (employee.opt("canViewLiveAttendance") as? Boolean)?.let { return it }
+        return employee.optString("email").lowercase(java.util.Locale.ROOT) in setOf(
             "hr@shikshavertex.in", "hr_abhimanyu@shikshavertex.in", "hr_kowshik@shikshavertex.in")
+    }
 
     private fun mountWorkday(employee: JSONObject, today: JSONObject, legacy: LegacyDailyAttendance? = null) {
         dashboardScreen = null; viewerScreen = null

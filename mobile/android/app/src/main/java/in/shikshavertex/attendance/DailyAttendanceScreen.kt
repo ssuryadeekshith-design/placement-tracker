@@ -2,7 +2,6 @@ package `in`.shikshavertex.attendance
 
 import android.app.AlertDialog
 import android.content.Intent
-import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -59,10 +58,8 @@ class DailyAttendanceScreen(
     private val pendingKey = "pending-$uid"
     private val todayKey = "today-$uid"
     private val preferences = activity.getSharedPreferences("workday_settings", 0)
-    private val dark = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    private val ink = if (dark) Color.rgb(236, 244, 255) else Color.rgb(26, 44, 75)
-    private val canvas = if (dark) Color.rgb(18, 28, 48) else Color.rgb(243, 247, 255)
-    private val blue = Color.rgb(23, 88, 206)
+    private val ink = AttendanceUi.INK
+    private val canvas = AttendanceUi.CANVAS
     private var today = initial
     private var month = YearMonth.parse(today.getString("date").take(7))
     private var offset = initial.optLong("serverTime", System.currentTimeMillis()) - initial.optLong("receivedAt", System.currentTimeMillis())
@@ -128,8 +125,9 @@ class DailyAttendanceScreen(
     private fun add(text: String, size: Float = 15f, bold: Boolean = false) = label(text, size, bold).also(area::addView)
     private fun button(text: String, primary: Boolean = false, action: () -> Unit): Button = Button(activity).apply {
         this.text = text; isAllCaps = false; minHeight = dp(if (primary) 60 else 48); setPadding(dp(10), dp(8), dp(10), dp(8))
-        setTextColor(if (primary) Color.WHITE else ink)
-        background = ui.rounded(if (primary) blue else canvas, blue, 12)
+        setTextColor(ink)
+        if (primary) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        background = ui.rounded(canvas, if (primary) AttendanceUi.ACCENT else AttendanceUi.BORDER, 12)
         setOnClickListener { action() }
         area.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
     }
@@ -162,7 +160,9 @@ class DailyAttendanceScreen(
         }
         avatar.addView(face, FrameLayout.LayoutParams(-1, -1))
         if (checkedIn) avatar.addView(label("✓", 18f, true).apply {
-            setTextColor(Color.WHITE); background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
+            setTextColor(AttendanceUi.GREEN); background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(Color.WHITE); setStroke(dp(1).coerceAtLeast(1), AttendanceUi.GREEN)
+            }
             contentDescription = "Attendance marked"
         }, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.END))
         val profile = ui.column().apply { gravity = Gravity.CENTER_HORIZONTAL }
@@ -504,8 +504,8 @@ class DailyAttendanceScreen(
                 val status = if (day?.opt("halfDayLeave") is String) "Half Day" else day?.optString("status")
                 val tile = label(if (day == null) "" else day.getString("date").takeLast(2) + "\n" + statusLabel(day), 9f, true)
                 if (!status.isNullOrEmpty()) {
-                    val shade = when (status) { "Present" -> 0xffc9f1dc.toInt(); "Late", "Half Day" -> 0xffffe5af.toInt(); "Absent" -> 0xffffd1d0.toInt(); else -> 0xffdbe8fe.toInt() }
-                    tile.background = ui.rounded(shade); tile.setTextColor(Color.rgb(20, 39, 68))
+                    val shade = when (status) { "Present" -> 0xffc9f1dc.toInt(); "Late", "Half Day" -> 0xffffe5af.toInt(); "Absent" -> 0xffffd1d0.toInt(); else -> AttendanceUi.CANVAS }
+                    tile.background = ui.rounded(shade); tile.setTextColor(ink)
                 }
                 row.addView(tile, LinearLayout.LayoutParams(0, dp(52), 1f).apply { setMargins(dp(1), dp(1), dp(1), dp(1)) })
             }

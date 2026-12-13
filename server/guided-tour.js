@@ -6,7 +6,7 @@ const steps = {
         'check-in': ['Mark attendance', 'Tap here once every day when you reach the office. Turn on precise location for attendance.'],
         'check-in-wifi': ['Mark attendance (office Wi-Fi)', 'Tap here when you reach the office and allow precise location. Connect to approved office Wi-Fi where HR requires it.'],
         'check-in-web': ['Mark attendance (website)', 'Mark attendance in the Android or iPhone app on your registered phone. You can review your history on this website.'],
-        confirmation: ['Attendance confirmation', 'The blue circle and tick confirm attendance, with the saved date and time below. If you see “Pending sync”, wait for the server to confirm.'],
+        confirmation: ['Attendance confirmation', 'The check mark confirms attendance, with the saved date and time below. If you see “Pending sync”, wait for the server to confirm.'],
         history: ['Attendance history', 'See check-in and check-out times in History. In Calendar, green means present, red means absent and amber means half day.'],
         'session-check-in': ['Session check-in', 'Choose an open session and accept the attendance statement. Use Verify Phone & Mark Attendance from the office.'],
         'session-history': ['Session attendance history', 'See your recorded check-ins and their times here.'],
@@ -19,7 +19,7 @@ const steps = {
     hr: {
         today: ['Today’s attendance', 'See who has arrived and at what time, and who is yet to come.'],
         summary: ['Attendance totals', 'See total employees, Present, Late, Half day, Not arrived yet and On leave. “Not arrived yet” means there is no check-in yet.'],
-        register: ['Monthly register', 'Green means present, red means absent and amber means half day. Blue means leave, and grey means holiday or weekly off.'],
+        register: ['Monthly register', 'Green means present, red means absent and amber means half day. LV means leave, H means holiday and WO means weekly off.'],
         cell: ['Review a day', 'Open a cell to see times, verification and edits. To change a closed month, choose Edit closed record so the change is audited.'],
         month: ['Select a month', 'Switch between months. A new month table opens automatically on the 1st.'],
         export: ['Download Excel', 'Download the monthly attendance report as an Excel file.'],

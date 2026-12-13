@@ -13,6 +13,13 @@ const start = { record: { checkIn, status: 'Late' }, date: '2026-11-04', serverT
 
 afterEach(() => { delete window.webkit; jest.clearAllMocks(); });
 
+test('shows the name from the work email below the logo', async () => {
+  api.get.mockResolvedValue({ data: { ...start, record: null } });
+  render(<WorkdayAttendance user={{ ...user, email: 'surya_deekshith-palakurthi@shikshavertex.in' }} />);
+  expect(await screen.findByRole('heading', { name: 'Surya Deekshith Palakurthi' })).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'Shikshavertex logo' })).toBeInTheDocument();
+});
+
 test('an existing check-in is shown and early check-out only submits after confirmation', async () => {
   api.get.mockResolvedValue({ data: start });
   const native = jest.fn(async ({ action }) => ({ status: 200, data: action === 'markWorkday' ? { record: { ...start.record, checkOut, workedSeconds: 5340 } } : { pending: false } }));

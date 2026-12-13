@@ -1,12 +1,12 @@
 :root {
-  --ink:#0f172a;
-  --muted:#475569;
-  --blue:#2563eb;
-  --indigo:#1e1b4b;
+  --ink:#171717;
+  --muted:#545454;
+  --action:#6d6d6d;
+  --indigo:#222222;
   --green:#047857;
-  --line:#e2e8f0;
-  --light:#eff6ff;
-  --canvas:#f8fafc;
+  --line:#e7e7e7;
+  --light:#f5f5f5;
+  --canvas:#fff;
   --amber:#92400e;
   --red:#b91c1c
 }
@@ -42,11 +42,11 @@ button:disabled {
   opacity:.5
 }
 button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible {
-  outline:3px solid #93c5fd;
+  outline:3px solid #c1c1c1;
   outline-offset:3px
 }
 a {
-  color:var(--blue);
+  color:var(--action);
   text-underline-offset:3px
 }
 p {
@@ -141,7 +141,7 @@ svg {
   padding:6px 9px;
   border-radius:7px;
   background:var(--light);
-  color:#1e40af;
+  color:#4b4b4b;
   font-weight:650
 }
 main {
@@ -162,7 +162,7 @@ main {
   font-size:10px;
   font-weight:750;
   letter-spacing:.14em;
-  color:var(--blue);
+  color:var(--action);
   margin-bottom:12px
 }
 .workspace-layout {
@@ -184,14 +184,14 @@ main {
   min-height:44px;
   padding:10px 12px;
   margin:5px 0;
-  color:#475569;
+  color:#545454;
   text-decoration:none;
   font-size:12px;
   font-weight:600
 }
 .workspace-nav>a:hover {
-  background:#eff6ff;
-  color:var(--blue)
+  background:#f5f5f5;
+  color:var(--action)
 }
 .workspace-nav .eyebrow,.workspace-nav .field-help,.nav-identity {
   padding:0 12px
@@ -219,7 +219,7 @@ main {
   border:1px solid var(--line);
   border-radius:12px;
   padding:26px;
-  box-shadow:0 3px 12px #1e1b4b03;
+  box-shadow:0 3px 12px #22222203;
   min-width:0
 }
 .auth-layout {
@@ -247,13 +247,13 @@ main {
   width:44px;
   height:44px;
   background:var(--light);
-  color:var(--blue);
+  color:var(--action);
   border-radius:12px
 }
 .tabs {
   display:grid;
   grid-template-columns:1fr 1fr;
-  background:#f1f5f9;
+  background:#f4f4f4;
   padding:4px;
   border-radius:10px;
   margin:24px 0
@@ -267,7 +267,7 @@ main {
 .tabs button.active {
   background:#fff;
   color:var(--indigo);
-  box-shadow:0 1px 4px #0f172a12
+  box-shadow:0 1px 4px #17171712
 }
 label {
   display:block;
@@ -279,29 +279,29 @@ input:not([type=checkbox]),select,textarea {
   width:100%;
   min-height:46px;
   padding:11px 12px;
-  border:1px solid #cbd5e1;
+  border:1px solid #d4d4d4;
   color:var(--ink);
   background:#fff;
   border-radius:8px
 }
 input::placeholder {
-  color:#94a3b8
+  color:#a2a2a2
 }
 .primary {
-  background:var(--blue);
+  background:var(--action);
   color:#fff
 }
 .primary:not(:disabled):hover {
-  background:#1d4ed8;
-  box-shadow:0 3px 10px #2563eb18
+  background:#5c5c5c;
+  box-shadow:0 3px 10px #6d6d6d18
 }
 .secondary {
   background:#fff;
-  color:var(--blue);
+  color:var(--action);
   border-color:var(--line)
 }
 .secondary:not(:disabled):hover {
-  background:#eff6ff
+  background:#f5f5f5
 }
 .full-width {
   width:100%;
@@ -313,7 +313,7 @@ input::placeholder {
 }
 .text-button {
   background:transparent;
-  color:var(--blue);
+  color:var(--action);
   padding:12px 0 0;
   font-size:12px
 }
@@ -352,7 +352,7 @@ input::placeholder {
   margin-bottom:20px
 }
 .venue-banner>svg {
-  color:var(--blue);
+  color:var(--action);
   margin-top:2px
 }
 .venue-banner strong {
@@ -390,8 +390,8 @@ input::placeholder {
   position:absolute;
   left:0;
   top:0;
-  background:#e0e7ff;
-  color:#4338ca;
+  background:#e7e7e7;
+  color:#515151;
   width:28px;
   height:28px;
   border-radius:9px;
@@ -421,8 +421,8 @@ input::placeholder {
   margin-bottom:25px;
   border-radius:16px;
   padding:28px;
-  background:linear-gradient(135deg,#1e1b4b,#3730a3);
-  color:#c7d2fe;
+  background:linear-gradient(135deg,#222222,#434343);
+  color:#d3d3d3;
   overflow:hidden
 }
 .onboarding-art img {
@@ -452,7 +452,7 @@ input::placeholder {
   height:18px;
   margin:2px 0 0;
   flex-shrink:0;
-  accent-color:var(--blue)
+  accent-color:var(--action)
 }
 .consent {
   margin-top:24px;
@@ -608,8 +608,8 @@ input::placeholder {
   color:var(--muted)
 }
 .account-stepper [aria-current] {
-  border-color:var(--blue);
-  color:var(--blue);
+  border-color:var(--action);
+  color:var(--action);
   font-weight:700
 }
 .verification-card {
@@ -627,7 +627,7 @@ input::placeholder {
   height:12px;
   width:12px;
   border-radius:50%;
-  background:var(--blue);
+  background:var(--action);
   animation:gentle-pulse 1.5s infinite
 }
 @keyframes gentle-pulse {
@@ -729,7 +729,7 @@ input::placeholder {
   margin:18px 0
 }
 .report-timeline li {
-  border-left:3px solid #93c5fd;
+  border-left:3px solid #c1c1c1;
   padding:3px 0 18px 15px;
   margin-left:3px
 }
