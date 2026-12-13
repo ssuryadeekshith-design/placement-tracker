@@ -1,10 +1,9 @@
 package `in`.shikshavertex.attendance
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
@@ -15,7 +14,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.content.ContextCompat
 import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.CreatePublicKeyCredentialResponse
 import androidx.credentials.CredentialManager
@@ -125,7 +123,7 @@ class MainActivity : FragmentActivity() {
         val action = pendingPermissions
         val sharingToken = pendingSharingPermission
         pendingPermissions = null; pendingSharingPermission = null
-        if (grants.values.all { it }) {
+        if (LocationAccess.precisePermission(this) && grants.values.all { it }) {
             if (sharingToken == null || TrackingService.status.isCurrent(sharingToken)) action?.invoke()
         } else if (sharingToken != null) {
             TrackingService.status.failed(sharingToken, "Sharing did not start. Allow precise location and notifications, then give consent again when ready.")
@@ -467,7 +465,7 @@ class MainActivity : FragmentActivity() {
     private fun mountWorkday(employee: JSONObject, today: JSONObject, legacy: LegacyDailyAttendance? = null) {
         dashboardScreen = null; viewerScreen = null
         val screen = DailyAttendanceScreen(this, api, employee, today,
-            requestLocation = { action -> requestPermissionsThen(false, action) },
+            requestLocation = ::requestAttendanceLocation,
             choosePhoto = { photoPicker.launch("image/*") },
             export = { month, rows, pdf ->
                 exportRows = rows
@@ -625,7 +623,7 @@ class MainActivity : FragmentActivity() {
     private fun locationDecision(point: android.location.Location): VenueGate.Decision {
         @Suppress("DEPRECATION") val mocked = point.isFromMockProvider
         val age = (android.os.SystemClock.elapsedRealtimeNanos()-point.elapsedRealtimeNanos)/1000000
-        return VenueGate.evaluate(VenueGate.Fix(point.latitude,point.longitude,point.accuracy.toDouble(),point.time,age,mocked),attendanceVenue())
+        return VenueGate.evaluateAttendance(VenueGate.Fix(point.latitude,point.longitude,point.accuracy.toDouble(),point.time,age,mocked),attendanceVenue())
     }
     private class CheckInFailure(val feedback: AttendanceFailure): Exception(feedback.primary)
     private fun submitAttendance(eventId: String, consent: Boolean) {
@@ -646,7 +644,7 @@ class MainActivity : FragmentActivity() {
                 screen.showVerifyingOffice()
                 AttendanceWifi.startObserving(this@MainActivity)
                 connectionDetail="Refreshing the current office connection…"
-                val location = try { LocationAccess.current(this@MainActivity) }
+                val location = try { LocationAccess.current(this@MainActivity, reportMock = true, gpsOnly = true, maxAccuracyMeters = VenueGate.ATTENDANCE_RADIUS_METERS) }
                 catch(cancelled: CancellationException) { throw cancelled }
                 catch(error: Exception) { throw CheckInFailure(AttendanceFailure(AttendanceFailureKind.LOCATION_UNAVAILABLE,
                     error.message ?: "Fresh precise location unavailable",connectionDetail,"Enable precise location, move inside the office and retry. No check-in was submitted.")) }
@@ -664,7 +662,12 @@ class MainActivity : FragmentActivity() {
                 if(connection.isFailure) throw CheckInFailure(AttendanceFailure(AttendanceFailureKind.CONNECTION,gpsDetail,connectionDetail,"Connect this phone to Shikshavertex_5G in Android network settings, then retry."))
                 check(auth.currentUser?.uid==expectedUid) { "Your account changed. Sign in and refresh attendance." }
                 val proof = verifyPasskey(eventId)
-                val body = JSONObject().put("eventId", eventId).put("biometricProof", proof).put("location",LocationAccess.point(location))
+                val fresh = LocationAccess.current(this@MainActivity, reportMock = true, gpsOnly = true, maxAccuracyMeters = VenueGate.ATTENDANCE_RADIUS_METERS)
+                val freshDecision = locationDecision(fresh)
+                if (!freshDecision.allowed) throw CheckInFailure(AttendanceFailure(
+                    if (freshDecision.outside) AttendanceFailureKind.OUTSIDE else AttendanceFailureKind.LOCATION_UNAVAILABLE,
+                    freshDecision.reason, connectionDetail, "Move inside the office and retry."))
+                val body = JSONObject().put("eventId", eventId).put("biometricProof", proof).put("location",LocationAccess.point(fresh))
                 submitted=true
                 val response = api.json("/attendance", "POST", body)
                 val record = response.getJSONObject("attendance")
@@ -690,7 +693,7 @@ class MainActivity : FragmentActivity() {
                 } else throw error // A cancelled phone prompt never claims an outside-office failure.
             }
         } }
-        requestPermissionsThen(false, submit)
+        requestAttendanceLocation(submit)
     }
     private fun showRecordedReceipt(record: JSONObject, eventId: String, celebrate: Boolean = false) {
         check(record.optString("uid") == auth.currentUser?.uid) { "Refresh attendance to load your own receipt." }
@@ -816,6 +819,7 @@ class MainActivity : FragmentActivity() {
         completePasskey(api.json("/biometrics/authentication/options", "POST", JSONObject().put("eventId", eventId)))
 
     private suspend fun completePasskey(options: JSONObject): String {
+        confirmAttendanceFingerprint(this)
         restoreAfterPrompt = dashboardScreen != null
         ceremonyInProgress = true
         val result = try {
@@ -833,12 +837,17 @@ class MainActivity : FragmentActivity() {
             while (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) kotlinx.coroutines.delay(100)
         }
     }
-    private fun requestPermissionsThen(tracking: Boolean, action: () -> Unit) {
-        val needed = mutableListOf<String>()
-        if (!LocationAccess.precisePermission(this)) needed.addAll(listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-        if (tracking && Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) needed.add(Manifest.permission.POST_NOTIFICATIONS)
-        if (needed.isEmpty()) { pendingSharingPermission = null; action() }
-        else { pendingPermissions = action; permissionRequest.launch(needed.toTypedArray()) }
+    private fun requestAttendanceLocation(action: () -> Unit) {
+        if (LocationAccess.precisePermission(this)) { action(); return }
+        AlertDialog.Builder(this)
+            .setTitle("Allow precise location for attendance")
+            .setMessage("Shikshavertex Attendance uses your precise location when you mark attendance to check whether you’re at the office.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Continue") { _, _ ->
+                pendingSharingPermission = null
+                pendingPermissions = action
+                permissionRequest.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            }.show()
     }
     private suspend fun renderMovementReport(date: String = Workday.date()) {
         val uid = auth.currentUser?.uid ?: error("Sign in before opening movement history.")

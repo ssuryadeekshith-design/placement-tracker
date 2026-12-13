@@ -13,7 +13,6 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Base64
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
@@ -82,11 +81,10 @@ class DailyAttendanceScreen(
     private val shell = ui.column().apply { addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f)) }
     val root = FrameLayout(activity).apply { addView(shell, FrameLayout.LayoutParams(-1, -1)) }
     private val anchors = mutableMapOf<String, View>()
-    private var privacyOpen = !preferences.getBoolean("privacy", false)
     private val guidedTour = GuidedTour(activity, api, uid, root, anchors::get, ::showTourView,
         wifiRequired = { offices().any { it.optBoolean("requireWifi", true) } },
         hasReceipt = { record()?.let { displayTimestamp(it, "checkIn") } != null },
-        canStart = { !privacyOpen && !working && !onHistory })
+        canStart = { !working && !onHistory })
     private val timeFormat = DateTimeFormatter.ofPattern("hh:mm:ss a", Locale.ENGLISH).withZone(Workday.zone)
     private val dateFormat = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.ENGLISH).withZone(Workday.zone)
 
@@ -118,10 +116,6 @@ class DailyAttendanceScreen(
                         delay(1000)
                     }
                 }
-                if (privacyOpen) AlertDialog.Builder(activity).setTitle("Attendance privacy")
-                    .setMessage("We check precise location when you mark attendance. HR sets whether office Wi-Fi is required and can review your attendance.")
-                    .setPositiveButton("Got it") { _, _ -> preferences.edit().putBoolean("privacy", true).apply() }
-                    .setOnDismissListener { privacyOpen = false; guidedTour.tryAutomatic() }.show()
             }
             override fun onViewDetachedFromWindow(view: View) = Unit
         })
@@ -242,7 +236,7 @@ class DailyAttendanceScreen(
         val fix = VenueGate.Fix(location.latitude, location.longitude, location.accuracy.toDouble(), location.time, age)
         val nearest = offices.sortedBy { VenueGate.distanceMeters(fix.latitude, fix.longitude, it.getDouble("latitude"), it.getDouble("longitude")) }
         val decisions = nearest.map { office ->
-            office to VenueGate.evaluate(fix, VenueGate.Venue(
+            office to VenueGate.evaluateAttendance(fix, VenueGate.Venue(
                 office.getDouble("latitude"), office.getDouble("longitude"), office.getDouble("radiusMeters"), office.getDouble("maxAccuracyMeters"),
             ))
         }
@@ -288,17 +282,17 @@ class DailyAttendanceScreen(
                 }
                 val offices = offices()
                 check(offices.isNotEmpty()) { "HR must configure an office geofence before attendance can be marked." }
-                val location = LocationAccess.current(activity, reportMock = true, gpsOnly = true)
+                val location = LocationAccess.current(activity, reportMock = true, gpsOnly = true, maxAccuracyMeters = VenueGate.ATTENDANCE_RADIUS_METERS)
                 val office = locateOffice(location, offices)
                 if (legacy != null) {
                     val event = today.opt("eventId") as? String
                         ?: error("Check-in hasn’t opened for today. Contact HR to open today’s session.")
                     feedback = "Checking office Wi-Fi..."; home()
                     AttendanceWifi.awaitConnected(activity)
-                    feedback = "Verify your passkey..."; home()
+                    feedback = "Confirm your fingerprint to check in."; home()
                     val receipt = legacy.mark(event) {
                         check(FirebaseAuth.getInstance().currentUser?.uid == uid) { "Your account changed. Try again." }
-                        val fresh = LocationAccess.current(activity, reportMock = true, gpsOnly = true)
+                        val fresh = LocationAccess.current(activity, reportMock = true, gpsOnly = true, maxAccuracyMeters = VenueGate.ATTENDANCE_RADIUS_METERS)
                         locateOffice(fresh, offices)
                         LocationAccess.point(fresh)
                     }
@@ -314,9 +308,10 @@ class DailyAttendanceScreen(
                 if (wifi != null) request.put("wifi", wifi.observation())
                 val network = if (requiresWifi) wifi?.network else null
                 if (kind == "in") {
-                    feedback = "Verify your passkey..."; home()
+                    feedback = "Confirm your fingerprint to check in."; home()
                     request.put("biometricProof", verifyCheckIn(request, network))
                 }
+                request.put("verificationVersion", ATTENDANCE_VERIFICATION_VERSION)
                 store.put(pendingKey, request.toString())
                 PendingWorkdaySync.schedule(activity, uid)
                 feedback = "Saving attendance..."; home()
@@ -344,7 +339,10 @@ class DailyAttendanceScreen(
     private fun showReceipt() {
         preferences.edit().putString("marked_date", today.getString("date")).apply()
         markSuccess = true; feedback = ""
-        root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        runCatching {
+            activity.getSystemService(android.os.Vibrator::class.java)?.vibrate(
+                android.os.VibrationEffect.createOneShot(100, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+        }
         if (preferences.getBoolean("sound", true)) runCatching {
             val sound = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 35)
             sound.startTone(ToneGenerator.TONE_PROP_ACK, 130)
@@ -371,6 +369,9 @@ class DailyAttendanceScreen(
     }
     private suspend fun sync() {
         val request = store.get(pendingKey)?.let(::JSONObject) ?: return
+        if (request.optInt("verificationVersion") != ATTENDANCE_VERIFICATION_VERSION) {
+            store.put(pendingKey, null); feedback = "Mark attendance again to complete the updated office checks."; home(); return
+        }
         val capturedAt = request.optJSONObject("location")?.optLong("capturedAt") ?: 0L
         if (request.optString("date") != localDate() || serverTime() - capturedAt > 300000) {
             store.put(pendingKey, null); feedback = "Your saved office checks expired. Mark attendance again or request a correction."; home(); return

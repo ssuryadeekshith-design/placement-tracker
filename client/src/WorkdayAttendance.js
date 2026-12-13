@@ -32,7 +32,7 @@ export default function WorkdayAttendance({ user, onRecorded }) {
   const [view, setView] = useState('today'), [busy, setBusy] = useState(false), [error, setError] = useState('');
   useEffect(() => { if (tourView) setView(tourView); }, [tourView]);
   const [step, setStep] = useState(''), [pending, setPending] = useState(false), [celebrate, setCelebrate] = useState(false);
-  const [confirm, setConfirm] = useState(false), [privacy, setPrivacy] = useState(() => !localStorage.getItem('workday-privacy'));
+  const [confirm, setConfirm] = useState(false);
   const [reminder, setReminder] = useState(() => localStorage.getItem('workday-reminder') || '');
   const [sound, setSound] = useState(() => localStorage.getItem('workday-sound') !== 'off');
   const verification = useAttendanceVerification({ setError, setBusy, setNotice: ignoreNotice, enabled: Boolean(bridge()) });
@@ -120,7 +120,6 @@ export default function WorkdayAttendance({ user, onRecorded }) {
         <h2>{user.fullName || 'My attendance'}</h2><p>{user.email}{user.employeeId ? ` · ${user.employeeId}` : ''}</p>
       </div>
       <div className="workday-clock"><span>{dateLabel(serverClock)}</span><strong>{timeLabel(serverClock)}</strong><small>India time</small></div>
-      {privacy && <div className="workday-notice" role="status"><p>We check precise location when you mark attendance. HR sets whether office Wi-Fi is required and can review your attendance records.</p><button type="button" onClick={() => { localStorage.setItem('workday-privacy', 'acknowledged'); setPrivacy(false); }}>Got it</button></div>}
       {record?.checkIn && <div className="workday-result" role="status"><strong>Attendance marked</strong><p>{dateLabel(record.checkIn)} · {timeLabel(record.checkIn)}</p><span className="workday-status" data-status={record.status}>{record.status === 'Present' ? 'On time' : record.status}</span>
         {record.checkInVerification && <p>Check-in: {record.checkInVerification}</p>}
         {record.halfDayLeave && <p>{record.halfDayLeave === 'morning' ? 'Morning' : 'Afternoon'} half-day leave</p>}

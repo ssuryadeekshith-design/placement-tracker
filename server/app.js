@@ -12,7 +12,7 @@ const { registerWorkdayRoutes } = require('./workday-attendance');
 const { registerHrAttendance, findListedEmployee, canViewLiveAttendance } = require('./hr-attendance');
 const { registerTrackingRoutes } = require('./tracking');
 const { registerBiometricRoutes, readAttendanceProof } = require('./biometrics');
-const { HttpError, digest, normalizeEmail, hmac, safeEqual, readDevice, checkLocation, checkEvent, indiaDate } = require('./security');
+const { HttpError, digest, normalizeEmail, hmac, safeEqual, readDevice, checkLocation, attendanceVenue, checkEvent, indiaDate } = require('./security');
 
 const asyncRoute = handler => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 const snapshotData = snapshot => snapshot.exists ? snapshot.data() : null;
@@ -121,7 +121,7 @@ function createApp({ db, auth, config, now = Date.now }) {
     registerGuidedTour({ app, db, now, protectedRoute, employeeRoute, committee, asyncRoute, limit });
 
     app.get('/api/health', (req, res) => res.json({ status: 'ok', venueConfigured: config.venue.configured, deploymentCommit: config.deploymentCommit || null }));
-    app.get('/api/venue', (req, res) => res.json({ ...config.venue, workdayAttendance: config.workdayAttendance === true }));
+    app.get('/api/venue', (req, res) => res.json({ ...attendanceVenue(config.venue), workdayAttendance: config.workdayAttendance === true }));
     app.post('/api/session', authenticate, asyncRoute(async (req, res) => {
         limit(`session:${req.identity.uid}`, 30);
         const oldToken = readDevice(req, config.cookieSecret);
@@ -156,9 +156,9 @@ function createApp({ db, auth, config, now = Date.now }) {
             httpOnly: true, secure: config.production, sameSite: 'lax', maxAge: 365 * 24 * 60 * 60 * 1000, path: '/'
         });
         register?.onOpen();
-        res.json({ user: profile(user, req.identity, req), venue: { ...config.venue, workdayAttendance: config.workdayAttendance === true } });
+        res.json({ user: profile(user, req.identity, req), venue: { ...attendanceVenue(config.venue), workdayAttendance: config.workdayAttendance === true } });
     }));
-    app.get('/api/me', ...protectedRoute, (req, res) => res.json({ user: req.user, venue: config.venue }));
+    app.get('/api/me', ...protectedRoute, (req, res) => res.json({ user: req.user, venue: attendanceVenue(config.venue) }));
     app.get('/api/attendance-report', ...protectedRoute, venueAccess.middleware, asyncRoute(async (req, res) => {
         if (!req.user.canViewAllAttendance) throw new HttpError(403, 'Attendance viewer access is required.');
         if (Object.keys(req.query).some(key => !['date', 'eventId'].includes(key))) throw new HttpError(400, 'Choose a date and optional attendance session.');
@@ -215,7 +215,7 @@ function createApp({ db, auth, config, now = Date.now }) {
         if ('email' in req.body || 'uid' in req.body || 'rollNumber' in req.body) throw new HttpError(400, 'You can only mark attendance for your signed-in account.');
         const wifi = checkAttendanceWifi(req.body.wifi, config.wifi, now(), req.ip);
         const locationRequired = config.venue.locationRequired !== false;
-        const savedLocation = locationRequired ? checkLocation(location, config.venue, now()) : null;
+        const savedLocation = locationRequired ? checkLocation(location, attendanceVenue(config.venue), now()) : null;
         const eventRef = db.collection('Events').doc(eventId);
         const logRef = db.collection('AttendanceLogs').doc(digest(`${eventId}:${req.identity.uid}`));
         let attendance;

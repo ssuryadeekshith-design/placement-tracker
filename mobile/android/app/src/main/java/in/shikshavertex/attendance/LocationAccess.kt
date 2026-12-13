@@ -28,7 +28,7 @@ object LocationAccess {
         .put("capturedAt", location.time)
 
     @SuppressLint("MissingPermission")
-    suspend fun current(context: Context, reportMock: Boolean = false, gpsOnly: Boolean = false): Location = suspendCancellableCoroutine { continuation ->
+    suspend fun current(context: Context, reportMock: Boolean = false, gpsOnly: Boolean = false, maxAccuracyMeters: Double = 50.0): Location = suspendCancellableCoroutine { continuation ->
         if (!precisePermission(context)) {
             continuation.resumeWithException(SecurityException("Allow precise location to check in."))
             return@suspendCancellableCoroutine
@@ -60,7 +60,7 @@ object LocationAccess {
                 val maxAge = if (gpsOnly) VenueGate.MAX_AGE_MILLIS else 60000L
                 val elapsedAge = (SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1000000
                 if (age !in -5000L..maxAge || (gpsOnly && elapsedAge !in 0L..maxAge) ||
-                    !location.hasAccuracy() || location.accuracy <= 0 || location.accuracy > 50 || mocked) return
+                    !location.hasAccuracy() || location.accuracy <= 0 || location.accuracy > maxAccuracyMeters || mocked) return
                 completed = true
                 handler.removeCallbacks(timeout)
                 manager.removeUpdates(this)

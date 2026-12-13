@@ -30,6 +30,10 @@ function distanceMeters(fromLat, fromLng, toLat, toLng) {
     return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
 }
 
+function attendanceVenue(venue) {
+    return { ...venue, radiusMeters: Math.min(venue.radiusMeters, 20) };
+}
+
 function checkLocation(location, venue, now, maxAgeMs = 60000) {
     if (!venue.configured || !Number.isFinite(venue.latitude) || !Number.isFinite(venue.longitude)) {
         throw new HttpError(503, 'The venue pin has not been configured. Contact the committee.');
@@ -52,4 +56,4 @@ function checkEvent(event, now) {
     if (!event || event.checkInOpen !== true || event.date !== indiaDate(now)) throw new HttpError(403, 'Check-in is closed for this event. It must be open and scheduled for today (India time).');
 }
 
-module.exports = { HttpError, digest, normalizeEmail, hmac, safeEqual, readDevice, checkLocation, checkEvent, distanceMeters, indiaDate };
+module.exports = { HttpError, digest, normalizeEmail, hmac, safeEqual, readDevice, checkLocation, attendanceVenue, checkEvent, distanceMeters, indiaDate };

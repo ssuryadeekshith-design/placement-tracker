@@ -357,6 +357,9 @@ test('successful attendance stores the authenticated person and location exactly
   const { cookie } = await f.session();
   const roomCode = await f.code();
   const body = { eventId: 'current', roomCode, location: f.location() };
+  const outside = await f.request('/attendance', { cookie, body: { ...body, location: f.location({ latitude: 12.90025 }) } });
+  assert.equal(outside.status, 403);
+  assert.equal(Object.keys(f.db.dump()).some(key => key.startsWith('AttendanceLogs/')), false);
   const first = await f.request('/attendance', { cookie, body });
   assert.equal(first.status, 200, JSON.stringify(first.data));
   assert.equal(first.data.alreadyMarked, false);
@@ -871,6 +874,11 @@ test('workday check-in verifies the office before issuing a passkey and consumes
   const attempt = { kind: 'in', date: '2026-11-04', attemptId: 'first', location: f.location(),
     wifi: { transport: 'wifi', bssid: 'ab:12:34:56:78:9f', observedAt: START } };
   await f.request('/workday/phone', { ...phone, body: {} });
+  assert.equal((await f.request('/workday/today', phone)).data.offices[0].radiusMeters, 20);
+  const outside = { ...attempt, location: f.location({ latitude: 12.90025 }) };
+  assert.equal((await options(outside)).status, 403);
+  assert.equal((await mark(outside)).status, 403);
+  assert.equal((await options({ ...attempt, location: f.location({ latitude: 12.90015 }) })).status, 403, 'GPS uncertainty crosses the boundary');
   assert.match((await options({ ...attempt, location: f.location({ latitude: 13 }) })).data.error, /away from the office/);
   assert.equal((await options(attempt)).data.code, 'PASSKEY_REQUIRED');
   assert.equal((await mark(attempt)).status, 403);

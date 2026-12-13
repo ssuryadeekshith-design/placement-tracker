@@ -1,5 +1,5 @@
 const { cellRef, markMonthChanged, monthRef, monthOf, scheduleOf } = require('./attendance-register');
-const { HttpError, checkLocation, digest, distanceMeters, indiaDate, safeEqual } = require('./security');
+const { HttpError, checkLocation, attendanceVenue, digest, distanceMeters, indiaDate, safeEqual } = require('./security');
 const { normalizeIp } = require('./wifi-attendance');
 const { readAttendanceProof } = require('./biometrics');
 
@@ -96,7 +96,7 @@ function locateOffice(location, offices, time) {
     let closestError;
     for (const office of nearest) {
         try {
-            return { office, fix: checkLocation(location, { ...office, configured: true }, time, maxEvidenceAge) };
+            return { office, fix: checkLocation(location, attendanceVenue({ ...office, configured: true }), time, maxEvidenceAge) };
         } catch (error) {
             if (!(error instanceof HttpError)) throw error;
             closestError ??= error;
@@ -202,7 +202,7 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
         ]);
         res.json({ date, serverTime: time, record: publicRecord(data(record), override?.data()?.status), photo: data(user)?.attendancePhoto || null,
             shiftStart: policy.shiftStart, shiftEnd: policy.shiftEnd, holiday: policy.holidays.includes(date),
-            offices: policy.offices.map(({ allowedIps, ...office }) => office) });
+            offices: policy.offices.map(({ allowedIps, ...office }) => attendanceVenue(office)) });
     }));
     app.put('/api/workday/photo', ...route, asyncRoute(async (req, res) => {
         limit(`workday-photo:${req.identity.uid}`, 5);

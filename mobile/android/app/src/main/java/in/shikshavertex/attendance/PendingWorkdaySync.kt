@@ -19,6 +19,8 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+internal const val ATTENDANCE_VERIFICATION_VERSION = 2
+
 /** Retries saved proofs without requesting a fresh location or reading BSSIDs in the background. */
 class PendingWorkdaySync(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
@@ -32,6 +34,10 @@ class PendingWorkdaySync(context: Context, parameters: WorkerParameters) : Corou
             if (store.get(key)?.let(::JSONObject)?.optString("attemptId") != id) return
             if (message != null) store.put("sync-message-$uid", message)
             store.put(key, null)
+        }
+        if (attempt.optInt("verificationVersion") != ATTENDANCE_VERIFICATION_VERSION) {
+            clear("Mark attendance again to complete the updated office checks.")
+            return Result.success()
         }
         val capturedAt = attempt.optJSONObject("location")?.optLong("capturedAt") ?: 0L
         if (attempt.optString("date") != Workday.date() || System.currentTimeMillis() - capturedAt > 300000) {
