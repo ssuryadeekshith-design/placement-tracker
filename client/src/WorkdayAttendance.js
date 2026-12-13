@@ -11,6 +11,7 @@ const zone = 'Asia/Kolkata';
 const format = (value, options) => value ? new Intl.DateTimeFormat('en-IN', { timeZone: zone, ...options }).format(new Date(value)) : '—';
 const dateLabel = value => format(value, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 const timeLabel = value => format(value, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+const statusLabel = day => `${day.status}${day.halfDayLeave ? ` · ${day.halfDayLeave === 'morning' ? 'Morning' : 'Afternoon'} half-day leave` : ''}`;
 const hours = seconds => Number.isFinite(seconds) ? `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m` : '—';
 const bridge = () => window.webkit?.messageHandlers?.attendance;
 const message = e => e.response?.data?.error || e.message || 'Please try again.';
@@ -103,6 +104,7 @@ export default function WorkdayAttendance({ user, onRecorded }) {
       <div className="workday-clock"><span>{dateLabel(serverClock)}</span><strong>{timeLabel(serverClock)}</strong><small>India time</small></div>
       {privacy && <div className="workday-notice" role="status"><p>We use precise location and the office connection only when you mark attendance. HR can review your attendance records.</p><button type="button" onClick={() => { localStorage.setItem('workday-privacy', 'acknowledged'); setPrivacy(false); }}>Got it</button></div>}
       {record?.checkIn && <div className="workday-result" role="status"><strong>Attendance marked</strong><p>{dateLabel(record.checkIn)} · {timeLabel(record.checkIn)}</p><span className="workday-status" data-status={record.status}>{record.status === 'Present' ? 'On time' : record.status}</span>
+        {record.halfDayLeave && <p>{record.halfDayLeave === 'morning' ? 'Morning' : 'Afternoon'} half-day leave</p>}
         {record.checkOut && <p>Checked out {timeLabel(record.checkOut)} · {hours(record.workedSeconds)} worked</p>}</div>}
       {record?.status === 'Leave' && !record.checkIn && <p role="status">Leave recorded for today.</p>}
       {pending && <p className="workday-notice" role="status">Pending sync. Your saved attempt will retry while the app is open.</p>}
@@ -133,7 +135,7 @@ function WorkdayHistory({ user }) {
     api.get(`/workday/history?month=${encodeURIComponent(month)}`).then(({ data }) => { if (current) setHistory(data); }).catch(e => { if (current) setError(message(e)); });
     return () => { current = false; };
   }, [month]);
-  const csv = () => downloadAttendanceCsv(attendanceCsvText([['date', 'check_in_utc', 'check_out_utc', 'worked_seconds', 'status'], ...history.days.map(day => [day.date, day.checkIn, day.checkOut, day.workedSeconds, day.status])]), `attendance-${month}.csv`);
+  const csv = () => downloadAttendanceCsv(attendanceCsvText([['date', 'check_in_utc', 'check_out_utc', 'worked_seconds', 'status', 'half_day_leave', 'signed_in_utc'], ...history.days.map(day => [day.date, day.checkIn, day.checkOut, day.workedSeconds, day.status, day.halfDayLeave, day.signedInAt])]), `attendance-${month}.csv`);
   async function requestCorrection(event) {
     event.preventDefault(); setError(''); setNotice('');
     try { await api.post('/workday/corrections', correction); setCorrection({ ...correction, reason: '' }); setNotice('Correction sent to HR.'); }
@@ -149,9 +151,9 @@ function WorkdayHistory({ user }) {
       {layout === 'calendar' && <div className="workday-calendar" aria-label="Attendance calendar">
         {['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(day => <strong key={day}>{day}</strong>)}
         {Array.from({ length: new Date(`${month}-01T00:00:00Z`).getUTCDay() }, (_, index) => <span key={`empty-${index}`} />)}
-        {history.days.map(day => <div key={day.date} className="workday-status" data-status={day.status}><strong>{Number(day.date.slice(-2))}</strong><small>{day.status}</small></div>)}
+        {history.days.map(day => <div key={day.date} className="workday-status" data-status={day.status}><strong>{Number(day.date.slice(-2))}</strong><small>{day.status}{day.halfDayLeave && ' · ½ leave'}</small></div>)}
       </div>}
-      <div className={`workday-table ${layout === 'calendar' ? 'print-only' : ''}`}><table><thead><tr>{['Date', 'Check-in', 'Check-out', 'Worked', 'Status'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{history.days.map(day => <tr key={day.date}><td>{day.date}</td><td>{timeLabel(day.checkIn)}</td><td>{timeLabel(day.checkOut)}</td><td>{hours(day.workedSeconds)}</td><td>{day.status}</td></tr>)}</tbody></table></div>
+      <div className={`workday-table ${layout === 'calendar' ? 'print-only' : ''}`}><table><thead><tr>{['Date', 'Check-in', 'Check-out', 'Worked', 'Status'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{history.days.map(day => <tr key={day.date}><td>{day.date}</td><td>{timeLabel(day.checkIn)}</td><td>{timeLabel(day.checkOut)}</td><td>{hours(day.workedSeconds)}</td><td>{statusLabel(day)}</td></tr>)}</tbody></table></div>
     </div>}
     <details><summary>Request an attendance correction</summary><form className="workday-correction" onSubmit={requestCorrection}><label>Date<input type="date" required max={date} value={correction.date} onChange={event => setCorrection({ ...correction, date: event.target.value })} /></label>
       <label>What needs correcting?<textarea required minLength={5} maxLength={500} value={correction.reason} onChange={event => setCorrection({ ...correction, reason: event.target.value })} /></label><button type="submit">Send to HR</button></form></details>

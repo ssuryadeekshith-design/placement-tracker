@@ -164,6 +164,7 @@ class DailyAttendanceScreen(
             add("Attendance marked", 22f, true)
             displayTimestamp(record, "checkIn")?.let { add("${dateFormat.format(it)} · ${timeFormat.format(it)}") }
             add(if (record.optString("status") == "Present") "On time" else record.optString("status"), 17f, true)
+            (record.opt("halfDayLeave") as? String)?.let { add(if (it == "morning") "Morning half-day leave" else "Afternoon half-day leave") }
             displayTimestamp(record, "checkOut")?.let { add("Checked out ${timeFormat.format(it)} · ${workDuration(record)} worked") }
         }
         if (record?.optString("status") == "Leave" && !checkedIn) add("Leave recorded for today.", 17f, true)
@@ -353,7 +354,7 @@ class DailyAttendanceScreen(
                 add("Average check-in: ${summary.opt("averageCheckIn") as? String ?: "—"} IST")
                 val rows = listOf(listOf("Date", "Check-in (IST)", "Check-out (IST)", "Worked", "Status")) + days.map { day ->
                     listOf(day.getString("date"), displayTimestamp(day, "checkIn")?.let(timeFormat::format) ?: "—",
-                        displayTimestamp(day, "checkOut")?.let(timeFormat::format) ?: "—", workDuration(day), day.getString("status"))
+                        displayTimestamp(day, "checkOut")?.let(timeFormat::format) ?: "—", workDuration(day), statusLabel(day))
                 }
                 button("Download CSV") { export(current.toString(), rows, false) }
                 button("Download PDF") { export(current.toString(), rows, true) }
@@ -370,7 +371,7 @@ class DailyAttendanceScreen(
             val row = ui.row(); area.addView(row, LinearLayout.LayoutParams(-1, -2))
             (week + List(7 - week.size) { null }).forEach { day ->
                 val status = day?.optString("status")
-                val tile = label(if (day == null) "" else day.getString("date").takeLast(2) + "\n" + status, 9f, true)
+                val tile = label(if (day == null) "" else day.getString("date").takeLast(2) + "\n" + statusLabel(day), 9f, true)
                 if (day != null) {
                     val shade = when (status) { "Present" -> 0xffc9f1dc.toInt(); "Late" -> 0xffffe5af.toInt(); "Absent" -> 0xffffd1d0.toInt(); else -> 0xffdbe8fe.toInt() }
                     tile.background = ui.rounded(shade); tile.setTextColor(Color.rgb(20, 39, 68))
@@ -392,6 +393,11 @@ class DailyAttendanceScreen(
     }
     private fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
     private fun JSONArray.strings() = (0 until length()).map(::getString)
+    private fun statusLabel(record: JSONObject): String = record.getString("status") + when (record.opt("halfDayLeave")) {
+        "morning" -> " · AM leave"
+        "afternoon" -> " · PM leave"
+        else -> ""
+    }
     private fun workDuration(record: JSONObject): String {
         val seconds = record.optLong("workedSeconds", -1)
         return if (seconds < 0) "—" else "${seconds / 3600}h ${seconds % 3600 / 60}m"

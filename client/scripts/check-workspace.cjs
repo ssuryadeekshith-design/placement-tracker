@@ -152,6 +152,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await open('newbie',workdayServer,fixtureBridge);
  await until(`document.querySelector('.workday-primary')`);
  await mobile('daily-attendance-ready');
+ await click('Got it');
  await click('Tap here to mark your attendance today');
  await until(`document.querySelector('.workday-home [role=alert]')?.innerText.includes('m away')`);
  await evaluate('window.fixtureOffsite=false');
