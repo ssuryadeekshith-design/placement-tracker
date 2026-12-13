@@ -863,16 +863,19 @@ test('daily attendance binds one phone, checks the same office for Wi-Fi and GPS
   assert.equal(report.rows.find(row => row.email === ALICE).checkIns[0].workedSeconds, 60);
 });
 
-test('workday check-in verifies the office before issuing a passkey and consumes a proof for the same attempt', async t => {
+test('workday check-in needs no open HR session, verifies the office, and consumes the proof once', async t => {
   const config = { workdayAttendance: true, wifi: { allowedBssids: ['ab:12:34:56:78:9f'] },
     biometrics: { required: true, configured: true, rpID: 'localhost', expectedOrigins: ['http://localhost:3000'] } };
-  const f = await fixture(t, {}, {}, { required: false }, config);
+  const f = await fixture(t, { 'Events/current': { date: '2026-11-04', checkInOpen: false } }, {}, { required: false }, config);
   const signed = await f.session();
   const phone = { cookie: signed.cookie, phone: 'a'.repeat(64) };
   const options = body => f.request('/workday/passkey/options', { ...phone, body });
   const mark = body => f.request('/workday/mark', { ...phone, body });
   const attempt = { kind: 'in', date: '2026-11-04', attemptId: 'first', location: f.location(),
     wifi: { transport: 'wifi', bssid: 'ab:12:34:56:78:9f', observedAt: START } };
+  const dailyEvent = `Events/workday-${attempt.date}`;
+  assert.equal(f.db.dump()[dailyEvent], undefined, 'HR has not created or opened the daily session');
+  assert.equal(Object.entries(f.db.dump()).some(([key, value]) => key.startsWith('Events/') && value.date === attempt.date && value.checkInOpen), false);
   await f.request('/workday/phone', { ...phone, body: {} });
   assert.equal((await f.request('/workday/today', phone)).data.offices[0].radiusMeters, 20);
   const outside = { ...attempt, location: f.location({ latitude: 12.90025 }) };
@@ -900,6 +903,7 @@ test('workday check-in verifies the office before issuing a passkey and consumes
   const saved = await mark({ ...attempt, biometricProof: proof });
   assert.equal(saved.status, 200, JSON.stringify(saved.data));
   assert.equal(saved.data.record.checkIn, new Date(START + 2000).toISOString());
+  assert.equal(f.db.dump()[dailyEvent].checkInOpen, false, 'check-in creates the report event without opening a session');
   assert.equal(f.db.dump()[proofPath].used, true);
   assert.equal((await mark({ ...attempt, biometricProof: proof })).data.record.checkIn, saved.data.record.checkIn);
 });

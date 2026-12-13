@@ -1,6 +1,7 @@
 package `in`.shikshavertex.attendance
 
 import java.time.Instant
+import java.util.Locale
 
 data class ReceiptRecord(val uid: String, val eventId: String, val timestamp: String, val mode: String,
                          val phoneVerified: Boolean, val venueWifiObserved: Boolean, val venueLocationVerified: Boolean = false, val departureTime: String = "", val halfDayLeave: String = "",
@@ -10,6 +11,14 @@ enum class CheckInGate { RECORDED, REFRESH_REQUIRED, NO_SESSIONS, PASSKEY_SETUP,
     NO_SELECTION, SESSION_CLOSED, STATEMENT_REQUIRED, READY }
 
 object EmployeePresentation {
+    fun nameFromEmail(email: String, fallback: String): String {
+        val name = email.substringBefore('@', "").substringBefore('+')
+            .split(Regex("[^\\p{L}\\p{M}\\p{N}]+"))
+            .filter { word -> word.any(Char::isLetter) }
+            .joinToString(" ") { word -> word.lowercase(Locale.ROOT).replaceFirstChar { it.titlecase(Locale.ROOT) } }
+        return name.ifBlank { fallback.trim().ifBlank { "Employee" } }
+    }
+
     /** These UI prerequisites supplement, and never replace, fresh native and server checks. */
     fun checkInGate(model: EmployeeDashboardModel, sessionId: String?, consent: Boolean,
                     refreshRequired: Boolean = model.refreshRequired, today: String = Workday.date()): CheckInGate {

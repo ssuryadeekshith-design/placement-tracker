@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EmployeePresentationTest {
+    @Test fun workEmailSuppliesTheEmployeeName() {
+        assertEquals("Surya Deekshith", EmployeePresentation.nameFromEmail("surya_deekshith@shikshavertex.in", ""))
+        assertEquals("Anna Maria Rao", EmployeePresentation.nameFromEmail("ANNA-maria.rao+login@example.com", "Account Holder"))
+        assertEquals("Roster Name", EmployeePresentation.nameFromEmail("007@example.com", "Roster Name"))
+    }
+
     private val today = "2026-11-09"
     private fun model() = EmployeeDashboardModel(
         employeeName = "Alex Example", email = "alex@example.com", department = "Operations", team = "Campus",

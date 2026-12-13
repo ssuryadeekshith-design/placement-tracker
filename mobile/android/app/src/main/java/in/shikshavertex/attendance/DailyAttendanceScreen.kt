@@ -145,16 +145,21 @@ class DailyAttendanceScreen(
         val checkedIn = record != null && displayTimestamp(record, "checkIn") != null
         val checkedOut = record != null && displayTimestamp(record, "checkOut") != null
         val avatar = FrameLayout(activity).apply { clipChildren = false; clipToPadding = false }
-        val ring = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(canvas); setStroke(dp(4), blue) }
-        avatar.background = ring
-        val face = ImageView(activity).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP; setPadding(dp(5), dp(5), dp(5), dp(5)); contentDescription = "Employee profile photo"
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(canvas); setStroke(dp(3), blue) }
-            clipToOutline = true
-        }
         val photo = today.opt("photo") as? String
         val bitmap = if (photo == null) null else runCatching { Base64.decode(photo.substringAfter(','), Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()
-        if (bitmap != null) face.setImageBitmap(bitmap) else face.setImageResource(R.mipmap.ic_launcher)
+        val face = ImageView(activity).apply {
+            if (bitmap != null) {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                contentDescription = "Employee profile photo"
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(canvas) }
+                clipToOutline = true
+                setImageBitmap(bitmap)
+            } else {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = "Shikshavertex logo"
+                setImageResource(R.mipmap.ic_launcher)
+            }
+        }
         avatar.addView(face, FrameLayout.LayoutParams(-1, -1))
         if (checkedIn) avatar.addView(label("✓", 18f, true).apply {
             setTextColor(Color.WHITE); background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
@@ -168,7 +173,7 @@ class DailyAttendanceScreen(
         if (markSuccess && android.animation.ValueAnimator.areAnimatorsEnabled()) {
             avatar.scaleX = .87f; avatar.scaleY = .87f; avatar.animate().scaleX(1f).scaleY(1f).setDuration(420).start()
         }
-        profile.addView(label(employee.optString("fullName").ifBlank { "My attendance" }, 27f, true))
+        profile.addView(label(EmployeePresentation.nameFromEmail(employee.optString("email"), employee.optString("fullName")), 27f, true))
         profile.addView(label(listOf(employee.optString("email"), employee.opt("employeeId") as? String ?: "").filter(String::isNotBlank).joinToString(" · ")))
         val instant = Instant.ofEpochMilli(serverTime())
         dayView = add(dateFormat.format(instant), 16f, true)
