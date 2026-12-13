@@ -136,11 +136,12 @@ test('Surya gains the same HR role while existing employee, device and viewer bi
   const profile = f.db.dump()['Users/surya'];
   const viewer = f.db.dump()[`AttendanceViewers/${email}`];
   const devices = Object.entries(f.db.dump()).filter(([key]) => key.startsWith('Devices/'));
-  f.config.additionalHrAdminEmails = loadConfig({ HR_ADDITIONAL_ADMIN_EMAILS: email }).additionalHrAdminEmails;
+  f.config.additionalHrAdminEmails = loadConfig({}).additionalHrAdminEmails;
   const refresh = await f.request('/session', { token: 'surya', cookie: previous.cookie, body: {} });
   assert.equal(refresh.status, 401); assert.equal(refresh.data.code, 'TOKEN_REFRESH_REQUIRED');
   const administrator = await f.session('surya', previous.cookie);
   assert.equal(administrator.data.user.role, 'committee');
+  assert.equal(administrator.data.user.canViewLiveAttendance, true);
   assert.equal(administrator.data.user.employeeId, 'SV064');
   assert.equal((await f.request('/employees', { token: 'surya', cookie: previous.cookie })).status, 200);
   assert.equal((await f.request('/registration-requests', { token: 'surya', cookie: previous.cookie })).status, 200);
@@ -1019,7 +1020,7 @@ test('the shared HR register preserves evidence and employee data across month r
   f.config.bootstrapHrEmail = 'hr@shikshavertex.in';
   f.config.additionalHrAdminEmails = loadConfig({}).additionalHrAdminEmails;
   const liveAccess = {};
-  for (const token of ['hr', 'abhimanyu', 'kowshik']) {
+  for (const token of ['hr', 'abhimanyu', 'kowshik', 'surya']) {
     assert.equal((await f.request('/session', { token, body: {} })).status, 401);
     const authorized = await f.session(token);
     assert.equal(authorized.data.user.canViewLiveAttendance, true);

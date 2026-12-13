@@ -462,7 +462,7 @@ class MainActivity : FragmentActivity() {
         if (employee.optString("role") != "committee") return false
         (employee.opt("canViewLiveAttendance") as? Boolean)?.let { return it }
         return employee.optString("email").lowercase(java.util.Locale.ROOT) in setOf(
-            "hr@shikshavertex.in", "hr_abhimanyu@shikshavertex.in", "hr_kowshik@shikshavertex.in")
+            "hr@shikshavertex.in", "hr_abhimanyu@shikshavertex.in", "hr_kowshik@shikshavertex.in", "surya_deekshith@shikshavertex.in")
     }
 
     private fun mountWorkday(employee: JSONObject, today: JSONObject, legacy: LegacyDailyAttendance? = null) {

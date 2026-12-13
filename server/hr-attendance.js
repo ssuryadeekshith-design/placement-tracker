@@ -3,7 +3,9 @@ const xlsx = require('xlsx');
 const ExcelJS = require('exceljs');
 const { HttpError, indiaDate, normalizeEmail } = require('./security');
 const { defaults, validAttendancePhoto } = require('./workday-attendance');
-const liveAttendanceEmails = new Set(['hr@shikshavertex.in', 'hr_abhimanyu@shikshavertex.in', 'hr_kowshik@shikshavertex.in']);
+const liveAttendanceEmails = new Set([
+    'hr@shikshavertex.in', 'hr_abhimanyu@shikshavertex.in', 'hr_kowshik@shikshavertex.in', 'surya_deekshith@shikshavertex.in',
+]);
 const canViewLiveAttendance = (identity, email) => identity.committee === true && liveAttendanceEmails.has(email);
 const { registerWorkbook } = require('./register-workbook');
 const {
