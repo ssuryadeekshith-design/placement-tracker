@@ -43,23 +43,22 @@ internal class GuidedTour(
     private val canStart: () -> Boolean,
     private val workday: Boolean = true,
     private val role: String = "employee",
-    private val previewSteps: Map<String, Pair<String, String>>? = null,
 ) {
     private val ui = AttendanceUi(activity)
     private val store = SecureWorkdayStore(activity)
     private val prefs = activity.getSharedPreferences("guided_tour", 0)
     private val cacheKey = "guided-tour-$uid"
     private val pendingKey = "guided-tour-pending-$uid"
-    private val hiddenKey = if (previewSteps == null) "hide-$uid" else "hide-preview-$uid"
+    private val hiddenKey = "hide-$uid"
     private val dark = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     private val ink = if (dark) 0xffedf5ff.toInt() else 0xff152a4c.toInt()
     private val paper = if (dark) 0xff172641.toInt() else Color.WHITE
     private val soft = if (dark) 0xff1f3355.toInt() else 0xffedf4ff.toInt()
     private val line = if (dark) 0xff435f8b.toInt() else 0xffc9dcfa.toInt()
     private val blue = 0xff2355b5.toInt()
-    private val extras = if (workday && previewSteps == null) listOf(TourLesson("office-help", "profile"), TourLesson("check-out"), TourLesson("correction", history = true)) else emptyList()
-    private var data = if (previewSteps == null) localJson(cacheKey)?.takeIf { it.optString("role") == role } else null
-    private var queued = if (previewSteps == null) localJson(pendingKey) else null
+    private val extras = if (workday) listOf(TourLesson("office-help", "profile"), TourLesson("check-out"), TourLesson("correction", history = true)) else emptyList()
+    private var data = localJson(cacheKey)?.takeIf { it.optString("role") == role }
+    private var queued = localJson(pendingKey)
     private var loading: Job? = null
     private var writing: Job? = null
     private var retryAfter = 0L
@@ -110,9 +109,6 @@ internal class GuidedTour(
 
     private fun localJson(key: String) = store.get(key)?.let { runCatching { JSONObject(it) }.getOrNull() }
     private fun content(id: String) = data?.optJSONObject("steps")?.optJSONObject(id)
-    private fun lessonTitle(id: String) = previewSteps?.get(id)?.first ?: content(id)?.optString("title").orEmpty()
-    private fun lessonCopy(id: String) = previewSteps?.get(id)?.second ?: content(id)?.optString("text").orEmpty()
-    private fun dockEnabled() = previewSteps != null || data?.optBoolean("bottomTab") == true
     private fun status(): String {
         val server = data?.optJSONObject("progress")?.optString("status") ?: "new"
         if (server == "completed" || server == "skipped") return server
@@ -123,7 +119,7 @@ internal class GuidedTour(
     private fun available() = host.isAttachedToWindow && FirebaseAuth.getInstance().currentUser?.uid == uid
 
     fun refresh() {
-        if (previewSteps != null || !available() || loading?.isActive == true) return
+        if (!available() || loading?.isActive == true) return
         loading = activity.lifecycleScope.launch {
             try {
                 val priorWrite = lastWrite
@@ -216,19 +212,19 @@ internal class GuidedTour(
             role == "hr" -> addAll(listOf(TourLesson("session-reports", "reports"), TourLesson("approvals")))
             else -> addAll(listOf(TourLesson("profile"), TourLesson("session-check-in", "check-in"), TourLesson("session-history", "history")))
         }
-        if (dockEnabled()) add(TourLesson("help"))
+        if (data?.optBoolean("bottomTab") == true) add(TourLesson("help"))
     }
 
     fun open(replay: Boolean = false) {
         engaged = true
         origin = activity.currentFocus
-        if (previewSteps == null && data == null) {
+        if (data == null) {
             waitingToOpen = replay
             refresh()
             return
         }
         val items = lessons()
-        val track = previewSteps == null && status() in listOf("new", "in-progress")
+        val track = status() in listOf("new", "in-progress")
         val lastStep = queued?.optString("step") ?: data?.optJSONObject("progress")?.optString("step")
         val index = if (replay || !track) 0 else items.indexOfFirst { it.id == lastStep }.coerceAtLeast(0)
         run = TourRun(items, index, track)
@@ -271,7 +267,7 @@ internal class GuidedTour(
     private fun renderDock() {
         launcherDay = Workday.date()
         dockRow.removeAllViews()
-        dockRow.visibility = if (dockEnabled()) View.VISIBLE else View.GONE
+        dockRow.visibility = if (data?.optBoolean("bottomTab") == true) View.VISIBLE else View.GONE
         if (dockRow.visibility != View.VISIBLE) return
         if (prefs.getString(hiddenKey, null) == launcherDay) {
             dockRow.setBackgroundColor(Color.TRANSPARENT)
@@ -314,16 +310,16 @@ internal class GuidedTour(
         top.addView(ui.text(count, 12f, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(button("✕") { pause() }.apply { contentDescription = "Pause tour" })
         card.addView(top)
-        val title = if (step == null) "You’re all set! 🎉" else lessonTitle(step.id)
+        val title = if (step == null) "You’re all set! 🎉" else content(step.id)?.optString("title").orEmpty()
         val heading = ui.text(title, 19f, ink, true).apply { isFocusableInTouchMode = true; setAccessibilityHeading(true) }
         card.addView(heading)
         if (step != null) {
-            val copyKey = when {
+            val copy = when {
                 step.id == "check-in" && wifiRequired() -> "check-in-wifi"
                 step.id == "office-help" && !wifiRequired() -> "location-help"
                 else -> step.id
             }
-            card.addView(ui.text(lessonCopy(copyKey), 14f, ink).apply {
+            card.addView(ui.text(content(copy)?.optString("text").orEmpty(), 14f, ink).apply {
                 setPadding(0, ui.dp(7), 0, ui.dp(9))
             })
             if (step.id == "confirmation" && !hasReceipt()) card.addView(ui.text("✓  Example · Attendance marked\n    4 Nov · 9:02 AM IST", 13f, ink, true).apply {
@@ -331,7 +327,7 @@ internal class GuidedTour(
                 setPadding(ui.dp(9), ui.dp(6), ui.dp(9), ui.dp(6))
             })
         } else if (!current.optional) extras.forEach { extra ->
-            card.addView(button(lessonTitle(extra.id)) { finish("completed", extra) })
+            card.addView(button(content(extra.id)?.optString("title").orEmpty()) { finish("completed", extra) })
         }
 
         val controls = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
@@ -349,7 +345,7 @@ internal class GuidedTour(
             panel.animate().alpha(1f).setDuration(160).start()
         }
         heading.requestFocus()
-        val announcement = listOf(count, title, if (step == null) "" else lessonCopy(step.id))
+        val announcement = listOf(count, title, if (step == null) "" else content(step.id)?.optString("text").orEmpty())
             .filter { it.isNotBlank() }.joinToString(". ")
         panel.announceForAccessibility(announcement)
     }

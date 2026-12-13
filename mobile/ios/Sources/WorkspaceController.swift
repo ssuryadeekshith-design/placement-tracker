@@ -321,6 +321,29 @@ private extension WorkspaceController {
                                  "accuracyMeters": fix.horizontalAccuracy, "capturedAt": fix.timestamp.timeIntervalSince1970 * 1000]
                 ]
                 if let wifi = wifi { payload["wifi"] = wifi }
+                if kind == "in" {
+                    let evidence = try JSONSerialization.data(withJSONObject: payload)
+                    let (optionStatus, challenge) = try await workdayRequest("passkey/options", body: evidence, token: token,
+                                                                             credential: credential, officeOnly: office.requireWifi)
+                    guard optionStatus == 200, let options = challenge["options"] as? [String: Any],
+                          let challengeId = challenge["challengeId"] as? String else {
+                        reply(["status": optionStatus == 200 ? 503 : optionStatus, "data": challenge], nil); return
+                    }
+                    guard OfficePolicy.trusted(web.url) else { throw OfficeFailure.message("Open the attendance workspace and try again.") }
+                    workdayProgress("Verify your passkey...")
+                    let result = try await web.callAsyncJavaScript("return await window.shikshavertexPasskey(options);",
+                                                                  arguments: ["options": options], in: nil, contentWorld: .page)
+                    guard let assertion = result as? [String: Any], OfficePolicy.trusted(web.url) else {
+                        throw OfficeFailure.message("Passkey verification did not finish. Try again from the attendance workspace.")
+                    }
+                    let response = try JSONSerialization.data(withJSONObject: ["challengeId": challengeId, "response": assertion])
+                    let (verifyStatus, verified) = try await workdayRequest("passkey/verify", body: response, token: token,
+                                                                           credential: credential, officeOnly: office.requireWifi)
+                    guard verifyStatus == 200, let proof = verified["proof"] as? String else {
+                        reply(["status": verifyStatus == 200 ? 503 : verifyStatus, "data": verified], nil); return
+                    }
+                    payload["biometricProof"] = proof
+                }
                 let request = try JSONSerialization.data(withJSONObject: payload)
                 try WorkdayPhone.save(pendingKey, request)
                 workdayProgress("Saving attendance...")

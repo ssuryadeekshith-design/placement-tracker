@@ -1,6 +1,7 @@
 const { cellRef, markMonthChanged, monthRef, monthOf, scheduleOf } = require('./attendance-register');
 const { HttpError, checkLocation, digest, distanceMeters, indiaDate, safeEqual } = require('./security');
 const { normalizeIp } = require('./wifi-attendance');
+const { readAttendanceProof } = require('./biometrics');
 
 const clock = value => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 const dateKey = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
@@ -17,6 +18,17 @@ const recordId = (uid, day) => digest(`${eventId(day)}:${uid}`);
 const validAttendancePhoto = photo => typeof photo === 'string' && photo.length <= 14000 && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(photo);
 const maxEvidenceAge = 5 * 60 * 1000;
 const requiresOfficeWifi = office => office?.requireWifi !== false;
+
+function checkInScope({ date, attemptId, location, wifi }) {
+    return `workday:${digest(JSON.stringify([date, attemptId, location.latitude, location.longitude,
+        location.accuracyMeters, location.capturedAt, wifi?.transport, wifi?.bssid, wifi?.observedAt]))}`;
+}
+
+function validateAttempt({ kind, date, attemptId }) {
+    if (!['in', 'out'].includes(kind) || !dateKey(date) || typeof attemptId !== 'string' || !idPattern.test(attemptId)) {
+        throw new HttpError(400, 'Refresh the workday and try again.');
+    }
+}
 
 function defaults(config) {
     return {
@@ -149,6 +161,13 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
     function audit(req, action, fields) {
         return { action, operatorUid: req.identity.uid, operatorEmail: req.email, updatedAt: iso(now()), ...fields };
     }
+    async function rejectIntegritySignal(req, hash) {
+        const signal = req.body.location?.mocked === true ? 'mock-location' : req.body.modifiedDevice === true ? 'modified-device' : null;
+        if (!signal) return;
+        assertPhone(data(await phoneRef(req.identity.uid).get()), hash);
+        await db.collection('AttendanceIntegrity').doc().create(audit(req, 'device-integrity', { uid: req.identity.uid, signal }));
+        throw new HttpError(403, 'A device integrity check failed. Attendance was blocked.');
+    }
     app.post('/api/workday/phone', ...route, asyncRoute(async (req, res) => {
         limit(`workday-phone:${req.identity.uid}`, 15);
         const hash = phoneDigest(req);
@@ -217,15 +236,8 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
         limit(`workday-mark:${uid}`, 15);
         const hash = phoneDigest(req);
         const { kind, date, attemptId, confirmedEarly, wifi, location } = req.body;
-        if (!['in', 'out'].includes(kind) || !dateKey(date) || typeof attemptId !== 'string' || !idPattern.test(attemptId)) {
-            throw new HttpError(400, 'Refresh the workday and try again.');
-        }
-        const signal = location?.mocked === true ? 'mock-location' : req.body.modifiedDevice === true ? 'modified-device' : null;
-        if (signal) {
-            assertPhone(data(await phoneRef(uid).get()), hash);
-            await db.collection('AttendanceIntegrity').doc().create(audit(req, 'device-integrity', { uid, signal }));
-            throw new HttpError(403, 'A device integrity check failed. Attendance was blocked.');
-        }
+        validateAttempt(req.body);
+        await rejectIntegritySignal(req, hash);
         const ref = logRef(uid, date), event = db.collection('Events').doc(eventId(date));
         const result = await db.runTransaction(async tx => {
             const [phone, record, schedule, existingEvent, approved, employee, override] = await Promise.all([
@@ -261,13 +273,16 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
                 markMonthChanged(tx, db, date);
                 return publicRecord({ ...existing, ...update }, status);
             }
+            const proof = await readAttendanceProof(tx, req, checkInScope(req.body), db, config, time);
             const authTime = req.identity.auth_time;
             if (!Number.isSafeInteger(authTime) || authTime <= 0 || authTime > time / 1000 + 5) throw new HttpError(401, 'Sign in again to confirm your sign-in time.');
             const next = { eventId: event.id, uid, email: req.email, ...(req.user.employeeId ? { employeeId: req.user.employeeId } : {}), fullName: req.user.fullName || req.identity.name || null,
                 timestamp: iso(time), signedInAt: iso(authTime * 1000), workDate: date, method: 'self', attendanceMode: 'onsite', locationVerified: true,
                 officeId: office.id, officeName: office.name, distanceMeters: fix.distanceMeters,
-                ...(wifiProof ? { wifi: wifiProof } : {}), dayStatus: time > atTime(date, employee?.data()?.shiftStart || policy.shiftStart) ? 'Late' : 'Present', checkInAttemptId: attemptId };
+                ...(wifiProof ? { wifi: wifiProof } : {}), ...(proof ? { verification: proof.evidence } : {}),
+                dayStatus: time > atTime(date, employee?.data()?.shiftStart || policy.shiftStart) ? 'Late' : 'Present', checkInAttemptId: attemptId };
             if (!existingEvent.exists) tx.create(event, { date, title: 'Daily attendance', checkInOpen: false, isMandatory: true });
+            if (proof) tx.set(proof.ref, { used: true, usedAt: iso(time) }, { merge: true });
             tx.create(ref, next);
             markMonthChanged(tx, db, date);
             return publicRecord(next, status);
@@ -384,6 +399,19 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
         });
         res.json({ success: true });
     }));
+    return async req => {
+        validateAttempt(req.body);
+        const { kind, date, location, wifi } = req.body;
+        if (kind !== 'in' || date !== indiaDate(now())) throw new HttpError(409, 'Refresh today’s attendance before checking in.');
+        const hash = phoneDigest(req);
+        const [phone, policy] = await Promise.all([phoneRef(req.identity.uid).get(), settings()]);
+        assertPhone(data(phone), hash);
+        await rejectIntegritySignal(req, hash);
+        const time = now();
+        const { office } = locateOffice(location, policy.offices, time);
+        verifyOfficeWifi(wifi, office, location.capturedAt, time, req.ip);
+        return checkInScope(req.body);
+    };
 }
 
 module.exports = { registerWorkdayRoutes, validAttendancePhoto, durationSeconds, workdayVerification, defaults };

@@ -3,6 +3,8 @@ const xlsx = require('xlsx');
 const ExcelJS = require('exceljs');
 const { HttpError, indiaDate, normalizeEmail } = require('./security');
 const { defaults, validAttendancePhoto } = require('./workday-attendance');
+const liveAttendanceEmails = new Set(['hr@shikshavertex.in', 'hr_abhimanyu@shikshavertex.in', 'hr_kowshik@shikshavertex.in']);
+const canViewLiveAttendance = (identity, email) => identity.committee === true && liveAttendanceEmails.has(email);
 const { registerWorkbook } = require('./register-workbook');
 const {
     createAttendanceRegister, dateValid, monthOf, stepMonth, cellRef, monthRef, markMonthChanged,
@@ -133,6 +135,7 @@ function registerHrAttendance({ app, db, config, now, route, committee, asyncRou
     }
 
     app.get(`${api}/today`, ...hr, asyncRoute(async (req, res) => {
+        if (!canViewLiveAttendance(req.identity, req.email)) throw new HttpError(403, 'Live attendance access is required.');
         register.onOpen();
         const day = today();
         const data = await register.register(monthOf(day));
@@ -358,4 +361,4 @@ function registerHrAttendance({ app, db, config, now, route, committee, asyncRou
     return register;
 }
 
-module.exports = { registerHrAttendance, findListedEmployee, listedEmployee, employeeIdValid };
+module.exports = { registerHrAttendance, findListedEmployee, listedEmployee, employeeIdValid, canViewLiveAttendance };

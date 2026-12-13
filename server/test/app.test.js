@@ -860,6 +860,42 @@ test('daily attendance binds one phone, checks the same office for Wi-Fi and GPS
   assert.equal(report.rows.find(row => row.email === ALICE).checkIns[0].workedSeconds, 60);
 });
 
+test('workday check-in verifies the office before issuing a passkey and consumes a proof for the same attempt', async t => {
+  const config = { workdayAttendance: true, wifi: { allowedBssids: ['ab:12:34:56:78:9f'] },
+    biometrics: { required: true, configured: true, rpID: 'localhost', expectedOrigins: ['http://localhost:3000'] } };
+  const f = await fixture(t, {}, {}, { required: false }, config);
+  const signed = await f.session();
+  const phone = { cookie: signed.cookie, phone: 'a'.repeat(64) };
+  const options = body => f.request('/workday/passkey/options', { ...phone, body });
+  const mark = body => f.request('/workday/mark', { ...phone, body });
+  const attempt = { kind: 'in', date: '2026-11-04', attemptId: 'first', location: f.location(),
+    wifi: { transport: 'wifi', bssid: 'ab:12:34:56:78:9f', observedAt: START } };
+  await f.request('/workday/phone', { ...phone, body: {} });
+  assert.match((await options({ ...attempt, location: f.location({ latitude: 13 }) })).data.error, /away from the office/);
+  assert.equal((await options(attempt)).data.code, 'PASSKEY_REQUIRED');
+  assert.equal((await mark(attempt)).status, 403);
+  assert.equal(Object.keys(f.db.dump()).some(key => key.startsWith('AttendanceLogs/')), false);
+  const deviceId = digest(readDevice({ headers: { cookie: signed.cookie } }, f.config.cookieSecret));
+  const credentialId = 'test-credential';
+  await f.db.collection('BiometricCredentials').doc(digest(credentialId)).set({ id: credentialId, uid: 'alice', deviceId, active: true });
+  const challenge = await options(attempt);
+  assert.equal(challenge.status, 200);
+  const scope = f.db.dump()[`BiometricChallenges/${challenge.data.challengeId}`].eventId;
+  const proof = 'b'.repeat(64);
+  const proofPath = `BiometricProofs/${digest(proof)}`;
+  await f.db.collection('BiometricProofs').doc(digest(proof)).set({ uid: 'alice', deviceId, credentialId, eventId: scope,
+    expiresAt: START + 60000, verifiedAt: new Date(START).toISOString(), used: false });
+  assert.equal((await mark({ ...attempt, attemptId: 'another', biometricProof: proof })).status, 403);
+  assert.equal((await mark({ ...attempt, location: f.location({ accuracyMeters: 6 }), biometricProof: proof })).status, 403);
+  assert.equal(f.db.dump()[proofPath].used, false);
+  f.advance(2000);
+  const saved = await mark({ ...attempt, biometricProof: proof });
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.equal(saved.data.record.checkIn, new Date(START + 2000).toISOString());
+  assert.equal(f.db.dump()[proofPath].used, true);
+  assert.equal((await mark({ ...attempt, biometricProof: proof })).data.record.checkIn, saved.data.record.checkIn);
+});
+
 test('office GPS selects the policy and optional Wi-Fi adds proof without blocking attendance', async t => {
   const f = await fixture(t, {}, {}, { required: false }, { workdayAttendance: true });
   const alice = { cookie: (await f.session()).cookie, phone: 'a'.repeat(64) };
@@ -968,6 +1004,17 @@ test('the shared HR register preserves evidence and employee data across month r
   const alice = { cookie: (await f.session()).cookie };
   const hr = '/hr/attendance';
   const update = (path, body) => f.request(hr + path, { ...admin, body, method: 'PATCH' });
+  f.config.bootstrapHrEmail = 'hr@shikshavertex.in';
+  f.config.additionalHrAdminEmails = loadConfig({}).additionalHrAdminEmails;
+  const liveAccess = {};
+  for (const token of ['hr', 'abhimanyu', 'kowshik']) {
+    assert.equal((await f.request('/session', { token, body: {} })).status, 401);
+    const authorized = await f.session(token);
+    assert.equal(authorized.data.user.canViewLiveAttendance, true);
+    liveAccess[token] = { token, cookie: authorized.cookie };
+    assert.equal((await f.request(hr + '/today', liveAccess[token])).status, 200);
+  }
+  assert.equal((await f.request(hr + '/today', admin)).status, 403);
   assert.equal((await f.request(hr + '/today', alice)).status, 403);
   assert.equal((await f.request(hr + '/export?month=2026-11', alice)).status, 403);
   assert.equal((await f.request(hr + '/register/2026-12', admin)).status, 400);
@@ -1001,7 +1048,7 @@ test('the shared HR register preserves evidence and employee data across month r
   const date = '2026-11-04', attendanceId = digest(`workday-${date}:alice`);
   await f.db.collection('AttendanceLogs').doc(attendanceId).set({ uid: 'alice', employeeId: 'SV997', eventId: `workday-${date}`, email: ALICE, workDate: date,
     timestamp: '2026-11-04T05:25:00.000Z', departureTime: '2026-11-04T13:30:00.000Z', dayStatus: 'Present', locationVerified: true, wifi: { verification: 'approved-bssid' } });
-  let today = (await f.request(hr + '/today', admin)).data;
+  let today = (await f.request(hr + '/today', liveAccess.hr)).data;
   assert.equal(today.employees.find(employee => employee.employeeId === 'OPS-001').shiftStart, '11:25');
   assert.equal(today.employees[0].code, 'P');
   assert.equal((await update('/cell/SV997/' + date, { status: 'Half Day', note: 'Medical appointment' })).status, 200);
@@ -1036,7 +1083,7 @@ test('the shared HR register preserves evidence and employee data across month r
   assert.equal(cell.value, 'HD');
   assert.equal(cell.fill.fgColor.argb, 'FFFEF3C7');
   assert.ok(book.getWorksheet('Summary').getColumn(1).values.includes('OPS-001'));
-  today = (await f.request(hr + '/today', admin)).data;
+  today = (await f.request(hr + '/today', liveAccess.hr)).data;
   assert.ok(today.notices.some(notice => notice.message.includes('December 2026 table has started')));
   assert.equal((await update('/cell/SV997/' + date, { status: 'Leave', editClosed: true })).status, 200);
   const single = await fetch(f.url + hr + '/export?from=2026-11-04&to=2026-12-01&employeeId=SV997', { headers: { Authorization: 'Bearer committee', Cookie: admin.cookie } });

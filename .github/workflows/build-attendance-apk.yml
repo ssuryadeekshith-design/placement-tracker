@@ -38,9 +38,7 @@ jobs:
           java-version: '17'
       - name: Build and check the Android release candidate
         working-directory: mobile/android
-        env:
-          WORKDAY_PREVIEW: ${{ inputs.publish_preview }}
-        run: bash gradlew --no-daemon :app:assembleRelease :app:testReleaseUnitTest :app:lintRelease -PATTENDANCE_API_URL=https://placement-tracker-lyjf.onrender.com/api -PWORKDAY_PREVIEW="$WORKDAY_PREVIEW"
+        run: bash gradlew --no-daemon :app:assembleRelease :app:testReleaseUnitTest :app:lintRelease -PATTENDANCE_API_URL=https://placement-tracker-lyjf.onrender.com/api
       - name: Test the portable signer with disposable keys
         run: python3 scripts/android/test-signing-bundle.py --apk mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk --apksigner "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar"
       - name: Prepare the private-local-signing setup bundle
@@ -234,10 +232,13 @@ jobs:
           }
           version="$(jq -er '.versionName' release/attendance-update.json)"
           code="$(jq -er '.versionCode' release/attendance-update.json)"
+          branded_apk=release/Shikshavertex-Attendance.apk
+          cp release/attendance.apk "$branded_apk"
+          (cd release && sha256sum Shikshavertex-Attendance.apk >> SHA256SUMS)
           if [ "${PUBLISH_PREVIEW,,}" = 'true' ]; then
             preview_tag="attendance-preview-v${version}-${SOURCE_COMMIT:0:7}"
             preview_state="$(gh release view "$preview_tag" --json isDraft --jq .isDraft 2>/dev/null || true)"
-            preview_assets=(release/attendance.apk release/SHA256SUMS release/certificate.txt release/build-info.txt)
+            preview_assets=("$branded_apk" release/attendance.apk release/SHA256SUMS release/certificate.txt release/build-info.txt)
             if [ "$preview_state" = 'true' ]; then
               release_command upload "$preview_tag" "${preview_assets[@]}" --clobber
             elif [ "$preview_state" != 'false' ]; then
@@ -249,7 +250,7 @@ jobs:
             if [ "$preview_state" != 'false' ]; then
               release_command edit "$preview_tag" --draft=false --prerelease
             fi
-            printf 'Test APK: https://github.com/%s/releases/download/%s/attendance.apk\n' "$GITHUB_REPOSITORY" "$preview_tag" >> "$GITHUB_STEP_SUMMARY"
+            printf '[Shikshavertex Attendance](https://github.com/%s/releases/download/%s/Shikshavertex-Attendance.apk)\n' "$GITHUB_REPOSITORY" "$preview_tag" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           if [ "$GITHUB_REF" != 'refs/heads/main' ]; then
@@ -271,7 +272,7 @@ jobs:
               exit 1
             fi
           fi
-          assets=(release/attendance.apk release/attendance-update.json release/SHA256SUMS release/certificate.txt release/build-info.txt)
+          assets=("$branded_apk" release/attendance.apk release/attendance-update.json release/SHA256SUMS release/certificate.txt release/build-info.txt)
           if [ "$existing" = 'true' ]; then
             release_command upload "$release_tag" "${assets[@]}" --clobber
           else
@@ -279,4 +280,4 @@ jobs:
               --title "Shikshavertex Attendance $version" --notes-file release/release-notes.md --draft
           fi
           release_command edit "$release_tag" --draft=false --latest
-          printf 'Direct Android installer: https://github.com/%s/releases/latest/download/attendance.apk\n' "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
+          printf '[Shikshavertex Attendance](https://github.com/%s/releases/latest/download/Shikshavertex-Attendance.apk)\n' "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"

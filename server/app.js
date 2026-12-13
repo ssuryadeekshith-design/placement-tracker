@@ -9,7 +9,7 @@ const { registerEmployeeRoutes } = require('./employee-registration');
 const { checkAttendanceWifi } = require('./wifi-attendance');
 const { createVenueAccess } = require('./venue-access');
 const { registerWorkdayRoutes } = require('./workday-attendance');
-const { registerHrAttendance, findListedEmployee } = require('./hr-attendance');
+const { registerHrAttendance, findListedEmployee, canViewLiveAttendance } = require('./hr-attendance');
 const { registerTrackingRoutes } = require('./tracking');
 const { registerBiometricRoutes, readAttendanceProof } = require('./biometrics');
 const { HttpError, digest, normalizeEmail, hmac, safeEqual, readDevice, checkLocation, checkEvent, indiaDate } = require('./security');
@@ -20,7 +20,7 @@ const eventView = doc => {
     const event = doc.data();
     return { id: doc.id, title: event.title, date: event.date, isMandatory: event.isMandatory !== false, checkInOpen: event.checkInOpen === true };
 };
-const profile = (user, token, access = {}) => ({ uid: token.uid, email: normalizeEmail(token.email), fullName: user.fullName || '', role: access.viewerOnly ? 'attendance-viewer' : token.committee === true ? 'committee' : 'student', canViewAllAttendance: token.committee === true || access.viewer === true, employeeId: user.employeeId || null, designation: user.designation || '', department: user.department || '', team: user.team || '' });
+const profile = (user, token, access = {}) => ({ uid: token.uid, email: normalizeEmail(token.email), fullName: user.fullName || '', role: access.viewerOnly ? 'attendance-viewer' : token.committee === true ? 'committee' : 'student', canViewAllAttendance: token.committee === true || access.viewer === true, canViewLiveAttendance: !access.viewerOnly && canViewLiveAttendance(token, normalizeEmail(token.email)), employeeId: user.employeeId || null, designation: user.designation || '', department: user.department || '', team: user.team || '' });
 const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
 
 function createApp({ db, auth, config, now = Date.now }) {
@@ -112,12 +112,10 @@ function createApp({ db, auth, config, now = Date.now }) {
         res.json({ webcredentials: { apps: config.ios?.appIds || [] } });
     });
     const register = config.workdayAttendance ? registerHrAttendance({ app, db, config, now, route: employeeRoute, committee, asyncRoute, limit }) : null;
-    if (register) {
-        app.locals.attendanceRegister = register;
-        registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committee, asyncRoute, limit });
-    }
+    if (register) app.locals.attendanceRegister = register;
+    const workdayScope = register && registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committee, asyncRoute, limit });
     registerTrackingRoutes({ app, db, config, now, protectedRoute: employeeRoute, committee, asyncRoute, limit, venueAccess: venueAccess.middleware });
-    registerBiometricRoutes({ app, db, config, now, protectedRoute: interactiveRoute, asyncRoute, limit });
+    registerBiometricRoutes({ app, db, config, now, protectedRoute: interactiveRoute, asyncRoute, limit, workdayScope });
 
     registerEmployeeRoutes({ app, db, auth, config, now, interactiveRoute, committee, asyncRoute, limit });
     registerGuidedTour({ app, db, now, protectedRoute, employeeRoute, committee, asyncRoute, limit });

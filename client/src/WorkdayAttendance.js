@@ -1,11 +1,13 @@
 import { workdayPhoto } from './workdayPhoto';
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Clock, UserRound } from 'lucide-react';
+import { startAuthentication } from '@simplewebauthn/browser';
 import api from './api';
 import { auth } from './firebase';
 import { attendanceCsvText, downloadAttendanceCsv } from './attendanceReport';
 import { indiaDay } from './AttendanceHistory';
 import { ReplayTourButton, useGuidedTour } from './GuidedTour';
+import PhoneVerification, { useAttendanceVerification } from './PhoneVerification';
 import './WorkdayAttendance.css';
 
 const zone = 'Asia/Kolkata';
@@ -16,6 +18,7 @@ const statusLabel = day => `${day.status}${day.halfDayLeave ? ` · ${day.halfDay
 const hours = seconds => Number.isFinite(seconds) ? `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m` : '—';
 const bridge = () => window.webkit?.messageHandlers?.attendance;
 const message = e => e.response?.data?.error || e.message || 'Please try again.';
+const ignoreNotice = () => {};
 async function native(action, fields = {}) {
   const reply = await bridge().postMessage({ action, ...fields, idToken: await auth.currentUser.getIdToken() });
   if (reply?.status >= 400) throw Object.assign(new Error(reply.data?.error || 'Attendance could not be saved.'), { response: { data: reply.data } });
@@ -32,6 +35,8 @@ export default function WorkdayAttendance({ user, onRecorded }) {
   const [confirm, setConfirm] = useState(false), [privacy, setPrivacy] = useState(() => !localStorage.getItem('workday-privacy'));
   const [reminder, setReminder] = useState(() => localStorage.getItem('workday-reminder') || '');
   const [sound, setSound] = useState(() => localStorage.getItem('workday-sound') !== 'off');
+  const verification = useAttendanceVerification({ setError, setBusy, setNotice: ignoreNotice, enabled: Boolean(bridge()) });
+  const [needsPasskey, setNeedsPasskey] = useState(false);
   const load = useCallback(async () => setToday({ ...(await api.get('/workday/today')).data, receivedAt: Date.now() }), []);
   const refresh = useCallback(() => load().catch(e => setError(message(e))), [load]);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [refresh]);
@@ -41,6 +46,12 @@ export default function WorkdayAttendance({ user, onRecorded }) {
     function progress(event) { setStep(event.detail); }
     window.addEventListener('workday-progress', progress);
     return () => window.removeEventListener('workday-progress', progress);
+  }, []);
+  useEffect(() => {
+    if (!bridge()) return;
+    const assertion = options => startAuthentication({ optionsJSON: options });
+    window.shikshavertexPasskey = assertion;
+    return () => { if (window.shikshavertexPasskey === assertion) delete window.shikshavertexPasskey; };
   }, []);
   useEffect(() => {
     if (!bridge()) return;
@@ -86,7 +97,7 @@ export default function WorkdayAttendance({ user, onRecorded }) {
       if (result?.record) { setToday(current => ({ ...current, record: result.record })); setCelebrate(true); onRecorded?.(); }
     } catch (e) {
       if (e.response?.data?.code === 'EARLY_CHECK_OUT') { native('checkoutAlert').catch(() => {}); setConfirm(true); }
-      else setError(message(e));
+      else { setNeedsPasskey(e.response?.data?.code === 'PASSKEY_REQUIRED'); setError(message(e)); }
     } finally { setBusy(false); setStep(''); }
   }
   async function savePhoto(file) {
@@ -121,7 +132,7 @@ export default function WorkdayAttendance({ user, onRecorded }) {
       {error && <div className="workday-notice" role="alert"><p>{error}</p><button type="button" onClick={refresh}>Refresh attendance</button>{bridge() && /wi-fi|location/i.test(error) && <button type="button" onClick={() => native('officeSettings').catch(() => {})}>{/wi-fi/i.test(error) ? 'Connect to office Wi-Fi' : 'Open location settings'}</button>}</div>}
       {!today && !error && <p role="status">Loading today’s attendance…</p>}
       {today && !record?.checkOut && record?.status !== 'Leave' && (bridge() ? <button type="button" className="workday-primary" data-tour-attendance-action data-tour={kind === 'out' ? 'employee-checkout' : 'employee-mark'} data-tour-copy={kind === 'in' && officeWifi ? 'check-in-wifi' : undefined} disabled={busy || pending} onClick={() => mark()}>{kind === 'out' ? 'Mark check-out' : 'Tap here to mark your attendance today'}</button> : <p className="workday-notice" data-tour="employee-mark" data-tour-copy="check-in-web">Use the Android or iPhone app on your registered phone to mark attendance.</p>)}
-      <details className="workday-settings"><summary>Profile and settings</summary><ReplayTourButton /><label>Profile photo<input type="file" accept="image/*" onChange={event => savePhoto(event.target.files?.[0])} /></label>
+      <details className="workday-settings" open={needsPasskey || undefined}><summary>Profile and settings</summary><ReplayTourButton />{bridge() && <PhoneVerification verification={verification} busy={busy} />}<label>Profile photo<input type="file" accept="image/*" onChange={event => savePhoto(event.target.files?.[0])} /></label>
         {bridge() && <label><input type="checkbox" checked={sound} onChange={event => { setSound(event.target.checked); localStorage.setItem('workday-sound', event.target.checked ? 'on' : 'off'); }} /> Play attendance success sound</label>}
         {bridge() && <><label>Daily reminder (India time)<input type="time" value={reminder} onChange={event => setReminder(event.target.value)} /></label><button type="button" onClick={saveReminder}>Save reminder</button></>}
       </details>

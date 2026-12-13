@@ -175,7 +175,7 @@ class MainActivity : FragmentActivity() {
     override fun onPause() {
         authScreen?.clearPassword()
         policyJob?.cancel()
-        dailyScreen?.pauseCapture()
+        if (!ceremonyInProgress) dailyScreen?.pauseCapture()
         AttendanceWifi.stopObserving()
         super.onPause()
     }
@@ -403,14 +403,6 @@ class MainActivity : FragmentActivity() {
         }
         val email = session?.optJSONObject("user")?.optString("email") ?: ""
         getSharedPreferences("browser_binding", MODE_PRIVATE).edit().putString("bound_email", email).apply()
-        val employee = session?.optJSONObject("user")
-        if (BuildConfig.WORKDAY_PREVIEW && employee != null &&
-            (session?.optJSONObject("venue")?.optBoolean("workdayAttendance") != true || employee.optString("role") == "attendance-viewer")) {
-            val now = System.currentTimeMillis()
-            val sample = JSONObject().put("date", Workday.date(now)).put("serverTime", now).put("receivedAt", now)
-            mountWorkday(employee, sample) { runAction { renderDashboard() } }
-            return
-        }
         renderDashboard()
     }
     private fun renderEmployeeApproval(status: JSONObject) {
@@ -468,7 +460,11 @@ class MainActivity : FragmentActivity() {
         mountWorkday(profile, cached)
         return true
     }
-    private fun mountWorkday(employee: JSONObject, today: JSONObject, returnToLive: (() -> Unit)? = null) {
+    private fun canOpenLiveAttendance(employee: JSONObject): Boolean = employee.optString("role") == "committee" &&
+        employee.optString("email").lowercase(java.util.Locale.ROOT) in setOf(
+            "hr@shikshavertex.in", "hr_abhimanyu@shikshavertex.in", "hr_kowshik@shikshavertex.in")
+
+    private fun mountWorkday(employee: JSONObject, today: JSONObject, legacy: LegacyDailyAttendance? = null) {
         dashboardScreen = null; viewerScreen = null
         val screen = DailyAttendanceScreen(this, api, employee, today,
             requestLocation = { action -> requestPermissionsThen(false, action) },
@@ -478,8 +474,15 @@ class MainActivity : FragmentActivity() {
                 if (pdf) pdfDownload.launch("attendance-$month.pdf") else csvDownload.launch("attendance-$month.csv")
             },
             onSignOut = { WorkdayReminder.cancel(this); signOutAccount() },
-            onReports = { runAction { if (employee.optString("role") == "committee") renderDashboard() else renderAttendanceReport() } },
-            returnToLive = returnToLive)
+            onReports = if (canOpenLiveAttendance(employee)) ({
+                runAction { if (legacy == null) openHrWorkspace(employee) else renderDashboard(legacyControls = true) }
+            }) else null,
+            verifyCheckIn = { request, network ->
+                val options = api.workday("/passkey/options", "POST", request, network)
+                completePasskey(options)
+            },
+            setUpPasskey = ::enrollPasskey,
+            legacy = legacy)
         dailyScreen = screen
         mountDesigned(screen.root, {}, { message -> if (message.isNotBlank()) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show() })
     }
@@ -527,13 +530,19 @@ class MainActivity : FragmentActivity() {
         })
     }
 
-    private suspend fun renderDashboard(celebrateEventId: String = "") {
+    private suspend fun renderDashboard(celebrateEventId: String = "", legacyControls: Boolean = false) {
         if (!appAvailable) return
         val employee = session?.optJSONObject("user") ?: return
         if (dashboardScreen == null && viewerScreen == null) showDesignLoading(if (employee.optString("role") == "attendance-viewer") "Loading attendance records" else "Loading my attendance")
         if (employee.optString("role") == "attendance-viewer") { renderAttendanceReport(); return }
         if (session?.optJSONObject("venue")?.optBoolean("workdayAttendance") == true) {
-            if (employee.optString("role") == "committee") openHrWorkspace(employee) else renderWorkday(employee)
+            if (canOpenLiveAttendance(employee)) openHrWorkspace(employee) else renderWorkday(employee)
+            return
+        }
+        if (!legacyControls && celebrateEventId.isBlank()) {
+            val venue = session?.optJSONObject("venue") ?: error("Office location settings are unavailable.")
+            val legacy = LegacyDailyAttendance(api, employee.getString("uid"), venue, ::verifyPasskey)
+            mountWorkday(employee, legacy.today(), legacy)
             return
         }
         val eventResponse = api.array("/events")
@@ -570,7 +579,7 @@ class MainActivity : FragmentActivity() {
     }
     private suspend fun refreshDashboard() {
         preferredAttendanceSession = dashboardScreen?.currentSessionId() ?: preferredAttendanceSession
-        try { renderDashboard() }
+        try { renderDashboard(legacyControls = true) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) { dashboardScreen?.invalidateCheckIn(); throw error }
     }
@@ -578,7 +587,7 @@ class MainActivity : FragmentActivity() {
         lastDashboardModel = model
         val screen = EmployeeDashboardScreen(this, model, EmployeeDashboardActions(
             onRefresh = { runAction { refreshDashboard() } },
-            onEnroll = { runAction { enrollPasskey(); renderDashboard(); showNotice("Phone passkey enrolled.") } },
+            onEnroll = { runAction { enrollPasskey(); renderDashboard(legacyControls = true); showNotice("Phone passkey enrolled.") } },
             onSubmit = { eventId, consent -> submitAttendance(eventId, consent) },
             onViewAttendance = { runAction { renderAttendanceReport() } },
             onHrControls = { runAction { renderHrControls() } },
@@ -633,10 +642,8 @@ class MainActivity : FragmentActivity() {
                     android.os.SystemClock.elapsedRealtime()-started,android.animation.ValueAnimator.areAnimatorsEnabled()))
             }
             try {
-                val proof = verifyPasskey(eventId) {
-                    started=android.os.SystemClock.elapsedRealtime()
-                    screen.showVerifyingOffice()
-                }
+                started=android.os.SystemClock.elapsedRealtime()
+                screen.showVerifyingOffice()
                 AttendanceWifi.startObserving(this@MainActivity)
                 connectionDetail="Refreshing the current office connection…"
                 val location = try { LocationAccess.current(this@MainActivity) }
@@ -656,6 +663,7 @@ class MainActivity : FragmentActivity() {
                     gpsDetail,connectionDetail,"Move inside the office and obtain a fresh, accurate reading before retrying."))
                 if(connection.isFailure) throw CheckInFailure(AttendanceFailure(AttendanceFailureKind.CONNECTION,gpsDetail,connectionDetail,"Connect this phone to Shikshavertex_5G in Android network settings, then retry."))
                 check(auth.currentUser?.uid==expectedUid) { "Your account changed. Sign in and refresh attendance." }
+                val proof = verifyPasskey(eventId)
                 val body = JSONObject().put("eventId", eventId).put("biometricProof", proof).put("location",LocationAccess.point(location))
                 submitted=true
                 val response = api.json("/attendance", "POST", body)
@@ -665,7 +673,7 @@ class MainActivity : FragmentActivity() {
                 savedReceipts["$expectedUid:$eventId"] = record
                 preferredAttendanceSession = eventId
                 transition()
-                try { renderDashboard(if(response.opt("alreadyMarked")==false) eventId else "") }
+                try { renderDashboard(if(response.opt("alreadyMarked")==false) eventId else "", legacyControls = true) }
                 catch(cancelled: CancellationException) { throw cancelled }
                 catch(_: Exception) { showRecordedReceipt(record,eventId,response.opt("alreadyMarked")==false) }
             } catch(cancelled: CancellationException) { throw cancelled }
@@ -804,8 +812,10 @@ class MainActivity : FragmentActivity() {
         try { awaitVenueAfterSystemPrompt() } finally { ceremonyInProgress = false }
         api.json("/biometrics/registration/verify", "POST", JSONObject().put("challengeId", options.getString("challengeId")).put("response", JSONObject(response.registrationResponseJson)))
     }
-    private suspend fun verifyPasskey(eventId: String, onPromptComplete: () -> Unit = {}): String {
-        val options = api.json("/biometrics/authentication/options", "POST", JSONObject().put("eventId", eventId))
+    private suspend fun verifyPasskey(eventId: String): String =
+        completePasskey(api.json("/biometrics/authentication/options", "POST", JSONObject().put("eventId", eventId)))
+
+    private suspend fun completePasskey(options: JSONObject): String {
         restoreAfterPrompt = dashboardScreen != null
         ceremonyInProgress = true
         val result = try {
@@ -814,7 +824,6 @@ class MainActivity : FragmentActivity() {
         } catch (error: Exception) { ceremonyInProgress = false; throw error }
         try { awaitVenueAfterSystemPrompt() } finally { ceremonyInProgress = false }
         val credential = result.credential as? PublicKeyCredential ?: throw IllegalStateException("A phone passkey is required.")
-        onPromptComplete()
         val verified = api.json("/biometrics/authentication/verify", "POST", JSONObject().put("challengeId", options.getString("challengeId")).put("response", JSONObject(credential.authenticationResponseJson)))
         return verified.getString("proof")
     }

@@ -8,7 +8,7 @@ function verificationMessage(error) {
   return error.message || 'Phone verification could not be completed. Please try again.';
 }
 
-export function useAttendanceVerification({ setError, setNotice, setBusy }) {
+export function useAttendanceVerification({ setError, setNotice, setBusy, enabled = true }) {
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const active = useRef(true);
@@ -24,7 +24,7 @@ export function useAttendanceVerification({ setError, setNotice, setBusy }) {
       return false;
     } finally { if (active.current) setLoading(false); }
   }, [setError]);
-  useEffect(() => { active.current = true; refresh(); return () => { active.current = false; }; }, [refresh]);
+  useEffect(() => { active.current = true; if (enabled) refresh(); return () => { active.current = false; }; }, [enabled, refresh]);
   const supported = browserSupportsWebAuthn();
 
   async function enroll() {
