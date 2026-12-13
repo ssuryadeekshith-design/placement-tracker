@@ -196,7 +196,7 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
             const next = { eventId: event.id, uid, email: req.email, fullName: req.user.fullName || req.identity.name || null,
                 timestamp: iso(time), signedInAt: iso(authTime * 1000), workDate: date, method: 'self', attendanceMode: 'onsite', locationVerified: true,
                 officeId: office.id, officeName: office.name, distanceMeters: fix.distanceMeters,
-                wifi: { bssid, verification: 'approved-bssid' }, dayStatus: officeTime(time) > policy.shiftStart ? 'Late' : 'Present', checkInAttemptId: attemptId };
+                wifi: { bssid, verification: 'approved-bssid' }, dayStatus: time > atTime(date, policy.shiftStart) ? 'Late' : 'Present', checkInAttemptId: attemptId };
             if (!existingEvent.exists) tx.create(event, { date, title: 'Daily attendance', checkInOpen: false, isMandatory: true });
             tx.create(ref, next);
             return next;
