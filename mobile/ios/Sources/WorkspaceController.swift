@@ -292,7 +292,7 @@ private extension WorkspaceController {
                       let radius = office["radiusMeters"] as? Double, let maxAccuracy = office["maxAccuracyMeters"] as? Double else {
                     throw OfficeFailure.message("You’re not connected to the office Wi-Fi. Open Settings → Wi-Fi, connect, then try again.")
                 }
-                web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('workday-progress',{detail:'Checking location...'}))")
+                web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('workday-progress',{detail:'Checking location...'}))", completionHandler: nil)
                 let fix: CLLocation
                 do { fix = try await location.capture() }
                 catch OfficeFailure.simulated {

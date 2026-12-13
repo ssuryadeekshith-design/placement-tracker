@@ -18,9 +18,13 @@ config.biometrics.required=false;
 const emails={hr:'hr.fixture@shikshavertex.in',newbie:'new.employee@shikshavertex.in',viewer:'hr_pallavi@shikshavertex.in'};
 const db=createFakeFirestore({['AllowedEmails/'+emails.hr]:{enabled:true,uid:'hr'},'Users/hr':{email:emails.hr,fullName:'HR Fixture'},'Employees/SV001':{fullName:'New Employee',designation:'Operations Executive',department:'Operations',team:'Campus',active:true}});
 const tokens={hr:{uid:'hr',email:emails.hr,email_verified:true,committee:true},newbie:{uid:'newbie',email:emails.newbie,email_verified:true},viewer:{uid:'viewer',email:emails.viewer,email_verified:true}};
-const app=createApp({db,config,auth:{verifyIdToken:async(token,revoked)=>{if(!revoked||!tokens[token])throw Error('Bad fixture identity');return {auth_time:Math.floor(Date.now()/1000)-120,...tokens[token]}},getUser:async uid=>({uid,email:emails[uid],emailVerified:true,customClaims:{}}),getUsers:async ids=>({users:ids.map(({uid})=>({uid,email:emails[uid],emailVerified:true})),notFound:[]})}});
+const fixtureAuth=now=>({verifyIdToken:async(token,revoked)=>{if(!revoked||!tokens[token])throw Error('Bad fixture identity');return {auth_time:Math.floor(now()/1000)-120,...tokens[token]}},getUser:async uid=>({uid,email:emails[uid],emailVerified:true,customClaims:{}}),getUsers:async ids=>({users:ids.map(({uid})=>({uid,email:emails[uid],emailVerified:true})),notFound:[]})});
+const app=createApp({db,config,auth:fixtureAuth(Date.now)});
+function mountFixture(app) {
 app.use(express.static(tmp+'/dist'));app.use(express.static(root+'/client/public',{index:false}));app.get('/fonts/inter.ttf',(_,res)=>res.sendFile(root+'/client/public/fonts/inter.ttf'));app.get('/',(_,res)=>res.send('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>@font-face{font-family:Inter;src:url(/fonts/inter.ttf);font-weight:100 900}body{padding-top:32px}#fixture{position:fixed;top:0;left:0;right:0;z-index:10000;background:#1e1b4b;color:white;font:12px Inter;padding:8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style></head><body><div id="fixture">Integration fixture · Sample data · Full React app + in-memory Express backend · Firebase provider simulated</div><div id="root"></div><script src="/app.js"></script></body></html>'));
-let server,chrome,ws,id=0, session;const pending=new Map();
+}
+mountFixture(app);
+let server,workdayServer,chrome,ws,id=0, session;const pending=new Map();
 const send=(method,params={},sess=session)=>new Promise((resolve,reject)=>{const request=++id;pending.set(request,{resolve,reject});ws.send(JSON.stringify({id:request,method,params,...(sess?{sessionId:sess}:{})}));});
 const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(result.exceptionDetails)throw Error(result.exceptionDetails.exception?.description||result.exceptionDetails.text);return result.result.value;};
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
@@ -40,7 +44,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  async function assert(expression,message){if(!await evaluate(`Boolean(${expression})`))throw Error(message)}
  async function value(selector,val){await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw Error('Missing field '+${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(e.tagName==='SELECT'?HTMLSelectElement.prototype:e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(val)});e.dispatchEvent(new Event(e.tagName==='SELECT'?'change':'input',{bubbles:true}));})()`)}
  async function click(text,scope='document'){await evaluate(`[...${scope}.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)}).click()`)}
- async function open(identity){const context=(await send('Target.createBrowserContext',{},null)).browserContextId;const target=await send('Target.createTarget',{url:'about:blank',browserContextId:context},null);session=(await send('Target.attachToTarget',{targetId:target.targetId,flatten:true},null)).sessionId;await send('Page.enable');await send('Runtime.enable');await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});await send('Page.navigate',{url:'http://127.0.0.1:'+server.address().port+'/?identity='+identity});return session}
+ async function open(identity, listener=server, startup){const context=(await send('Target.createBrowserContext',{},null)).browserContextId;const target=await send('Target.createTarget',{url:'about:blank',browserContextId:context},null);session=(await send('Target.attachToTarget',{targetId:target.targetId,flatten:true},null)).sessionId;await send('Page.enable');await send('Runtime.enable');await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});if(startup)await send('Page.addScriptToEvaluateOnNewDocument',{source:startup});await send('Page.navigate',{url:'http://127.0.0.1:'+listener.address().port+'/?identity='+identity});return session}
  async function shot(name){if(!process.env.INTEGRATION_SCREENSHOTS)return;const folder=path.resolve(root,process.env.INTEGRATION_SCREENSHOTS);fs.mkdirSync(folder,{recursive:true});const r=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(path.join(folder,'workspace-integration-'+name+'.png'),Buffer.from(r.data,'base64'))}
  async function mobile(name){for(const width of [320,360,768]){await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<768});await evaluate('window.scrollTo(0,0)');await assert('document.documentElement.scrollWidth<='+width,'Full '+name+' workspace overflows at '+width+'px');if(width===360)await shot(name+'-mobile');}await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});}
  const hr=await open('hr');await until(`document.querySelector('#hr-controls') && document.querySelector('#employee-search') && document.querySelector('#attendance-search')`);
@@ -123,5 +127,44 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await until(`[...document.querySelectorAll('.brand-logo,.onboarding-art img')].every(image=>image.complete&&image.naturalWidth>0)`);
  await shot('sign-in');await mobile('sign-in');
  await evaluate(`document.querySelectorAll('.tabs button')[1].click()`);await until(`document.querySelector('.auth-card h2')?.innerText==='Create your account'`);await shot('registration');await mobile('registration');
- console.log('Full-app integration passed: private HR file import with explicit confirmation and no login grant, workspace opens without a location gate, browser check-in blocked, offsite native fixture rejected, matching location/connection fixture accepted, real API/session cookies, unapproved request -> explicit HR profile approval -> employee check-in -> personal history, shared report/session/member-list refresh with filters preserved, immutable duplicate override, saved manual audit, HR half-day amendment with immutable timestamp and operator audit, help-chat mobile layouts, verified sign-in metadata and HR-only audited deletion, empty movement evidence, viewer-only controls/revocation and sign-out binding. Firebase Auth is a local provider fixture; biometrics are disabled only in this in-memory test, and native location/connection evidence is synthetic. This does not validate physical phone sensors. No real emails, Firebase or employee records changed.');
-}catch(e){console.error(e.stack||e);if(ws&&session)try{console.error('Fixture page:',await evaluate('document.body.innerText.slice(0,5000)'))}catch{}process.exitCode=1}finally{if(ws)ws.close();if(chrome)chrome.kill('SIGTERM');if(server){server.close();server.closeAllConnections();}}})();
+ let workdayTime=Date.parse(date+'T12:00:00+05:30');
+ const workdayConfig={...config,workdayAttendance:true,wifi:{...config.wifi,allowedBssids:['24:89:c1:08:7a:41']}};
+ const workdayApp=createApp({db,config:workdayConfig,now:()=>workdayTime,auth:fixtureAuth(()=>workdayTime)});
+ mountFixture(workdayApp);
+ workdayServer=workdayApp.listen(0,'127.0.0.1');await new Promise(resolve=>workdayServer.once('listening',resolve));
+ await open('newbie',workdayServer);
+ await until(`document.querySelector('.workday-home')?.innerText.includes('registered phone')`);
+ await assert(`!document.querySelector('.workday-primary')`,'Regular browser exposes an attendance submission');
+ const fixtureBridge=`
+   window.fixtureClock=${workdayTime};window.fixtureOffsite=true;
+   async function workdayFixture(path,token,body){
+     const response=await fetch('/api/workday/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,'X-Attendance-Phone':'a'.repeat(64)},body:JSON.stringify(body)});
+     return {status:response.status,data:await response.json()};
+   }
+   window.webkit={messageHandlers:{attendance:{postMessage:async input=>{
+     if(input.action==='checkoutAlert'){window.checkoutAlerted=true;return {status:200};}
+     if(input.action!=='markWorkday')return {status:200,data:{pending:false}};
+     const bound=await workdayFixture('phone',input.idToken,{});if(bound.status!==200)return bound;
+     return workdayFixture('mark',input.idToken,{date:input.date,kind:input.kind,attemptId:crypto.randomUUID(),confirmedEarly:input.confirmedEarly,
+       wifi:{transport:'wifi',bssid:'24:89:c1:08:7a:41',observedAt:window.fixtureClock},
+       location:{latitude:${config.venue.latitude}+(window.fixtureOffsite ? 0.5 : 0),longitude:${config.venue.longitude},accuracyMeters:5,capturedAt:window.fixtureClock}});
+   }}}};`;
+ await open('newbie',workdayServer,fixtureBridge);
+ await until(`document.querySelector('.workday-primary')`);
+ await mobile('daily-attendance-ready');
+ await click('Tap here to mark your attendance today');
+ await until(`document.querySelector('.workday-home [role=alert]')?.innerText.includes('m away')`);
+ await evaluate('window.fixtureOffsite=false');
+ await click('Tap here to mark your attendance today');
+ await until(`document.querySelector('.workday-result')?.innerText.includes('Attendance marked')`);
+ await mobile('daily-attendance-saved');
+ workdayTime+=60000;await evaluate(`window.fixtureClock=${workdayTime}`);
+ await click('Mark check-out');await until(`window.checkoutAlerted && document.querySelector('[role=alertdialog]')`);
+ await click('Cancel');
+ await assert(`document.querySelector('.workday-primary').innerText==='Mark check-out'`,'Cancelling check-out modified the saved check-in');
+ await click('Mark check-out');await click('Yes, Check Out');
+ await until(`document.querySelector('.workday-result')?.innerText.includes('0h 1m worked')`);
+ await click('History');await until(`document.querySelector('.workday-table tbody')?.innerText.includes('0h 1m')`);
+ await click('Calendar');await mobile('daily-attendance-calendar');
+ console.log('Full-app integration passed: private HR file import with explicit confirmation and no login grant, workspace opens without a location gate, browser check-in blocked, offsite native fixture rejected, matching location/connection fixture accepted, real API/session cookies, unapproved request -> explicit HR profile approval -> employee check-in -> personal history, shared report/session/member-list refresh with filters preserved, immutable duplicate override, saved manual audit, HR half-day amendment with immutable timestamp and operator audit, help-chat mobile layouts, verified sign-in metadata and HR-only audited deletion, empty movement evidence, viewer-only controls/revocation, sign-out binding, and the daily workday’s native-bridge fixture, early check-out confirmation, worked hours, and responsive history. Firebase Auth is a local provider fixture; biometrics are disabled only in this in-memory test, and native location/connection evidence is synthetic. This does not validate physical phone sensors. No real emails, Firebase or employee records changed.');
+}catch(e){console.error(e.stack||e);if(ws&&session)try{console.error('Fixture page:',await evaluate('document.body.innerText.slice(0,5000)'))}catch{}process.exitCode=1}finally{if(ws)ws.close();if(chrome)chrome.kill('SIGTERM');for(const listener of [server,workdayServer])if(listener){listener.close();listener.closeAllConnections();}}})();
