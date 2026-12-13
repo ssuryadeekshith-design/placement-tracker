@@ -20,6 +20,7 @@ fun attendanceApiUrl(): String {
     return url
 }
 fun literal(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "") + "\""
+val workdayPreview = providers.gradleProperty("WORKDAY_PREVIEW").orNull == "true"
 
 android {
     namespace = "in.shikshavertex.attendance"
@@ -29,9 +30,11 @@ android {
         applicationId = "in.shikshavertex.attendance"
         minSdk = 28
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.14"
+        // A stable install can update the matching preview without an uninstall.
+        versionCode = if (workdayPreview) 16 else 17
+        versionName = "1.15"
         buildConfigField("String", "API_BASE_URL", literal(attendanceApiUrl()))
+        buildConfigField("boolean", "WORKDAY_PREVIEW", workdayPreview.toString())
     }
     buildFeatures { buildConfig = true }
     compileOptions {

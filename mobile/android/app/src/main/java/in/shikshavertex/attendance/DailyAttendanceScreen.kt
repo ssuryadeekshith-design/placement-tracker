@@ -49,6 +49,7 @@ class DailyAttendanceScreen(
     private val export: (String, List<List<String>>, Boolean) -> Unit,
     private val onSignOut: () -> Unit,
     private val onReports: () -> Unit,
+    private val returnToLive: (() -> Unit)? = null,
 ) {
     private val scope = activity.lifecycleScope
     private val ui = AttendanceUi(activity)
@@ -78,11 +79,18 @@ class DailyAttendanceScreen(
     private val shell = ui.column().apply { addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f)) }
     val root = FrameLayout(activity).apply { addView(shell, FrameLayout.LayoutParams(-1, -1)) }
     private val anchors = mutableMapOf<String, View>()
-    private var privacyOpen = !preferences.getBoolean("privacy", false)
+    private var privacyOpen = returnToLive == null && !preferences.getBoolean("privacy", false)
     private val guidedTour = GuidedTour(activity, api, uid, root, anchors::get, ::showTourView,
-        wifiRequired = { offices().any { it.optBoolean("requireWifi", true) } },
+        wifiRequired = { returnToLive == null && offices().any { it.optBoolean("requireWifi", true) } },
         hasReceipt = { record()?.let { displayTimestamp(it, "checkIn") } != null },
-        canStart = { !privacyOpen && !working && !onHistory })
+        canStart = { !privacyOpen && !working && !onHistory },
+        previewSteps = if (returnToLive == null) null else mapOf(
+            "profile" to ("Your profile" to "Your name and work email appear below your profile photo."),
+            "check-in" to ("Mark attendance" to "Try the button here. Live check-in checks location and office Wi-Fi when HR requires it."),
+            "confirmation" to ("Attendance confirmation" to "The blue tick shows where a confirmed check-in appears. The time in this preview is an example."),
+            "history" to ("Attendance history" to "Try the list or calendar with sample records."),
+            "help" to ("Replay the tour" to "Open this guide again from the bottom tab."),
+        ))
     private val timeFormat = DateTimeFormatter.ofPattern("hh:mm:ss a", Locale.ENGLISH).withZone(Workday.zone)
     private val dateFormat = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.ENGLISH).withZone(Workday.zone)
 
@@ -98,7 +106,7 @@ class DailyAttendanceScreen(
                         clockView?.text = timeFormat.format(instant)
                         dayView?.text = dateFormat.format(instant)
                         val active = activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
-                        if (active && !working && System.currentTimeMillis() >= nextSync) {
+                        if (returnToLive == null && active && !working && System.currentTimeMillis() >= nextSync) {
                             nextSync = System.currentTimeMillis() + 12000
                             guidedTour.tick()
                             val synced = store.get("sync-message-$uid")
@@ -143,6 +151,11 @@ class DailyAttendanceScreen(
         if (onHistory) return
         anchors.clear()
         area.removeAllViews()
+        if (returnToLive != null) {
+            add("Employee screen preview", 18f, true)
+            add("Try the new layout with sample attendance. Live attendance continues in your current workspace.")
+            button("Open live attendance", action = returnToLive)
+        }
         val record = record()
         val checkedIn = record != null && displayTimestamp(record, "checkIn") != null
         val checkedOut = record != null && displayTimestamp(record, "checkOut") != null
@@ -160,7 +173,7 @@ class DailyAttendanceScreen(
         avatar.addView(face, FrameLayout.LayoutParams(-1, -1))
         if (checkedIn) avatar.addView(label("✓", 18f, true).apply {
             setTextColor(Color.WHITE); background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
-            contentDescription = "Attendance marked"
+            contentDescription = if (returnToLive == null) "Attendance marked" else "Example attendance marked"
         }, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.END))
         val profile = ui.column().apply { gravity = Gravity.CENTER_HORIZONTAL }
         profile.addView(avatar, LinearLayout.LayoutParams(dp(124), dp(124)))
@@ -177,7 +190,7 @@ class DailyAttendanceScreen(
         clockView = add(timeFormat.format(instant), 32f, true)
         add("India time", 12f)
         if (record != null && checkedIn) {
-            add("Attendance marked", 22f, true)
+            add(if (returnToLive == null) "Attendance marked" else "Example attendance marked", 22f, true)
             displayTimestamp(record, "checkIn")?.let { add("${dateFormat.format(it)} · ${timeFormat.format(it)}") }
             add(if (record.optString("status") == "Present") "On time" else record.optString("status"), 17f, true)
             (record.opt("checkInVerification") as? String)?.let { add("Check-in: $it") }
@@ -187,7 +200,7 @@ class DailyAttendanceScreen(
         }
         if (record?.optString("status") == "Leave" && !checkedIn) add("Leave recorded for today.", 17f, true)
         if (feedback.isNotBlank()) add(feedback).accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        val pending = store.get(pendingKey) != null
+        val pending = returnToLive == null && store.get(pendingKey) != null
         if (pending) add("Pending sync. Attendance will sync when the phone reconnects.", 15f, true)
         if (!checkedOut && record?.optString("status") != "Leave") button(if (checkedIn) "Mark check-out" else "Tap here to mark your attendance today", true) {
             requestMark(if (checkedIn) "out" else "in")
@@ -197,8 +210,9 @@ class DailyAttendanceScreen(
             activity.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
         }
         if (feedback.contains("location", true) && !working) button("Open location settings") { activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))) }
-        button("Refresh attendance") { refresh() }.isEnabled = !working
         button("Attendance history") { guidedTour.interrupt(); showTourView(true) }.also { anchors["history"] = it }.isEnabled = !working
+        if (returnToLive != null) return
+        button("Refresh attendance") { refresh() }.isEnabled = !working
         button("Profile and settings") { guidedTour.interrupt(); settings() }.isEnabled = !working
         if (employee.optBoolean("canViewAllAttendance")) button("Everyone’s attendance", action = onReports)
         button("Sign out", action = onSignOut).isEnabled = !working
@@ -219,7 +233,10 @@ class DailyAttendanceScreen(
     private fun requestMark(kind: String, requireConfirmation: Boolean = kind == "out" && early(serverTime())) {
         if (working) return
         guidedTour.interrupt()
-        fun verify(confirmed: Boolean) = requestLocation { capture(kind, confirmed) }
+        fun verify(confirmed: Boolean) {
+            if (returnToLive == null) requestLocation { capture(kind, confirmed) }
+            else markExample(kind)
+        }
         if (!requireConfirmation) return verify(false)
         @Suppress("DEPRECATION")
         val vibrator = activity.getSystemService(android.os.Vibrator::class.java)
@@ -227,6 +244,21 @@ class DailyAttendanceScreen(
         AlertDialog.Builder(activity).setTitle("Early Check-Out?")
             .setMessage("Standard office hours are 11:00 AM to 8:00 PM. Are you sure you want to check out now?")
             .setNegativeButton("Cancel", null).setPositiveButton("Yes, Check Out") { _, _ -> verify(true) }.show()
+    }
+
+    private fun markExample(kind: String) {
+        val timestamp = Instant.ofEpochMilli(serverTime())
+        val day = record() ?: JSONObject().put("date", localDate()).put("status", "Present")
+        if (kind == "in") {
+            day.put("checkIn", timestamp.toString())
+            markSuccess = true
+        } else {
+            val checkIn = displayTimestamp(day, "checkIn") ?: return
+            day.put("checkOut", timestamp.toString()).put("workedSeconds", java.time.Duration.between(checkIn, timestamp).seconds.coerceAtLeast(0))
+            markSuccess = false
+        }
+        today.put("record", day)
+        home()
     }
     private fun offices() = today.getJSONArray("offices").objects()
 
@@ -396,6 +428,22 @@ class DailyAttendanceScreen(
         button("Previous month") { month = month.minusMonths(1); loadHistory() }
         button("Next month") { month = month.plusMonths(1); loadHistory() }.isEnabled = month < YearMonth.from(Instant.ofEpochMilli(serverTime()).atZone(Workday.zone))
         button(if (calendar) "Show list" else "Show calendar") { calendar = !calendar; loadHistory() }
+        if (returnToLive != null) {
+            add("Example records", 16f, true)
+            val days = (1..month.lengthOfMonth()).map { index ->
+                val date = month.atDay(index).toString()
+                record()?.takeIf { it.optString("date") == date } ?: JSONObject().put("date", date).put("status", when (index % 6) {
+                    1, 2 -> "Present"
+                    3 -> "Late"
+                    4 -> "Half Day"
+                    5 -> "Absent"
+                    else -> "Weekly Off"
+                })
+            }
+            if (calendar) drawCalendar(month, days)
+            else days.forEach { day -> add("${day.getString("date")} · ${statusLabel(day)}") }
+            return
+        }
         button("Request a correction") { guidedTour.interrupt(); correctionDialog() }.also { anchors["correction"] = it }
         val current = month
         scope.launch {

@@ -403,6 +403,14 @@ class MainActivity : FragmentActivity() {
         }
         val email = session?.optJSONObject("user")?.optString("email") ?: ""
         getSharedPreferences("browser_binding", MODE_PRIVATE).edit().putString("bound_email", email).apply()
+        val employee = session?.optJSONObject("user")
+        if (BuildConfig.WORKDAY_PREVIEW && employee != null &&
+            (session?.optJSONObject("venue")?.optBoolean("workdayAttendance") != true || employee.optString("role") == "attendance-viewer")) {
+            val now = System.currentTimeMillis()
+            val sample = JSONObject().put("date", Workday.date(now)).put("serverTime", now).put("receivedAt", now)
+            mountWorkday(employee, sample) { runAction { renderDashboard() } }
+            return
+        }
         renderDashboard()
     }
     private fun renderEmployeeApproval(status: JSONObject) {
@@ -460,7 +468,7 @@ class MainActivity : FragmentActivity() {
         mountWorkday(profile, cached)
         return true
     }
-    private fun mountWorkday(employee: JSONObject, today: JSONObject) {
+    private fun mountWorkday(employee: JSONObject, today: JSONObject, returnToLive: (() -> Unit)? = null) {
         dashboardScreen = null; viewerScreen = null
         val screen = DailyAttendanceScreen(this, api, employee, today,
             requestLocation = { action -> requestPermissionsThen(false, action) },
@@ -470,7 +478,8 @@ class MainActivity : FragmentActivity() {
                 if (pdf) pdfDownload.launch("attendance-$month.pdf") else csvDownload.launch("attendance-$month.csv")
             },
             onSignOut = { WorkdayReminder.cancel(this); signOutAccount() },
-            onReports = { runAction { if (employee.optString("role") == "committee") renderDashboard() else renderAttendanceReport() } })
+            onReports = { runAction { if (employee.optString("role") == "committee") renderDashboard() else renderAttendanceReport() } },
+            returnToLive = returnToLive)
         dailyScreen = screen
         mountDesigned(screen.root, {}, { message -> if (message.isNotBlank()) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show() })
     }

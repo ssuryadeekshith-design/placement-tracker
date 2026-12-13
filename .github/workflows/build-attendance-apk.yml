@@ -38,7 +38,9 @@ jobs:
           java-version: '17'
       - name: Build and check the Android release candidate
         working-directory: mobile/android
-        run: bash gradlew --no-daemon :app:assembleRelease :app:testReleaseUnitTest :app:lintRelease -PATTENDANCE_API_URL=https://placement-tracker-lyjf.onrender.com/api
+        env:
+          WORKDAY_PREVIEW: ${{ inputs.publish_preview }}
+        run: bash gradlew --no-daemon :app:assembleRelease :app:testReleaseUnitTest :app:lintRelease -PATTENDANCE_API_URL=https://placement-tracker-lyjf.onrender.com/api -PWORKDAY_PREVIEW="$WORKDAY_PREVIEW"
       - name: Test the portable signer with disposable keys
         run: python3 scripts/android/test-signing-bundle.py --apk mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk --apksigner "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar"
       - name: Prepare the private-local-signing setup bundle
@@ -178,7 +180,7 @@ jobs:
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
-          PREVIEW_RUN_ID: ${{ inputs.preview_run_id }}
+          PREVIEW_RUN_ID: ${{ inputs.publish_preview && inputs.preview_run_id || '' }}
         run: |
           set -euo pipefail
           source_commit="$GITHUB_SHA"
