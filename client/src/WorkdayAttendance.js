@@ -74,7 +74,7 @@ export default function WorkdayAttendance({ user, onRecorded }) {
       setConfirm(true);
       return;
     }
-    setConfirm(false); setBusy(true); setError(''); setStep('Checking Wi-Fi...');
+    setConfirm(false); setBusy(true); setError(''); setStep('Checking location...');
     try {
       const result = await native('markWorkday', { kind, date: today.date, uid: user.uid, offices: today.offices, confirmedEarly, sound });
       setPending(result?.pending === true);
@@ -102,10 +102,12 @@ export default function WorkdayAttendance({ user, onRecorded }) {
       </div>
       <h2>{user.fullName || 'My attendance'}</h2><p>{user.email}{user.employeeId ? ` · ${user.employeeId}` : ''}</p>
       <div className="workday-clock"><span>{dateLabel(serverClock)}</span><strong>{timeLabel(serverClock)}</strong><small>India time</small></div>
-      {privacy && <div className="workday-notice" role="status"><p>We use precise location and the office connection only when you mark attendance. HR can review your attendance records.</p><button type="button" onClick={() => { localStorage.setItem('workday-privacy', 'acknowledged'); setPrivacy(false); }}>Got it</button></div>}
+      {privacy && <div className="workday-notice" role="status"><p>We check precise location when you mark attendance. HR sets whether office Wi-Fi is required and can review your attendance records.</p><button type="button" onClick={() => { localStorage.setItem('workday-privacy', 'acknowledged'); setPrivacy(false); }}>Got it</button></div>}
       {record?.checkIn && <div className="workday-result" role="status"><strong>Attendance marked</strong><p>{dateLabel(record.checkIn)} · {timeLabel(record.checkIn)}</p><span className="workday-status" data-status={record.status}>{record.status === 'Present' ? 'On time' : record.status}</span>
+        {record.checkInVerification && <p>Check-in: {record.checkInVerification}</p>}
         {record.halfDayLeave && <p>{record.halfDayLeave === 'morning' ? 'Morning' : 'Afternoon'} half-day leave</p>}
-        {record.checkOut && <p>Checked out {timeLabel(record.checkOut)} · {hours(record.workedSeconds)} worked</p>}</div>}
+        {record.checkOut && <p>Checked out {timeLabel(record.checkOut)} · {hours(record.workedSeconds)} worked</p>}
+        {record.checkOutVerification && <p>Check-out: {record.checkOutVerification}</p>}</div>}
       {record?.status === 'Leave' && !record.checkIn && <p role="status">Leave recorded for today.</p>}
       {pending && <p className="workday-notice" role="status">Pending sync. Your saved attempt will retry while the app is open.</p>}
       {step && <p className="workday-notice" role="status"><Clock size={16} /> {step}</p>}
@@ -135,7 +137,10 @@ function WorkdayHistory({ user }) {
     api.get(`/workday/history?month=${encodeURIComponent(month)}`).then(({ data }) => { if (current) setHistory(data); }).catch(e => { if (current) setError(message(e)); });
     return () => { current = false; };
   }, [month]);
-  const csv = () => downloadAttendanceCsv(attendanceCsvText([['date', 'check_in_utc', 'check_out_utc', 'worked_seconds', 'status', 'half_day_leave', 'signed_in_utc'], ...history.days.map(day => [day.date, day.checkIn, day.checkOut, day.workedSeconds, day.status, day.halfDayLeave, day.signedInAt])]), `attendance-${month}.csv`);
+  const csv = () => downloadAttendanceCsv(attendanceCsvText([
+    ['date', 'check_in_utc', 'check_out_utc', 'worked_seconds', 'status', 'half_day_leave', 'signed_in_utc', 'check_in_verification', 'check_out_verification'],
+    ...history.days.map(day => [day.date, day.checkIn, day.checkOut, day.workedSeconds, day.status, day.halfDayLeave, day.signedInAt, day.checkInVerification, day.checkOutVerification]),
+  ]), `attendance-${month}.csv`);
   async function requestCorrection(event) {
     event.preventDefault(); setError(''); setNotice('');
     try { await api.post('/workday/corrections', correction); setCorrection({ ...correction, reason: '' }); setNotice('Correction sent to HR.'); }
@@ -153,7 +158,11 @@ function WorkdayHistory({ user }) {
         {Array.from({ length: new Date(`${month}-01T00:00:00Z`).getUTCDay() }, (_, index) => <span key={`empty-${index}`} />)}
         {history.days.map(day => <div key={day.date} className="workday-status" data-status={day.status}><strong>{Number(day.date.slice(-2))}</strong><small>{day.status}{day.halfDayLeave && ' · ½ leave'}</small></div>)}
       </div>}
-      <div className={`workday-table ${layout === 'calendar' ? 'print-only' : ''}`}><table><thead><tr>{['Date', 'Check-in', 'Check-out', 'Worked', 'Status'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{history.days.map(day => <tr key={day.date}><td>{day.date}</td><td>{timeLabel(day.checkIn)}</td><td>{timeLabel(day.checkOut)}</td><td>{hours(day.workedSeconds)}</td><td>{statusLabel(day)}</td></tr>)}</tbody></table></div>
+      <div className={`workday-table ${layout === 'calendar' ? 'print-only' : ''}`}><table><thead><tr>{['Date', 'Check-in', 'Check-out', 'Worked', 'Status'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{history.days.map(day => <tr key={day.date}>
+        <td>{day.date}</td><td>{timeLabel(day.checkIn)}{day.checkInVerification && <small>{day.checkInVerification}</small>}</td>
+        <td>{timeLabel(day.checkOut)}{day.checkOutVerification && <small>{day.checkOutVerification}</small>}</td>
+        <td>{hours(day.workedSeconds)}</td><td>{statusLabel(day)}</td>
+      </tr>)}</tbody></table></div>
     </div>}
     <details><summary>Request an attendance correction</summary><form className="workday-correction" onSubmit={requestCorrection}><label>Date<input type="date" required max={date} value={correction.date} onChange={event => setCorrection({ ...correction, date: event.target.value })} /></label>
       <label>What needs correcting?<textarea required minLength={5} maxLength={500} value={correction.reason} onChange={event => setCorrection({ ...correction, reason: event.target.value })} /></label><button type="submit">Send to HR</button></form></details>

@@ -99,7 +99,15 @@ export default function AttendanceDashboard({ revision = 0, canEdit = false, onR
             </>}
           </div>
         )) : 'No check-in recorded'}</td>
-        <td>{row.checkIns.length ? row.checkIns.map((checkIn, index) => { const mode = attendanceMode({ ...checkIn, locationVerified: checkIn.locationChecked }); return <div className="attendance-check-evidence" key={index}><span className={`attendance-badge attendance-badge-${mode.tone}`}>{mode.label}</span>{checkIn.phoneVerified === true && <p>Phone passkey verified</p>}{checkIn.venueWifiObserved === true && <p>Office connection observed</p>}</div>; }) : 'No verification record'}</td>
+        <td>{row.checkIns.length ? row.checkIns.map((checkIn, index) => {
+          const mode = attendanceMode({ ...checkIn, locationVerified: checkIn.locationChecked });
+          return <div className="attendance-check-evidence" key={checkIn.id || index}>
+            <span className={`attendance-badge attendance-badge-${mode.tone}`}>{checkIn.checkInVerification || mode.label}</span>
+            {checkIn.checkOutVerification && <p>Check-out: {checkIn.checkOutVerification}</p>}
+            {checkIn.phoneVerified === true && <p>Phone passkey verified</p>}
+            {checkIn.venueWifiObserved === true && !checkIn.checkInVerification && <p>Office connection observed</p>}
+          </div>;
+        }) : 'No verification record'}</td>
       </tr>)}</tbody></table></div>
       {!rows.length && <p className="empty-state">{report.rows.length ? 'No accounts match these filters.' : 'No accounts or recorded check-ins are available for this date.'}</p>}
       <AttendanceRangeExport date={date} departments={options('department')} selectedDepartment={department} onAccessFailure={clearDeniedReport} />

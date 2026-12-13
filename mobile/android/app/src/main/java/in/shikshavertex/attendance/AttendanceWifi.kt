@@ -44,9 +44,9 @@ object AttendanceWifi {
         previous?.let { runCatching { observingManager?.unregisterNetworkCallback(it) } }
         observingManager = null; connectedInfo.clear()
     }
-    suspend fun awaitConnected(context: Context, officeBssids: Set<String>? = null): Connection {
+    suspend fun awaitConnected(context: Context, officeBssids: Set<String>? = null, attempts: Int = 11): Connection {
         withContext(Dispatchers.Main.immediate) { startObserving(context) }
-        return OfficeConnectionCheck.await { requireConnected(context, officeBssids) }
+        return OfficeConnectionCheck.await(attempts = attempts) { requireConnected(context, officeBssids) }
     }
     data class Connection(val network: Network, val ssid: String, val bssid: String?, val observedAt: Long) {
         fun observation(): JSONObject = JSONObject().put("transport", "wifi").put("ssid", ssid).put("observedAt", observedAt)

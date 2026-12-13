@@ -1,4 +1,4 @@
-const { HttpError, checkLocation, digest, indiaDate, safeEqual } = require('./security');
+const { HttpError, checkLocation, digest, distanceMeters, indiaDate, safeEqual } = require('./security');
 const { normalizeIp } = require('./wifi-attendance');
 
 const clock = value => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
@@ -15,13 +15,14 @@ const eventId = day => `workday-${day}`;
 const recordId = (uid, day) => digest(`${eventId(day)}:${uid}`);
 const validAttendancePhoto = photo => typeof photo === 'string' && photo.length <= 14000 && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(photo);
 const maxEvidenceAge = 5 * 60 * 1000;
+const requiresOfficeWifi = office => office?.requireWifi !== false;
 
 function defaults(config) {
     return {
         shiftStart: '11:00', shiftEnd: '20:00', holidays: [], workDays: [1, 2, 3, 4, 5, 6],
         offices: config.venue.configured ? [{ id: 'main', name: 'Bengaluru office', latitude: config.venue.latitude,
             longitude: config.venue.longitude, radiusMeters: config.venue.radiusMeters, maxAccuracyMeters: config.venue.maxAccuracyMeters,
-            bssids: config.wifi.allowedBssids || [], allowedIps: config.wifi.allowedIps || [] }] : [],
+            requireWifi: true, bssids: config.wifi.allowedBssids || [], allowedIps: config.wifi.allowedIps || [] }] : [],
         absenceFrom: null,
     };
 }
@@ -36,12 +37,18 @@ function validatePolicy(body, current, now) {
     }
     const ids = new Set(), accessPoints = new Set();
     const verifiedOffices = offices.map(office => {
-        const { id, name, latitude, longitude, radiusMeters, maxAccuracyMeters, bssids, allowedIps = [] } = office || {};
+        const { id, name, latitude, longitude, radiusMeters, maxAccuracyMeters, bssids = [], allowedIps = [] } = office || {};
+        const previous = current.offices.find(site => site.id === id);
+        const requireWifi = office?.requireWifi === undefined ? requiresOfficeWifi(previous) : office.requireWifi;
         if (typeof id !== 'string' || !idPattern.test(id) || ids.has(id) || typeof name !== 'string' || !name.trim() || name.length > 120 ||
             ![latitude, longitude, radiusMeters, maxAccuracyMeters].every(Number.isFinite) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 ||
             radiusMeters < 10 || radiusMeters > 500 || maxAccuracyMeters < 1 || maxAccuracyMeters > 50 ||
-            !Array.isArray(bssids) || !bssids.length || bssids.length > 50 || !Array.isArray(allowedIps) || allowedIps.length > 40 || allowedIps.some(ip => !normalizeIp(ip))) {
-            throw new HttpError(400, 'Each office needs a unique ID, name, coordinates, radius and approved BSSIDs.');
+            typeof requireWifi !== 'boolean' || !Array.isArray(bssids) || bssids.length > 50 ||
+            !Array.isArray(allowedIps) || allowedIps.length > 40 || allowedIps.some(ip => !normalizeIp(ip))) {
+            throw new HttpError(400, 'Each office needs a unique ID, name, valid geofence and Wi-Fi setting.');
+        }
+        if (requireWifi && !bssids.length) {
+            throw new HttpError(400, `Add an approved BSSID for ${name.trim()} or turn off its Wi-Fi requirement.`);
         }
         ids.add(id);
         const approved = bssids.map(value => {
@@ -52,7 +59,7 @@ function validatePolicy(body, current, now) {
             accessPoints.add(bssid);
             return bssid;
         });
-        return { id, name: name.trim(), latitude, longitude, radiusMeters, maxAccuracyMeters, bssids: approved, allowedIps: allowedIps.map(normalizeIp) };
+        return { id, name: name.trim(), latitude, longitude, radiusMeters, maxAccuracyMeters, requireWifi, bssids: approved, allowedIps: allowedIps.map(normalizeIp) };
     });
     return { shiftStart, shiftEnd, holidays: [...new Set(holidays)], workDays: [...new Set(workDays)], offices: verifiedOffices, absenceFrom: current.absenceFrom || indiaDate(now()) };
 }
@@ -62,13 +69,59 @@ function durationSeconds(checkIn, checkOut) {
     return Number.isFinite(elapsed) && elapsed >= 0 ? Math.floor(elapsed / 1000) : null;
 }
 
+function locateOffice(location, offices, time) {
+    if (!offices.length) throw new HttpError(503, 'HR must configure an office geofence before attendance can be marked.');
+    const { latitude, longitude, capturedAt } = location || {};
+    if (Number.isFinite(capturedAt) && (time - capturedAt > maxEvidenceAge || capturedAt > time + 5000)) {
+        throw new HttpError(409, 'Your saved location check expired. Check your location again.');
+    }
+    const nearest = [...offices];
+    if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+        const distance = office => distanceMeters(latitude, longitude, office.latitude, office.longitude);
+        nearest.sort((a, b) => distance(a) - distance(b));
+    }
+    let closestError;
+    for (const office of nearest) {
+        try {
+            return { office, fix: checkLocation(location, { ...office, configured: true }, time, maxEvidenceAge) };
+        } catch (error) {
+            if (!(error instanceof HttpError)) throw error;
+            closestError ??= error;
+        }
+    }
+    throw closestError;
+}
+
+function verifyOfficeWifi(wifi, office, capturedAt, time, ip) {
+    const bssid = typeof wifi?.bssid === 'string' ? wifi.bssid.toLowerCase() : '';
+    const matched = wifi?.transport === 'wifi' && office.bssids.includes(bssid);
+    const fresh = Number.isFinite(wifi?.observedAt) && Math.abs(wifi.observedAt - capturedAt) <= 30000 &&
+        time - wifi.observedAt <= maxEvidenceAge && wifi.observedAt <= time + 5000;
+    if (office.requireWifi) {
+        if (!office.bssids.length) throw new HttpError(503, 'HR must configure approved Wi-Fi BSSIDs for this office.');
+        if (!matched || (office.allowedIps?.length && !office.allowedIps.includes(normalizeIp(ip)))) {
+            throw new HttpError(403, "You're not connected to the office Wi-Fi.");
+        }
+        if (!fresh) throw new HttpError(409, 'The office Wi-Fi check expired. Verify your location and Wi-Fi again.');
+    }
+    return matched && fresh ? { bssid, verification: 'approved-bssid' } : null;
+}
+
+function workdayVerification(log) {
+    const label = wifi => wifi?.verification === 'approved-bssid' ? 'Verified via Location + Wi-Fi' : 'Verified via Location';
+    return {
+        checkInVerification: log.workDate && log.locationVerified === true ? label(log.wifi) : null,
+        checkOutVerification: log.checkoutVerifiedAt && log.checkoutVerifiedAt === log.departureTime ? label(log.checkoutWifi) : null,
+    };
+}
+
 function publicRecord(log) {
     if (!log) return null;
     const departureTime = log.departureTime || null;
     return { checkIn: log.timestamp || null, checkOut: departureTime, signedInAt: log.signedInAt || null,
         workedSeconds: log.workedSeconds ?? durationSeconds(log.timestamp, departureTime),
         status: log.dayStatus || (log.halfDayLeave ? 'Leave' : 'Present'), halfDayLeave: log.halfDayLeave || null,
-        office: log.officeName || null };
+        office: log.officeName || null, ...workdayVerification(log) };
 }
 
 function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committee, asyncRoute, limit }) {
@@ -77,7 +130,11 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
     const settingsRef = db.collection('System').doc('workday-attendance');
     const phoneRef = uid => db.collection('AttendancePhones').doc(uid);
     const logRef = (uid, date) => db.collection('AttendanceLogs').doc(recordId(uid, date));
-    const settings = async () => data(await settingsRef.get()) || defaults(config);
+    function policyFrom(snapshot) {
+        const policy = data(snapshot) || defaults(config);
+        return { ...policy, offices: policy.offices.map(office => ({ ...office, requireWifi: requiresOfficeWifi(office) })) };
+    }
+    const settings = async () => policyFrom(await settingsRef.get());
     const auditRef = () => db.collection('AttendanceAudit').doc();
     const phoneDigest = req => {
         const credential = req.get('X-Attendance-Phone');
@@ -167,27 +224,18 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
             if (existing && kind === 'in') return existing;
             if (kind === 'out' && !existing?.timestamp) throw new HttpError(409, 'Mark check-in before checking out.');
             if (kind === 'out' && existing.departureTime) return existing;
-            const policy = data(schedule) || defaults(config);
+            const policy = policyFrom(schedule);
             if (kind === 'out' && officeTime(time) >= '11:00' && officeTime(time) < '20:00' && confirmedEarly !== true) {
                 const error = new HttpError(409, 'Confirm early check-out to continue.');
                 error.publicCode = 'EARLY_CHECK_OUT';
                 throw error;
             }
-            const bssid = typeof wifi?.bssid === 'string' ? wifi.bssid.toLowerCase() : '';
-            const office = policy.offices.find(site => site.bssids.includes(bssid));
-            if (!office || wifi.transport !== 'wifi' || (office.allowedIps.length && !office.allowedIps.includes(normalizeIp(req.ip)))) {
-                throw new HttpError(403, "You're not connected to the office Wi-Fi.");
-            }
-            if (!Number.isFinite(wifi.observedAt) || !Number.isFinite(location?.capturedAt) ||
-                Math.abs(wifi.observedAt - location.capturedAt) > 30000 || time - wifi.observedAt > maxEvidenceAge ||
-                wifi.observedAt > time + 5000 || time - location.capturedAt > maxEvidenceAge || location.capturedAt > time + 5000) {
-                throw new HttpError(409, 'The saved office checks expired. Verify your location and Wi-Fi again.');
-            }
-            // checkLocation applies its spatial/accuracy checks to the original fix.
-            // The timestamp written to the attendance log always comes from the server.
-            const fix = checkLocation(location, { ...office, configured: true }, location.capturedAt);
+            const { office, fix } = locateOffice(location, policy.offices, time);
+            const wifiProof = verifyOfficeWifi(wifi, office, location.capturedAt, time, req.ip);
             if (kind === 'out') {
-                const update = { departureTime: iso(time), workedSeconds: durationSeconds(existing.timestamp, iso(time)), checkOutAttemptId: attemptId, checkoutOfficeId: office.id, checkoutDistanceMeters: fix.distanceMeters };
+                const departureTime = iso(time);
+                const update = { departureTime, workedSeconds: durationSeconds(existing.timestamp, departureTime), checkOutAttemptId: attemptId,
+                    checkoutOfficeId: office.id, checkoutDistanceMeters: fix.distanceMeters, checkoutVerifiedAt: departureTime, checkoutWifi: wifiProof };
                 tx.update(ref, update);
                 return { ...existing, ...update };
             }
@@ -196,7 +244,7 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
             const next = { eventId: event.id, uid, email: req.email, fullName: req.user.fullName || req.identity.name || null,
                 timestamp: iso(time), signedInAt: iso(authTime * 1000), workDate: date, method: 'self', attendanceMode: 'onsite', locationVerified: true,
                 officeId: office.id, officeName: office.name, distanceMeters: fix.distanceMeters,
-                wifi: { bssid, verification: 'approved-bssid' }, dayStatus: time > atTime(date, policy.shiftStart) ? 'Late' : 'Present', checkInAttemptId: attemptId };
+                ...(wifiProof ? { wifi: wifiProof } : {}), dayStatus: time > atTime(date, policy.shiftStart) ? 'Late' : 'Present', checkInAttemptId: attemptId };
             if (!existingEvent.exists) tx.create(event, { date, title: 'Daily attendance', checkInOpen: false, isMandatory: true });
             tx.create(ref, next);
             return next;
@@ -305,4 +353,4 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
     }));
 }
 
-module.exports = { registerWorkdayRoutes, validAttendancePhoto, durationSeconds };
+module.exports = { registerWorkdayRoutes, validAttendancePhoto, durationSeconds, workdayVerification };

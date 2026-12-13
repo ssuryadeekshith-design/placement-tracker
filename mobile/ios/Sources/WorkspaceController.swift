@@ -258,16 +258,20 @@ private extension WorkspaceController {
                     guard let pending = WorkdayPhone.read(pendingKey), let request = try JSONSerialization.jsonObject(with: pending) as? [String: Any] else {
                         reply(["status": 200, "data": ["pending": false]], nil); return
                     }
-                    let savedWifi = request["wifi"] as? [String: Any]
-                    let observed = savedWifi?["observedAt"] as? Double ?? 0
-                    if Date().timeIntervalSince1970 * 1000 - observed > 300000 {
+                    let fix = request["location"] as? [String: Any]
+                    let captured = fix?["capturedAt"] as? Double ?? 0
+                    if Date().timeIntervalSince1970 * 1000 - captured > 300000 {
                         try WorkdayPhone.save(pendingKey, nil)
                         reply(["status": 409, "data": ["error": "Your saved office checks expired. Try again or request a correction."]], nil); return
                     }
-                    guard let network = await NEHotspotNetwork.fetchCurrent(), network.bssid.lowercased() == (savedWifi?["bssid"] as? String)?.lowercased() else {
-                        reply(["status": 200, "data": ["pending": true]], nil); return
+                    let requiresWifi = request["requireWifi"] as? Bool ?? true
+                    if requiresWifi {
+                        let savedWifi = request["wifi"] as? [String: Any]
+                        guard let network = await NEHotspotNetwork.fetchCurrent(), network.bssid.lowercased() == (savedWifi?["bssid"] as? String)?.lowercased() else {
+                            reply(["status": 200, "data": ["pending": true]], nil); return
+                        }
                     }
-                    let result = try await sendWorkday(pending: pending, key: pendingKey, token: token, credential: credential)
+                    let result = try await sendWorkday(pending: pending, key: pendingKey, token: token, credential: credential, officeOnly: requiresWifi)
                     reply(result, nil); return
                 }
                 guard let day = body["date"] as? String, day.range(of: "^\\d{4}-\\d{2}-\\d{2}$", options: .regularExpression) != nil,
@@ -285,35 +289,42 @@ private extension WorkspaceController {
                     await reportIntegrity("modified-device", uid: uid, token: token, credential: credential)
                     throw OfficeFailure.message("This phone shows signs of device modification. Attendance was blocked.")
                 }
+                guard !offices.isEmpty else { throw OfficeFailure.message("HR must configure an office geofence before attendance can be marked.") }
                 try await location.ensurePermission()
-                guard let network = await NEHotspotNetwork.fetchCurrent(),
-                      let office = offices.first(where: { ($0["bssids"] as? [String])?.contains(network.bssid.lowercased()) == true }),
-                      let latitude = office["latitude"] as? Double, let longitude = office["longitude"] as? Double,
-                      let radius = office["radiusMeters"] as? Double, let maxAccuracy = office["maxAccuracyMeters"] as? Double else {
-                    throw OfficeFailure.message("You’re not connected to the office Wi-Fi. Open Settings → Wi-Fi, connect, then try again.")
-                }
-                web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('workday-progress',{detail:'Checking location...'}))", completionHandler: nil)
+                workdayProgress("Checking location...")
                 let fix: CLLocation
                 do { fix = try await location.capture() }
                 catch OfficeFailure.simulated {
                     await reportIntegrity("mock-location", uid: uid, token: token, credential: credential)
                     throw OfficeFailure.simulated
                 }
-                let distance = fix.distance(from: CLLocation(latitude: latitude, longitude: longitude))
-                guard fix.horizontalAccuracy <= maxAccuracy else { throw OfficeFailure.message("Location is too uncertain. Enable precise location and move near a window.") }
-                guard distance + fix.horizontalAccuracy <= radius else { throw OfficeFailure.message("You’re \(Int(distance)) m away from the office. Move further inside and try again.") }
-                guard UIApplication.shared.applicationState == .active, OfficePolicy.trusted(web.url),
-                      let current = await NEHotspotNetwork.fetchCurrent(), current.bssid == network.bssid else {
-                    throw OfficeFailure.message("The office Wi-Fi connection changed. Connect and retry.")
+                let office = try OfficePolicy.locateOffice(at: fix, offices: offices)
+                var wifi: [String: Any]?
+                if !office.bssids.isEmpty {
+                    workdayProgress(office.requireWifi ? "Checking office Wi-Fi..." : "Checking for optional office Wi-Fi...")
+                    if let current = await NEHotspotNetwork.fetchCurrent(), office.bssids.contains(current.bssid.lowercased()) {
+                        wifi = ["transport": "wifi", "bssid": current.bssid, "observedAt": Date().timeIntervalSince1970 * 1000]
+                    }
+                } else if office.requireWifi {
+                    throw OfficeFailure.message("HR must configure approved Wi-Fi BSSIDs for this office.")
                 }
-                let request = try JSONSerialization.data(withJSONObject: [
+                if office.requireWifi && wifi == nil {
+                    throw OfficeFailure.message("You’re not connected to the office Wi-Fi. Open Settings → Wi-Fi, connect, then try again.")
+                }
+                guard UIApplication.shared.applicationState == .active, OfficePolicy.trusted(web.url) else {
+                    throw OfficeFailure.message("Attendance was interrupted. Open the app and try again.")
+                }
+                var payload: [String: Any] = [
                     "date": day, "kind": kind, "attemptId": UUID().uuidString, "confirmedEarly": body["confirmedEarly"] as? Bool ?? false,
+                    "requireWifi": office.requireWifi,
                     "location": ["latitude": fix.coordinate.latitude, "longitude": fix.coordinate.longitude,
-                                 "accuracyMeters": fix.horizontalAccuracy, "capturedAt": fix.timestamp.timeIntervalSince1970 * 1000],
-                    "wifi": ["transport": "wifi", "bssid": current.bssid, "observedAt": Date().timeIntervalSince1970 * 1000]
-                ])
+                                 "accuracyMeters": fix.horizontalAccuracy, "capturedAt": fix.timestamp.timeIntervalSince1970 * 1000]
+                ]
+                if let wifi = wifi { payload["wifi"] = wifi }
+                let request = try JSONSerialization.data(withJSONObject: payload)
                 try WorkdayPhone.save(pendingKey, request)
-                let result = try await sendWorkday(pending: request, key: pendingKey, token: token, credential: credential)
+                workdayProgress("Saving attendance...")
+                let result = try await sendWorkday(pending: request, key: pendingKey, token: token, credential: credential, officeOnly: office.requireWifi)
                 if let payload = result["data"] as? [String: Any], payload["record"] != nil {
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     if body["sound"] as? Bool == true { AudioServicesPlaySystemSound(1057) }
@@ -325,9 +336,14 @@ private extension WorkspaceController {
         }
     }
 
-    func sendWorkday(pending: Data, key: String, token: String, credential: String) async throws -> [String: Any] {
+    func workdayProgress(_ message: String) {
+        guard let data = try? JSONSerialization.data(withJSONObject: [message]), let argument = String(data: data, encoding: .utf8) else { return }
+        web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('workday-progress', {detail: \(argument)[0]}))", completionHandler: nil)
+    }
+
+    func sendWorkday(pending: Data, key: String, token: String, credential: String, officeOnly: Bool) async throws -> [String: Any] {
         do {
-            let (status, result) = try await workdayRequest("mark", body: pending, token: token, credential: credential, officeOnly: true)
+            let (status, result) = try await workdayRequest("mark", body: pending, token: token, credential: credential, officeOnly: officeOnly)
             if status >= 500 || status == 429 { return ["status": 200, "data": ["pending": true]] }
             try WorkdayPhone.save(key, nil)
             return ["status": status, "data": result]

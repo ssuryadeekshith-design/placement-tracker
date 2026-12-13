@@ -1,4 +1,4 @@
-const { durationSeconds } = require('./workday-attendance');
+const { durationSeconds, workdayVerification } = require('./workday-attendance');
 const { HttpError, normalizeEmail, indiaDate } = require('./security');
 const data = snapshot => snapshot.exists ? snapshot.data() : null;
 
@@ -55,8 +55,10 @@ async function attendanceReport({ db, date, eventId, now }) {
         r.status = 'marked';
         // Deliberately omit location coordinates, biometric proofs, device IDs and movement history.
         r.checkIns.push({ id: d.id, dayStatus: log.dayStatus || null, officeName: log.officeName || null, workedSeconds: log.workedSeconds ?? durationSeconds(log.timestamp, log.departureTime), fullName: log.fullName || null, signedInAt: log.signedInAt || null, departureTime: log.departureTime || null, halfDayLeave: log.halfDayLeave || null, hrUpdatedAt: log.hrUpdatedAt || null, eventId: log.eventId, eventTitle: events.find(e => e.id === log.eventId)?.title || '', timestamp: log.timestamp, method: log.method, attendanceMode: log.attendanceMode || 'legacy', locationChecked: log.locationVerified === true,
+            ...workdayVerification(log),
             phoneVerified: log.verification?.method === 'passkey-user-verification',
-            venueWifiObserved: log.wifi?.verification === 'approved-bssid' || (log.wifi?.verification === 'native-client-observation' && log.wifi?.ssid === 'Shikshavertex_5G') });
+            venueWifiObserved: (log.locationVerified === true && log.wifi?.verification === 'approved-bssid') ||
+                (log.wifi?.verification === 'native-client-observation' && log.wifi?.ssid === 'Shikshavertex_5G') });
     }
     const result = [...rows.values()].sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email));
     for (const r of result) r.checkIns.sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));

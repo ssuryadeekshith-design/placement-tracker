@@ -9,7 +9,7 @@
   <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
   <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
   <key>LSRequiresIPhoneOS</key><true/>
-  <key>NSLocationWhenInUseUsageDescription</key><string>When you choose to mark attendance, precise location and your office connection confirm that you are at the venue. Location is not collected just by opening the app.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>Precise location confirms that you are at the office when you mark attendance. HR sets whether the office Wi-Fi connection is also required.</string>
   <key>NSFaceIDUsageDescription</key><string>Use your iPhone passkey to confirm your identity when marking attendance. Face and fingerprint data stays on your device.</string>
   <key>WKAppBoundDomains</key><array><string>placement-tracker-lyjf.onrender.com</string><string>placementtracker-a1a87.firebaseapp.com</string></array>
   <key>UILaunchScreen</key><dict/>

@@ -25,4 +25,16 @@ final class OfficePolicyTests: XCTestCase {
         XCTAssertFalse(OfficePolicy.validEvent("../session"))
         XCTAssertFalse(OfficePolicy.validEvent(""))
     }
+    func testClosestOfficeUsesItsOwnWifiPolicy() throws {
+        let first: [String: Any] = ["latitude": 12.9, "longitude": 77.6, "radiusMeters": 100.0, "maxAccuracyMeters": 50.0]
+        var second = first
+        second["latitude"] = 12.9005
+        second["requireWifi"] = false
+        func fix(_ latitude: Double) -> CLLocation {
+            CLLocation(coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: 77.6), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date())
+        }
+        XCTAssertTrue(try OfficePolicy.locateOffice(at: fix(12.9), offices: [first, second]).requireWifi)
+        XCTAssertFalse(try OfficePolicy.locateOffice(at: fix(12.9005), offices: [first, second]).requireWifi)
+        XCTAssertThrowsError(try OfficePolicy.locateOffice(at: fix(13), offices: [first, second]))
+    }
 }

@@ -17,6 +17,8 @@ data class ViewerCheckIn(
     val halfDayLeave: String = "",
     val fullName: String = "",
     val signedInAt: String = "",
+    val checkInVerification: String = "",
+    val checkOutVerification: String = "",
 )
 
 data class ViewerEmployee(
@@ -73,6 +75,7 @@ object ViewerPresentation {
         (mode == ViewerModeFilter.ALL || employee.checkIns.any { matchesMode(it, mode) })
 
     fun evidence(checkIn: ViewerCheckIn): String = when {
+        checkIn.checkInVerification.isNotBlank() -> checkIn.checkInVerification
         checkIn.method in listOf("committee", "manual") -> "Committee override · location not verified"
         checkIn.mode == "setup" -> "Historical · location not verified"
         checkIn.mode == "onsite" && checkIn.locationChecked -> "Onsite location check recorded"

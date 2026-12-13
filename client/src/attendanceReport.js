@@ -35,7 +35,7 @@ export function validAttendanceReport(report, date, eventId = '') {
 export const attendanceTime = value => historyDate(value)?.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'medium' }) || 'Time unavailable';
 export const attendanceCheckTime = value => historyDate(value)?.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) || 'Unavailable';
 
-export const attendanceColumns = ['date_india', 'name', 'email', 'employee_id', 'department', 'team', 'status', 'session', 'check_in_india', 'check_in_timestamp_utc', 'method', 'attendance_mode', 'location_checked', 'departure_india', 'departure_timestamp_utc', 'half_day_leave', 'hr_updated_at', 'name_at_check_in', 'sign_in_india', 'sign_in_timestamp_utc', 'day_status', 'office', 'worked_seconds'];
+export const attendanceColumns = ['date_india', 'name', 'email', 'employee_id', 'department', 'team', 'status', 'session', 'check_in_india', 'check_in_timestamp_utc', 'method', 'attendance_mode', 'location_checked', 'departure_india', 'departure_timestamp_utc', 'half_day_leave', 'hr_updated_at', 'name_at_check_in', 'sign_in_india', 'sign_in_timestamp_utc', 'day_status', 'office', 'worked_seconds', 'check_in_verification', 'check_out_verification'];
 /** Whitelist projection shared by the day and range exports. */
 export function attendanceCsvRows(report, rows) {
   const data = [];
@@ -43,7 +43,7 @@ export function attendanceCsvRows(report, rows) {
     data.push([report.date, row.name, row.email, row.employeeId, row.department, row.team,
       row.status === 'marked' ? 'Marked' : 'Not marked yet', check?.eventTitle,
       check ? attendanceCheckTime(check.timestamp) : '', check ? historyDate(check.timestamp)?.toISOString() : '', check?.method, check?.attendanceMode,
-      typeof check?.locationChecked === 'boolean' ? String(check.locationChecked) : '', check?.departureTime ? attendanceCheckTime(check.departureTime) : '', check?.departureTime || '', check?.halfDayLeave || '', check?.hrUpdatedAt || '', check?.fullName || '', check?.signedInAt ? attendanceTime(check.signedInAt) : '', check?.signedInAt || '', check?.dayStatus || '', check?.officeName || '', check?.workedSeconds ?? '']);
+      typeof check?.locationChecked === 'boolean' ? String(check.locationChecked) : '', check?.departureTime ? attendanceCheckTime(check.departureTime) : '', check?.departureTime || '', check?.halfDayLeave || '', check?.hrUpdatedAt || '', check?.fullName || '', check?.signedInAt ? attendanceTime(check.signedInAt) : '', check?.signedInAt || '', check?.dayStatus || '', check?.officeName || '', check?.workedSeconds ?? '', check?.checkInVerification || '', check?.checkOutVerification || '']);
   }
   return data;
 }

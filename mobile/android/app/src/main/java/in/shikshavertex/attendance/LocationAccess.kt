@@ -10,6 +10,7 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
@@ -27,7 +28,7 @@ object LocationAccess {
         .put("capturedAt", location.time)
 
     @SuppressLint("MissingPermission")
-    suspend fun current(context: Context, reportMock: Boolean = false): Location = suspendCancellableCoroutine { continuation ->
+    suspend fun current(context: Context, reportMock: Boolean = false, gpsOnly: Boolean = false): Location = suspendCancellableCoroutine { continuation ->
         if (!precisePermission(context)) {
             continuation.resumeWithException(SecurityException("Allow precise location to check in."))
             return@suspendCancellableCoroutine
@@ -56,7 +57,10 @@ object LocationAccess {
                     continuation.resumeWithException(SimulatedLocationException())
                     return
                 }
-                if (age !in -5000..60000 || !location.hasAccuracy() || location.accuracy <= 0 || location.accuracy > 50 || mocked) return
+                val maxAge = if (gpsOnly) VenueGate.MAX_AGE_MILLIS else 60000L
+                val elapsedAge = (SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1000000
+                if (age !in -5000L..maxAge || (gpsOnly && elapsedAge !in 0L..maxAge) ||
+                    !location.hasAccuracy() || location.accuracy <= 0 || location.accuracy > 50 || mocked) return
                 completed = true
                 handler.removeCallbacks(timeout)
                 manager.removeUpdates(this)
@@ -72,7 +76,8 @@ object LocationAccess {
             handler.removeCallbacks(timeout)
             manager.removeUpdates(listener)
         }
-        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).filter { manager.isProviderEnabled(it) }
+        val requested = if (gpsOnly) listOf(LocationManager.GPS_PROVIDER) else listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        val providers = requested.filter { manager.isProviderEnabled(it) }
         if (providers.isEmpty()) {
             completed = true
             continuation.resumeWithException(IllegalStateException("Location is switched off. Enable it in Android settings."))

@@ -3,7 +3,7 @@ import api from './api';
 import './WorkdayAttendance.css';
 
 const split = value => value.split(/[\s,]+/).filter(Boolean);
-const officeTemplate = id => ({ id, name: '', latitude: '', longitude: '', radiusMeters: 100, maxAccuracyMeters: 50, bssids: '', allowedIps: '' });
+const officeTemplate = id => ({ id, name: '', latitude: '', longitude: '', radiusMeters: 100, maxAccuracyMeters: 50, requireWifi: true, bssids: '', allowedIps: '' });
 const errorText = error => error.response?.data?.error || error.message || 'Could not save the change.';
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -12,7 +12,9 @@ export default function WorkdayAdmin({ onChanged }) {
   const [phone, setPhone] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   async function load() {
     const [{ data }, roster] = await Promise.all([api.get('/workday/admin'), api.get('/students')]);
-    setPolicy({ ...data.policy, holidays: data.policy.holidays.join(', '), offices: data.policy.offices.map(office => ({ ...office, bssids: office.bssids.join(', '), allowedIps: office.allowedIps.join(', ') })) });
+    setPolicy({ ...data.policy, holidays: data.policy.holidays.join(', '), offices: data.policy.offices.map(office => ({
+      ...office, requireWifi: office.requireWifi !== false, bssids: office.bssids.join(', '), allowedIps: office.allowedIps.join(', '),
+    })) });
     setRequests(data.corrections); setIntegrity(data.integrity); setEmployees(roster.data.filter(row => row.attendanceEligible));
   }
   useEffect(() => { load().catch(e => setError(errorText(e))); }, []);
@@ -38,7 +40,16 @@ export default function WorkdayAdmin({ onChanged }) {
       <fieldset><legend>Scheduled workdays</legend>{weekdays.map((day, i) => <label key={day}><input type="checkbox" checked={policy.workDays.includes(i)} disabled={busy} onChange={e => set('workDays', e.target.checked ? [...policy.workDays, i] : policy.workDays.filter(d => d !== i))} />{day} </label>)}</fieldset>
       <label>Holiday dates (YYYY-MM-DD)<textarea disabled={busy} value={policy.holidays} onChange={e => set('holidays', e.target.value)} /></label>
       {policy.offices.map((office, i) => <fieldset key={office.id}><legend>{office.name || 'New office'}</legend>
-        {Object.entries({ name:'Office name', latitude:'Latitude', longitude:'Longitude', radiusMeters:'Geofence radius (m)', maxAccuracyMeters:'Maximum GPS uncertainty (m)', bssids:'Approved BSSIDs', allowedIps:'Approved public IPs (optional)' }).map(([key,label]) => <label key={key}>{label}<input required={key !== 'allowedIps'} type={['latitude','longitude','radiusMeters','maxAccuracyMeters'].includes(key) ? 'number' : 'text'} step="any" disabled={busy} value={office[key]} onChange={e => edit(i, key, e.target.value)} /></label>)}
+        {Object.entries({ name:'Office name', latitude:'Latitude', longitude:'Longitude', radiusMeters:'Geofence radius (m)', maxAccuracyMeters:'Maximum GPS uncertainty (m)' }).map(([key, label]) => (
+          <label key={key}>{label}<input required type={key === 'name' ? 'text' : 'number'} step="any" disabled={busy} value={office[key]} onChange={e => edit(i, key, e.target.value)} /></label>
+        ))}
+        <label className="office-wifi-toggle">
+          <input type="checkbox" role="switch" checked={office.requireWifi} disabled={busy} onChange={e => edit(i, 'requireWifi', e.target.checked)} />
+          Require office Wi-Fi for attendance <span aria-hidden="true">{office.requireWifi ? 'On' : 'Off'}</span>
+        </label>
+        <p className="field-help">{office.requireWifi ? 'Attendance requires a location inside the geofence and an approved Wi-Fi connection.' : 'Attendance requires a location inside the geofence. A matching BSSID adds Wi-Fi proof when available.'}</p>
+        <label>Approved BSSIDs<input required={office.requireWifi} disabled={busy} value={office.bssids} onChange={e => edit(i, 'bssids', e.target.value)} /></label>
+        {office.requireWifi && <label>Approved public IPs (optional)<input disabled={busy} value={office.allowedIps} onChange={e => edit(i, 'allowedIps', e.target.value)} /></label>}
         {policy.offices.length > 1 && <button type="button" disabled={busy} onClick={() => set('offices', policy.offices.filter((_, n) => n !== i))}>Remove office</button>}
       </fieldset>)}
       <button type="button" disabled={busy} onClick={() => set('offices', [...policy.offices, officeTemplate(crypto.randomUUID())])}>Add office</button><button type="submit" disabled={busy}>Save attendance policy</button>

@@ -33,15 +33,18 @@ class PendingWorkdaySync(context: Context, parameters: WorkerParameters) : Corou
             if (message != null) store.put("sync-message-$uid", message)
             store.put(key, null)
         }
-        if (attempt.optString("date") != Workday.date() || System.currentTimeMillis() - attempt.getJSONObject("wifi").getLong("observedAt") > 300000) {
+        val capturedAt = attempt.optJSONObject("location")?.optLong("capturedAt") ?: 0L
+        if (attempt.optString("date") != Workday.date() || System.currentTimeMillis() - capturedAt > 300000) {
             clear("The saved checks expired. Mark attendance again or request a correction.")
             return Result.success()
         }
-        val manager = applicationContext.getSystemService(ConnectivityManager::class.java)
-        val wifi = manager.activeNetwork?.takeIf { network ->
-            val capabilities = manager.getNetworkCapabilities(network)
-            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true && !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-        } ?: return Result.retry()
+        val wifi = if (attempt.optBoolean("requireWifi", true)) {
+            val manager = applicationContext.getSystemService(ConnectivityManager::class.java)
+            manager.activeNetwork?.takeIf { network ->
+                val capabilities = manager.getNetworkCapabilities(network)
+                capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true && !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            } ?: return Result.retry()
+        } else null
         return try {
             val response = ApiClient(applicationContext).workday("/mark", "POST", attempt, wifi)
             val cacheKey = "today-$uid"

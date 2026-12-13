@@ -24,6 +24,10 @@
 .workday-status { display:inline-block; border-radius:7px; padding:5px; background:var(--soft); }.workday-status[data-status=Present] { background:#d5f5e7; color:#07583a; }.workday-status[data-status=Late] { background:#ffedc7; color:#784a06; }.workday-status[data-status=Absent] { background:#ffe2e1; color:#8b2422; }
 .workday-table { overflow:auto; margin-bottom:18px; }.workday-table table { width:100%; border-collapse:collapse; white-space:nowrap; }.workday-table th,.workday-table td { padding:8px; text-align:left; border-bottom:1px solid var(--line); }.workday-correction { display:grid; gap:8px; max-width:430px; margin-top:12px; }
 .workday-admin { margin-top:16px; }.workday-admin form { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin:10px 0; }.workday-admin textarea { min-height:90px; }.workday-admin fieldset { grid-column:1 / -1; border:1px solid var(--line); border-radius:10px; }
+.workday-admin .office-wifi-toggle { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-height:44px; }
+.office-wifi-toggle input { margin:0; accent-color:var(--accent); }
+.office-wifi-toggle span { border-radius:7px; background:var(--soft); padding:3px 8px; }
+.workday-table small { display:block; white-space:normal; margin-top:3px; }
 .workday-shell .print-only { display:none; }
 @media(prefers-color-scheme:dark){ .workday-shell,.workday-admin { --surface:#142138; --text:#edf3ff; --soft:#24385a; --line:#466083; --accent:#a8c7ff; color-scheme:dark; } }
 @media print { body * { visibility:hidden; } .workday-print,.workday-print * { visibility:visible; } .workday-print { position:absolute; inset:0; color:#000; background:#fff; }.workday-shell .print-only { display:block; }.workday-calendar { display:none; } }

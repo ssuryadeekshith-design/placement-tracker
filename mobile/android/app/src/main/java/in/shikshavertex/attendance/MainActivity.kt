@@ -243,7 +243,7 @@ class MainActivity : FragmentActivity() {
             "Choose Register, enter your work email and employee details, and create an app password. Already registered? Sign in or reset your password.",
             "Open the Firebase verification email and follow the link. Check spam, then return and refresh verification. Resend when the cooldown ends.",
             "After email verification, submit your employee application. HR must approve it before attendance access. Refresh approval status after HR confirms. Contact HR for corrections.",
-            "On your registered phone at the office, connect to the approved Wi-Fi and tap to mark attendance. Allow precise location for this check. Pending sync means the server has not saved attendance yet.",
+            "On your registered phone at the office, tap to mark attendance and allow precise location. Connect to approved office Wi-Fi if HR requires it. Pending sync means the server has not saved attendance yet.",
             "Open attendance history for original check-ins in India time. Refresh for current records. HR can record departure and morning or afternoon half-day leave. Contact HR for corrections; a missing record alone does not mean absence."
         )
         android.app.AlertDialog.Builder(this)

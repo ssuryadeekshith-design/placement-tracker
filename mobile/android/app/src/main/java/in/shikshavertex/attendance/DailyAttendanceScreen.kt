@@ -105,7 +105,7 @@ class DailyAttendanceScreen(
                     }
                 }
                 if (!preferences.getBoolean("privacy", false)) AlertDialog.Builder(activity).setTitle("Attendance privacy")
-                    .setMessage("Precise location and the office Wi-Fi connection are checked when you mark attendance. Location is not collected in the background. HR can review your attendance.")
+                    .setMessage("We check precise location when you mark attendance. HR sets whether office Wi-Fi is required and can review your attendance.")
                     .setPositiveButton("Got it") { _, _ -> preferences.edit().putBoolean("privacy", true).apply() }.show()
             }
             override fun onViewDetachedFromWindow(view: View) = Unit
@@ -164,8 +164,10 @@ class DailyAttendanceScreen(
             add("Attendance marked", 22f, true)
             displayTimestamp(record, "checkIn")?.let { add("${dateFormat.format(it)} · ${timeFormat.format(it)}") }
             add(if (record.optString("status") == "Present") "On time" else record.optString("status"), 17f, true)
+            (record.opt("checkInVerification") as? String)?.let { add("Check-in: $it") }
             (record.opt("halfDayLeave") as? String)?.let { add(if (it == "morning") "Morning half-day leave" else "Afternoon half-day leave") }
             displayTimestamp(record, "checkOut")?.let { add("Checked out ${timeFormat.format(it)} · ${workDuration(record)} worked") }
+            (record.opt("checkOutVerification") as? String)?.let { add("Check-out: $it") }
         }
         if (record?.optString("status") == "Leave" && !checkedIn) add("Leave recorded for today.", 17f, true)
         if (feedback.isNotBlank()) add(feedback).accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -202,6 +204,32 @@ class DailyAttendanceScreen(
             .setNegativeButton("Cancel", null).setPositiveButton("Yes, Check Out") { _, _ -> verify(true) }.show()
     }
     private fun offices() = today.getJSONArray("offices").objects()
+
+    private fun locateOffice(location: android.location.Location, offices: List<JSONObject>): JSONObject {
+        val age = (android.os.SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1000000
+        val fix = VenueGate.Fix(location.latitude, location.longitude, location.accuracy.toDouble(), location.time, age)
+        val nearest = offices.sortedBy { VenueGate.distanceMeters(fix.latitude, fix.longitude, it.getDouble("latitude"), it.getDouble("longitude")) }
+        val decisions = nearest.map { office ->
+            office to VenueGate.evaluate(fix, VenueGate.Venue(
+                office.getDouble("latitude"), office.getDouble("longitude"), office.getDouble("radiusMeters"), office.getDouble("maxAccuracyMeters"),
+            ))
+        }
+        return decisions.firstOrNull { (_, decision) -> decision.allowed }?.first ?: error(decisions.first().second.reason)
+    }
+
+    private suspend fun observeOfficeWifi(office: JSONObject): AttendanceWifi.Connection? {
+        val required = office.optBoolean("requireWifi", true)
+        val bssids = office.getJSONArray("bssids").strings().toSet()
+        if (bssids.isEmpty()) {
+            check(!required) { "HR must configure approved Wi-Fi BSSIDs for this office." }
+            return null
+        }
+        feedback = if (required) "Checking office Wi-Fi..." else "Checking for optional office Wi-Fi..."
+        home()
+        return try { AttendanceWifi.awaitConnected(activity, bssids, attempts = if (required) 11 else 3) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { if (required) throw error else null }
+    }
     private fun isModifiedDevice() = Build.TAGS?.contains("test-keys") == true ||
         listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/sbin/.magisk").any { File(it).exists() }
 
@@ -215,7 +243,7 @@ class DailyAttendanceScreen(
     private fun capture(kind: String, confirmed: Boolean) {
         if (working || FirebaseAuth.getInstance().currentUser?.uid != uid) return
         captureJob = scope.launch {
-            working = true; markSuccess = false; feedback = "Checking Wi-Fi..."; home()
+            working = true; markSuccess = false; feedback = "Checking location..."; home()
             try {
                 val date = today.getString("date")
                 check(date == localDate()) { "The date changed. Refresh attendance before trying again." }
@@ -224,28 +252,23 @@ class DailyAttendanceScreen(
                     error("This phone shows signs of device modification. Attendance was blocked.")
                 }
                 val offices = offices()
-                val bssids = offices.flatMap { it.getJSONArray("bssids").strings() }.toSet()
-                check(bssids.isNotEmpty()) { "HR must configure the approved office Wi-Fi before check-in." }
-                val network = AttendanceWifi.awaitConnected(activity, bssids)
-                val site = offices.first { it.getJSONArray("bssids").strings().contains(network.bssid?.lowercase()) }
-                feedback = "Checking location..."; home()
-                val location = LocationAccess.current(activity, reportMock = true)
-                val age = (android.os.SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1000000
-                val decision = VenueGate.evaluate(VenueGate.Fix(location.latitude, location.longitude, location.accuracy.toDouble(), location.time, age),
-                    VenueGate.Venue(site.getDouble("latitude"), site.getDouble("longitude"), site.getDouble("radiusMeters"), site.getDouble("maxAccuracyMeters")))
-                check(decision.allowed) { decision.reason }
-                val current = AttendanceWifi.awaitConnected(activity, bssids)
-                check(current.bssid.equals(network.bssid, ignoreCase = true)) { "The office Wi-Fi changed. Try again." }
+                check(offices.isNotEmpty()) { "HR must configure an office geofence before attendance can be marked." }
+                val location = LocationAccess.current(activity, reportMock = true, gpsOnly = true)
+                val office = locateOffice(location, offices)
+                val requiresWifi = office.optBoolean("requireWifi", true)
+                val wifi = observeOfficeWifi(office)
                 check(FirebaseAuth.getInstance().currentUser?.uid == uid) { "Your account changed. Try again." }
                 val request = JSONObject().put("date", date).put("kind", kind).put("attemptId", UUID.randomUUID().toString())
-                    .put("confirmedEarly", confirmed).put("wifi", current.observation()).put("location", LocationAccess.point(location))
+                    .put("confirmedEarly", confirmed).put("requireWifi", requiresWifi).put("location", LocationAccess.point(location))
+                if (wifi != null) request.put("wifi", wifi.observation())
                 store.put(pendingKey, request.toString())
                 PendingWorkdaySync.schedule(activity, uid)
-                submit(request, current.network)
+                feedback = "Saving attendance..."; home()
+                submit(request, if (requiresWifi) wifi?.network else null)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: SimulatedLocationException) { reportSignal("mock-location"); feedback = error.message.orEmpty() }
             catch (error: Exception) { feedback = error.message ?: "Attendance could not be verified. Please retry." }
-            finally { working = false; home() }
+            finally { AttendanceWifi.stopObserving(); working = false; home() }
         }
     }
 
@@ -281,16 +304,19 @@ class DailyAttendanceScreen(
     }
     private suspend fun sync() {
         val request = store.get(pendingKey)?.let(::JSONObject) ?: return
-        if (request.optString("date") != localDate() || serverTime() - request.getJSONObject("wifi").getLong("observedAt") > 300000) {
+        val capturedAt = request.optJSONObject("location")?.optLong("capturedAt") ?: 0L
+        if (request.optString("date") != localDate() || serverTime() - capturedAt > 300000) {
             store.put(pendingKey, null); feedback = "Your saved office checks expired. Mark attendance again or request a correction."; home(); return
         }
         working = true
         try {
-            val network = AttendanceWifi.awaitConnected(activity, setOf(request.getJSONObject("wifi").getString("bssid").lowercase()))
-            submit(request, network.network)
+            val network = if (request.optBoolean("requireWifi", true)) {
+                AttendanceWifi.awaitConnected(activity, setOf(request.getJSONObject("wifi").getString("bssid").lowercase())).network
+            } else null
+            submit(request, network)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { /* Keep the verified attempt while the office network reconnects. */ }
-        finally { working = false; home() }
+        finally { AttendanceWifi.stopObserving(); working = false; home() }
     }
     private fun refresh() {
         if (working) return
@@ -356,10 +382,22 @@ class DailyAttendanceScreen(
                     listOf(day.getString("date"), displayTimestamp(day, "checkIn")?.let(timeFormat::format) ?: "—",
                         displayTimestamp(day, "checkOut")?.let(timeFormat::format) ?: "—", workDuration(day), statusLabel(day))
                 }
-                button("Download CSV") { export(current.toString(), rows, false) }
+                button("Download CSV") {
+                    val headings = rows.first() + listOf("Check-in verification", "Check-out verification")
+                    val details = rows.drop(1).zip(days) { row, day ->
+                        row + listOf(day.opt("checkInVerification") as? String ?: "", day.opt("checkOutVerification") as? String ?: "")
+                    }
+                    export(current.toString(), listOf(headings) + details, false)
+                }
                 button("Download PDF") { export(current.toString(), rows, true) }
                 if (calendar) drawCalendar(current, days)
-                else rows.drop(1).forEach { row -> add("${row[0]} · ${row[4]}\nIn ${row[1]} · Out ${row[2]} · ${row[3]}") }
+                else rows.drop(1).zip(days).forEach { (row, day) ->
+                    val proof = listOfNotNull(
+                        (day.opt("checkInVerification") as? String)?.let { "Check-in: $it" },
+                        (day.opt("checkOutVerification") as? String)?.let { "Check-out: $it" },
+                    )
+                    add((listOf("${row[0]} · ${row[4]}", "In ${row[1]} · Out ${row[2]} · ${row[3]}") + proof).joinToString("\n"))
+                }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { if (onHistory && month == current) { add(error.message ?: "Could not load history."); button("Retry history") { loadHistory() } } }
         }

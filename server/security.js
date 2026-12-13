@@ -30,7 +30,7 @@ function distanceMeters(fromLat, fromLng, toLat, toLng) {
     return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
 }
 
-function checkLocation(location, venue, now) {
+function checkLocation(location, venue, now, maxAgeMs = 60000) {
     if (!venue.configured || !Number.isFinite(venue.latitude) || !Number.isFinite(venue.longitude)) {
         throw new HttpError(503, 'The venue pin has not been configured. Contact the committee.');
     }
@@ -39,7 +39,7 @@ function checkLocation(location, venue, now) {
         latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180 || accuracyMeters <= 0) {
         throw new HttpError(400, 'A fresh location with latitude, longitude, accuracy and capture time is required.');
     }
-    if (capturedAt < now - 60000 || capturedAt > now + 5000) throw new HttpError(400, 'Location has expired. Get a fresh location and try again.');
+    if (capturedAt < now - maxAgeMs || capturedAt > now + 5000) throw new HttpError(400, 'Location has expired. Get a fresh location and try again.');
     if (accuracyMeters > venue.maxAccuracyMeters) throw new HttpError(400, 'Location is not accurate enough. Enable precise location and try again.');
     const distance = distanceMeters(latitude, longitude, venue.latitude, venue.longitude);
     // Require the reported accuracy circle to fit inside the venue radius.

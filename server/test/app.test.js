@@ -830,6 +830,7 @@ test('daily attendance binds one phone, checks the same office for Wi-Fi and GPS
   f.advance(60 * 1000);
   const saved = await request('/mark', initial);
   assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.equal(saved.data.record.checkInVerification, 'Verified via Location + Wi-Fi');
   assert.equal(saved.data.record.checkIn, new Date(START + 60000).toISOString(), 'queued check-in gets the server timestamp on acceptance');
   assert.equal(saved.data.record.status, 'Late');
   const duplicate = await request('/mark', { ...initial, attemptId: 'another-check-in' });
@@ -839,6 +840,7 @@ test('daily attendance binds one phone, checks the same office for Wi-Fi and GPS
   f.advance(60 * 1000);
   const done = await request('/mark', { ...checkout, confirmedEarly: true });
   assert.equal(done.status, 200, JSON.stringify(done.data));
+  assert.equal(done.data.record.checkOutVerification, 'Verified via Location + Wi-Fi');
   assert.equal(done.data.record.workedSeconds, 60);
   assert.equal(f.db.dump()[`AttendanceLogs/${digest('workday-2026-11-04:alice')}`].workedSeconds, 60);
   assert.equal((await request('/mark', checkout)).data.record.checkOut, done.data.record.checkOut);
@@ -852,6 +854,61 @@ test('daily attendance binds one phone, checks the same office for Wi-Fi and GPS
   assert.ok(history.days.some(day => day.date === date && day.checkOut === done.data.record.checkOut));
   const report = (await f.request(`/attendance-report?date=${date}`, admin)).data;
   assert.equal(report.rows.find(row => row.email === ALICE).checkIns[0].workedSeconds, 60);
+});
+
+test('office GPS selects the policy and optional Wi-Fi adds proof without blocking attendance', async t => {
+  const f = await fixture(t, {}, {}, { required: false }, { workdayAttendance: true });
+  const alice = { cookie: (await f.session()).cookie, phone: 'a'.repeat(64) };
+  const bob = { token: 'bob', cookie: (await f.session('bob')).cookie, phone: 'b'.repeat(64) };
+  const admin = { token: 'committee', cookie: (await f.session('committee')).cookie };
+  const north = { id: 'north', name: 'North', latitude: 12.9, longitude: 77.6, radiusMeters: 100, maxAccuracyMeters: 50, bssids: ['00:60:ac:b9:aa:10'] };
+  const south = { ...north, id: 'south', name: 'South', latitude: 12.9005, requireWifi: false, bssids: ['24:89:c1:08:7a:41'], allowedIps: ['203.0.113.10'] };
+  const policy = { shiftStart: '11:00', shiftEnd: '20:00', workDays: [1, 2, 3, 4, 5], holidays: [] };
+  const save = offices => f.request('/workday/admin/policy', { ...admin, method: 'PUT', body: { ...policy, offices } });
+  assert.equal((await save([{ ...north, bssids: [] }, south])).status, 400, 'an office requiring Wi-Fi needs an approved BSSID');
+  assert.equal((await save([north, { ...south, bssids: [] }])).status, 200, 'a location-only office can have no BSSID');
+  assert.equal((await save([north, south])).status, 200);
+  const today = (await f.request('/workday/today', alice)).data;
+  assert.deepEqual(today.offices.map(office => office.requireWifi), [true, false]);
+  assert.equal((await f.request('/workday/phone', { ...alice, body: {} })).status, 200);
+  assert.equal((await f.request('/workday/phone', { ...bob, body: {} })).status, 200);
+
+  const date = '2026-11-04';
+  const mark = (employee, attempt) => f.request('/workday/mark', { ...employee, body: { date, kind: 'in', attemptId: 'mark-in', ...attempt } });
+  const observed = bssid => ({ transport: 'wifi', bssid, observedAt: f.location().capturedAt });
+  const northFix = f.location();
+  const southFix = f.location({ latitude: south.latitude });
+  assert.equal((await mark(alice, { location: northFix, requireWifi: false })).status, 403, 'a client flag or nearby optional office cannot bypass North’s policy');
+  assert.equal((await mark(alice, { location: northFix, wifi: observed(south.bssids[0]) })).status, 403, 'Wi-Fi must match the office chosen by GPS');
+  assert.equal((await mark(alice, { wifi: observed(south.bssids[0]) })).status, 400, 'Wi-Fi alone cannot mark attendance');
+  assert.equal((await mark(alice, { location: { ...southFix, mocked: true } })).status, 403);
+  assert.match((await mark(alice, { location: { ...southFix, latitude: 13 }, wifi: observed(south.bssids[0]) })).data.error, /away from the office/);
+  assert.equal((await mark(alice, { location: { ...southFix, capturedAt: START - 300001 } })).status, 409);
+  assert.equal(Object.values(f.db.dump()).filter(row => row.action === 'device-integrity' && row.signal === 'mock-location').length, 1);
+
+  f.advance(60000);
+  const locationOnly = await mark(alice, { location: southFix, timestamp: '2026-11-04T01:00:00Z' });
+  assert.equal(locationOnly.status, 200, JSON.stringify(locationOnly.data));
+  assert.equal(locationOnly.data.record.office, 'South');
+  assert.equal(locationOnly.data.record.checkIn, new Date(START + 60000).toISOString());
+  assert.equal(locationOnly.data.record.checkInVerification, 'Verified via Location');
+
+  const nowSouth = f.location({ latitude: south.latitude });
+  const stale = await mark(bob, { location: nowSouth, wifi: { ...observed(south.bssids[0]), observedAt: START } });
+  assert.equal(stale.status, 200, JSON.stringify(stale.data));
+  assert.equal(stale.data.record.checkInVerification, 'Verified via Location', 'stale optional Wi-Fi cannot block attendance or count as extra proof');
+  const checkout = await mark(alice, { kind: 'out', attemptId: 'mark-out', confirmedEarly: true, location: nowSouth, wifi: observed(south.bssids[0]) });
+  assert.equal(checkout.status, 200, JSON.stringify(checkout.data));
+  assert.equal(checkout.data.record.checkOutVerification, 'Verified via Location + Wi-Fi');
+  assert.equal(checkout.data.record.checkInVerification, 'Verified via Location', 'check-out proof must not change check-in proof');
+
+  const history = (await f.request('/workday/history?month=2026-11', alice)).data.days.find(day => day.date === date);
+  assert.equal(history.checkOutVerification, 'Verified via Location + Wi-Fi');
+  const report = (await f.request(`/attendance-report?date=${date}`, admin)).data;
+  const checkIn = report.rows.find(row => row.email === ALICE).checkIns[0];
+  assert.equal(checkIn.checkInVerification, 'Verified via Location');
+  assert.equal(checkIn.checkOutVerification, 'Verified via Location + Wi-Fi');
+  assert.equal(JSON.stringify(report).includes(south.bssids[0]), false, 'reports include proof labels, not raw BSSIDs');
 });
 
 test('HR manages office policy and applies a correction without granting the employee HR privileges', async t => {
