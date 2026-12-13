@@ -26,4 +26,5 @@
     <string name="approval_copy_contact">Copy HR contact</string>
     <string name="approval_contact_copied">HR contact copied. Contact HR using your preferred email app.</string>
     <string name="approval_access_note">An approval request does not mark attendance or start location sharing. Account binding remains in place when you sign out.</string>
+    <string name="approval_not_listed">Ask HR to add your verified email to the active employee directory, then check your approval status again.</string>
 </resources>

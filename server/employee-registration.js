@@ -23,8 +23,8 @@ function registerEmployeeRoutes({ app, db, auth, config, now, interactiveRoute, 
         const [allowedSnap, requestSnap] = await Promise.all([db.collection('AllowedEmails').doc(req.email).get(), db.collection('RegistrationRequests').doc(req.identity.uid).get()]);
         const allowed = data(allowedSnap); const request = data(requestSnap);
         const listed = config.workdayAttendance && !(req.identity.committee || allowed?.uid) ? await findListedEmployee(db, req.email) : null;
-        const approved = (!config.workdayAttendance || req.identity.committee || allowed?.uid || listed) && allowed?.enabled === true && (!allowed.uid || allowed.uid === req.identity.uid);
-        res.json({ approved: Boolean(approved), requireWorkdayProfile: config.workdayAttendance === true, status: approved ? 'approved' : allowed && !allowed.enabled ? 'access-unavailable' : config.workdayAttendance && !listed && !allowed?.uid ? 'not-listed' : request?.status || 'not-requested', requestedName: request?.fullName || '', reason: request?.reason || null });
+        const approved = (!config.workdayAttendance || req.identity.committee || allowed?.uid || (listed && (!listed.uid || listed.uid === req.identity.uid))) && allowed?.enabled === true && (!allowed.uid || allowed.uid === req.identity.uid);
+        res.json({ approved: Boolean(approved), requireWorkdayProfile: config.workdayAttendance === true, status: approved ? 'approved' : allowed && (!allowed.enabled || (allowed.uid && allowed.uid !== req.identity.uid)) ? 'access-unavailable' : config.workdayAttendance && !listed && !allowed?.uid ? 'not-listed' : request?.status || 'not-requested', requestedName: request?.fullName || '', reason: request?.reason || null });
     }));
     app.post('/api/registration/request', applicant, asyncRoute(async (req, res) => {
         limit(`registration:${req.identity.uid}`, 10);

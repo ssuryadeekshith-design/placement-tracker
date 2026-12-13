@@ -323,7 +323,11 @@ export default function HrAttendance({ children }) {
       return { ...selector, sheet: await get(`/register/${selected}`) };
     }
     load().then(data => { if (active) { setView({ tab, month, data }); setError(''); } })
-      .catch(failure => { if (active) setError(problem(failure)); });
+      .catch(failure => {
+        if (!active) return;
+        if ([401, 403].includes(failure.response?.status)) { setView(null); setEdit(null); }
+        setError(problem(failure));
+      });
     return () => { active = false; };
   }, [tab, month, revision]);
 

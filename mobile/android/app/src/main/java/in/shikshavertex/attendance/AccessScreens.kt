@@ -372,6 +372,9 @@ class EmployeeApprovalScreen(context: Context, email: String, private val status
                     if (actionId == EditorInfo.IME_ACTION_DONE) { request?.performClick(); true } else false
                 }
             }
+            EmployeeApprovalState.NOT_LISTED -> {
+                words(R.string.approval_not_listed)
+            }
             EmployeeApprovalState.PENDING -> {
                 val heading = ui.row(); panel.addView(heading)
                 val dot = ui.text("●", 14f, AttendanceUi.AMBER).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }

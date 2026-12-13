@@ -971,9 +971,9 @@ test('the shared HR register preserves evidence and employee data across month r
   assert.equal((await f.request(hr + '/today', alice)).status, 403);
   assert.equal((await f.request(hr + '/export?month=2026-11', alice)).status, 403);
   assert.equal((await f.request(hr + '/register/2026-12', admin)).status, 400);
-  const upload = async (mode, content) => {
+  const upload = async (mode, content, filename = 'employees.csv') => {
     const form = new FormData();
-    form.set('file', new Blob([content]), 'employees.csv');
+    form.set('file', new Blob([content]), filename);
     return fetch(f.url + hr + '/import/' + mode, { method: 'POST', body: form,
       headers: { Authorization: 'Bearer committee', Cookie: admin.cookie } });
   };
@@ -989,6 +989,14 @@ test('the shared HR register preserves evidence and employee data across month r
   assert.equal((await preview.json()).valid, true);
   assert.equal(f.db.dump()['Employees/OPS-001'], undefined);
   assert.equal((await upload('commit', rows)).status, 200);
+  const uploadBook = new ExcelJS.Workbook();
+  const uploadSheet = uploadBook.addWorksheet('Employees');
+  uploadSheet.addRow(headers.trim().split(','));
+  uploadSheet.addRow(['OPS-002', 'Second Operator', 'second.ops@shikshavertex.in', 'Operations', 'Associate', 11.5 / 24]);
+  const excelPreview = await upload('preview', await uploadBook.xlsx.writeBuffer(), 'employees.xlsx');
+  const previewData = await excelPreview.json();
+  assert.equal(previewData.valid, true);
+  assert.equal(previewData.rows[0].shiftStart, '11:30');
 
   const date = '2026-11-04', attendanceId = digest(`workday-${date}:alice`);
   await f.db.collection('AttendanceLogs').doc(attendanceId).set({ uid: 'alice', employeeId: 'SV997', eventId: `workday-${date}`, email: ALICE, workDate: date,

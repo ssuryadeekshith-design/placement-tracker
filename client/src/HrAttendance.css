@@ -30,6 +30,8 @@
 .hr-tabs button[aria-current] { color: var(--hr-blue); background: var(--hr-tint); }
 .hr-section-title, .hr-panel-heading, .hr-toolbar, .hr-actions, .hr-month-control { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .hr-section-title, .hr-panel-heading { justify-content: space-between; }
+.hr-month-control { flex-wrap: nowrap; gap: 6px; }
+.hr-month-control select { width: auto; min-width: 9rem; }
 .hr-section-title p { color: var(--hr-faint); margin-top: 4px; font-size: 14px; }
 .hr-metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 11px; }
 .hr-metric, .hr-panel { background: var(--hr-surface); border: 1px solid var(--hr-edge); border-radius: 15px; min-width: 0; }

@@ -11,7 +11,11 @@ const {
 
 const data = snapshot => snapshot.exists ? snapshot.data() : null;
 const employeeIdValid = id => typeof id === 'string' && /^[A-Z0-9][A-Z0-9_-]{0,31}$/.test(id);
-const companyEmail = email => /^[a-z0-9.!#$%&'*+_=`{|}~^?+-]+@shikshavertex\.in$/.test(email) && email.length <= 254;
+const companyEmail = email => {
+    const [mailbox, domain, extra] = email.split('@');
+    return domain === 'shikshavertex.in' && !extra && mailbox.length <= 64 &&
+        /^[a-z0-9!#$%&'*+_=`{|}~^?+-]+(?:\.[a-z0-9!#$%&'*+_=`{|}~^?+-]+)*$/.test(mailbox);
+};
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 0, parts: 2 } }).single('file');
 const headers = ['employee id', 'name', 'email', 'department', 'designation', 'shift start'];
 const clock = value => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
@@ -96,7 +100,7 @@ function validateRows(rows, existing, { importing = false } = {}) {
         const errors = [];
         if (!employeeIdValid(employeeId)) errors.push('Use a valid employee ID.');
         if (fullName.length < 2 || fullName.length > 120) errors.push('Name must have 2–120 characters.');
-        if ((!companyEmail(email) && (email || importing || active)) || (email && email.startsWith('.')) || email.includes('..')) errors.push('Enter a valid @shikshavertex.in email.');
+        if (!companyEmail(email) && (email || importing || active)) errors.push('Enter a valid @shikshavertex.in email.');
         if (department.length > 120 || designation.length > 120) errors.push('Department and designation can have up to 120 characters.');
         if (shiftStart !== null && !clock(shiftStart)) errors.push('Use a valid shift start time.');
         if (typeof active !== 'boolean') errors.push('Choose Active or Inactive.');
@@ -124,7 +128,7 @@ function registerHrAttendance({ app, db, config, now, route, committee, asyncRou
     const actor = req => req.user.fullName || req.email;
     const today = () => indiaDate(now());
     function validMonth(month) {
-        if (!dateValid(`${month}-01`) || month > monthOf(today())) throw new HttpError(400, 'Choose a month up through the current month.');
+        if (typeof month !== 'string' || !dateValid(`${month}-01`) || month > monthOf(today())) throw new HttpError(400, 'Choose a month up through the current month.');
         return month;
     }
 
@@ -194,9 +198,11 @@ function registerHrAttendance({ app, db, config, now, route, committee, asyncRou
 
     async function saveEmployees(req, rows, mode) {
         const day = today(), month = monthOf(day);
+        await register.catchUp();
         await register.initialize(month);
-        register.onOpen();
         return db.runTransaction(async tx => {
+            const rosterVersion = db.collection('System').doc('employee-roster');
+            await tx.get(rosterVersion);
             const existing = entries(await tx.get(directory));
             const checked = validateRows(rows, existing, { importing: mode === 'import' });
             if (checked.some(row => row.errors.length)) throw new HttpError(409, checked.find(row => row.errors.length).errors.join(' '));
@@ -229,6 +235,7 @@ function registerHrAttendance({ app, db, config, now, route, committee, asyncRou
                     }
                 }
             }
+            tx.set(rosterVersion, { updatedAt: new Date(now()).toISOString() });
             markMonthChanged(tx, db, day);
             return { saved: checked.length };
         });
@@ -294,6 +301,7 @@ function registerHrAttendance({ app, db, config, now, route, committee, asyncRou
             !Array.isArray(workDays) || !workDays.length || !workDays.every(day => Number.isInteger(day) && day >= 0 && day <= 6)) {
             throw new HttpError(400, 'Choose valid holiday dates and at least one workday.');
         }
+        await register.catchUp();
         await register.initialize(monthOf(day));
         await db.runTransaction(async tx => {
             const before = data(await tx.get(settings)) || defaults(config);

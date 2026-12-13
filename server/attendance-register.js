@@ -100,7 +100,8 @@ function indexLogs(snapshot, directory) {
         if (!id) continue;
         const key = `${log.workDate}-${id}`;
         const existing = byDay.get(key);
-        if (!existing || Date.parse(log.timestamp) < Date.parse(existing.timestamp)) byDay.set(key, log);
+        const existingTime = existing?.timestamp ? Date.parse(existing.timestamp) : Infinity;
+        if (!existing || Date.parse(log.timestamp) < existingTime) byDay.set(key, log);
     }
     return byDay;
 }
@@ -121,14 +122,19 @@ function createAttendanceRegister({ db, now }) {
             const current = data(await tx.get(ref));
             if (current?.initializedAt) return current;
             const [employees, settings] = await Promise.all([tx.get(directory), tx.get(policies)]);
+            const members = employees.docs.map(doc => employeeImage({ ...doc.data(), employeeId: doc.id })).filter(employee => monthMember(employee, dates));
+            const withoutPhoto = members.filter(employee => employee.uid && !employee.photo);
+            if (withoutPhoto.length) {
+                const profiles = await tx.getAll(...withoutPhoto.map(employee => db.collection('Users').doc(employee.uid)));
+                profiles.forEach((snapshot, index) => {
+                    withoutPhoto[index].photo = data(snapshot)?.attendancePhoto || null;
+                });
+            }
             const schedule = scheduleOf(data(settings));
             const record = { month, title: titleOf(month), initializedAt: iso(now()), status: 'Open',
                 version: current?.version || randomUUID(), schedule };
             tx.set(ref, record);
-            for (const doc of employees.docs) {
-                const employee = employeeImage({ ...doc.data(), employeeId: doc.id });
-                if (monthMember(employee, dates)) tx.set(ref.collection('Roster').doc(doc.id), employee);
-            }
+            for (const employee of members) tx.set(ref.collection('Roster').doc(employee.employeeId), employee);
             return record;
         });
     }
@@ -147,7 +153,7 @@ function createAttendanceRegister({ db, now }) {
         const closed = month < monthOf(today);
         if (!closed) {
             for (const employee of currentDirectory.values()) {
-                if (monthMember(employee, dates)) memberList.set(employee.employeeId, employee);
+                if (monthMember(employee, dates)) memberList.set(employee.employeeId, { ...employee, photo: employee.photo ?? memberList.get(employee.employeeId)?.photo ?? null });
             }
         }
         const attendance = indexLogs(logs, [...memberList.values(), ...currentDirectory.values()]);
@@ -223,8 +229,12 @@ function createAttendanceRegister({ db, now }) {
         return sync;
     }
 
+    async function catchUp() {
+        if (syncedDay !== indiaDate(now())) await synchronize();
+    }
+
     function onOpen() {
-        if (syncedDay !== indiaDate(now())) void synchronize().catch(() => console.error('Monthly attendance rollover will retry.'));
+        void catchUp().catch(() => console.error('Monthly attendance rollover will retry.'));
     }
 
     async function download(month) {
@@ -246,7 +256,7 @@ function createAttendanceRegister({ db, now }) {
         return published.docs.filter(doc => !acknowledged.has(doc.id)).map(doc => doc.data());
     }
 
-    return { register, close, initialize, synchronize, onOpen, download, notices };
+    return { register, close, initialize, synchronize, catchUp, onOpen, download, notices };
 }
 
 module.exports = { createAttendanceRegister, dateValid, datesOf, monthOf, stepMonth, cellRef, monthRef, markMonthChanged,

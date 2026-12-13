@@ -21,7 +21,7 @@ const tokens={hr:{uid:'hr',email:emails.hr,email_verified:true,committee:true},n
 const fixtureAuth=now=>({verifyIdToken:async(token,revoked)=>{if(!revoked||!tokens[token])throw Error('Bad fixture identity');return {auth_time:Math.floor(now()/1000)-120,...tokens[token]}},getUser:async uid=>({uid,email:emails[uid],emailVerified:true,customClaims:{}}),getUsers:async ids=>({users:ids.map(({uid})=>({uid,email:emails[uid],emailVerified:true})),notFound:[]})});
 const app=createApp({db,config,auth:fixtureAuth(Date.now)});
 function mountFixture(app) {
-app.use(express.static(tmp+'/dist'));app.use(express.static(root+'/client/public',{index:false}));app.get('/fonts/inter.ttf',(_,res)=>res.sendFile(root+'/client/public/fonts/inter.ttf'));app.get('/',(_,res)=>res.send('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>@font-face{font-family:Inter;src:url(/fonts/inter.ttf);font-weight:100 900}body{padding-top:32px}#fixture{position:fixed;top:0;left:0;right:0;z-index:10000;background:#1e1b4b;color:white;font:12px Inter;padding:8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style></head><body><div id="fixture">Integration fixture · Sample data · Full React app + in-memory Express backend · Firebase provider simulated</div><div id="root"></div><script src="/app.js"></script></body></html>'));
+app.use(express.static(tmp+'/dist'));app.use(express.static(root+'/client/public',{index:false}));app.get('/fonts/inter.ttf',(_,res)=>res.sendFile(root+'/client/public/fonts/inter.ttf'));app.get(['/', '/hr-mobile'],(_,res)=>res.send('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>@font-face{font-family:Inter;src:url(/fonts/inter.ttf);font-weight:100 900}body{padding-top:32px}#fixture{position:fixed;top:0;left:0;right:0;z-index:10000;background:#1e1b4b;color:white;font:12px Inter;padding:8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style></head><body><div id="fixture">Integration fixture · Sample data · Full React app + in-memory Express backend · Firebase provider simulated</div><div id="root"></div><script src="/app.js"></script></body></html>'));
 }
 mountFixture(app);
 let server,workdayServer,chrome,ws,id=0, session;const pending=new Map();
@@ -132,7 +132,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  const workdayApp=createApp({db,config:workdayConfig,now:()=>workdayTime,auth:fixtureAuth(()=>workdayTime)});
  mountFixture(workdayApp);
  workdayServer=workdayApp.listen(0,'127.0.0.1');await new Promise(resolve=>workdayServer.once('listening',resolve));
- await open('hr',workdayServer);
+ const hrWorkday=await open('hr',workdayServer,`Object.defineProperty(document,'hidden',{get:()=>false})`);
  await until(`document.querySelector('.hr-metrics')?.innerText.includes('Total employees')`);
  await click('Register');
  await until(`document.querySelector('.hr-grid')?.innerText.includes('New Employee')`);
@@ -155,6 +155,8 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await evaluate(`[...document.querySelectorAll('.hr-cell')].find(button=>button.getAttribute('aria-label').startsWith('Test Operations, ${date}')).click()`);
  await click('Mark as Half Day'); await value('dialog textarea','Left early');
  await click('Save attendance status'); await until(`[...document.querySelectorAll('.hr-cell')].some(button=>button.getAttribute('aria-label').startsWith('Test Operations, ${date}, Half Day, edited'))`);
+ await click('Today');
+ await until(`document.querySelector('.hr-today-lists')?.innerText.includes('Test Operations')`);
 
  await open('newbie',workdayServer);
  await until(`document.querySelector('.workday-home')?.innerText.includes('registered phone')`);
@@ -173,7 +175,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
        wifi:input.kind==='out' ? {transport:'wifi',bssid:'24:89:c1:08:7a:41',observedAt:window.fixtureClock} : undefined,
        location:{latitude:${config.venue.latitude}+(window.fixtureOffsite ? 0.5 : 0),longitude:${config.venue.longitude},accuracyMeters:5,capturedAt:window.fixtureClock}});
    }}}};`;
- await open('newbie',workdayServer,fixtureBridge);
+ const employeeWorkday=await open('newbie',workdayServer,fixtureBridge);
  await until(`document.querySelector('.workday-primary')`);
  await mobile('daily-attendance-ready');
  await click('Got it');
@@ -184,6 +186,9 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await until(`document.querySelector('.workday-result')?.innerText.includes('Check-in: Verified via Location')`);
  await assert(`!document.querySelector('.workday-result')?.innerText.includes('Location + Wi-Fi')`,'No Wi-Fi proof was captured at check-in');
  await mobile('daily-attendance-saved');
+ session=hrWorkday;
+ await until(`document.querySelector('.hr-today-lists section:first-child ul')?.innerText.includes('New Employee')`);
+ session=employeeWorkday;
  workdayTime+=60000;await evaluate(`window.fixtureClock=${workdayTime}`);
  await click('Mark check-out');await until(`window.checkoutAlerted && document.querySelector('[role=alertdialog]')`);
  await click('Cancel');
@@ -193,5 +198,26 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await assert(`document.querySelector('.workday-result')?.innerText.includes('Check-out: Verified via Location + Wi-Fi')`,'Approved optional Wi-Fi proof was not shown at check-out');
  await click('History');await until(`document.querySelector('.workday-table tbody')?.innerText.includes('0h 1m')`);
  await click('Calendar');await mobile('daily-attendance-calendar');
- console.log('Full-app integration passed: private HR file import with explicit confirmation and no login grant, workspace opens without a location gate, browser check-in blocked, offsite native fixture rejected, matching location/connection fixture accepted, real API/session cookies, unapproved request -> explicit HR profile approval -> employee check-in -> personal history, shared report/session/member-list refresh with filters preserved, immutable duplicate override, saved manual audit, HR half-day amendment with immutable timestamp and operator audit, help-chat mobile layouts, verified sign-in metadata and HR-only audited deletion, empty movement evidence, viewer-only controls/revocation, sign-out binding, and the daily workday’s per-office Wi-Fi toggle, location-only check-in, optional Wi-Fi proof at check-out, early check-out confirmation, worked hours, and responsive history. Firebase Auth is a local provider fixture; biometrics are disabled only in this in-memory test, and native location/connection evidence is synthetic. This does not validate physical phone sensors. No real emails, Firebase or employee records changed.');
+ const androidUrl='http://127.0.0.1:'+workdayServer.address().port+'/hr-mobile';
+ async function openAndroidHr(embeddedSession, token) {
+   session=embeddedSession;
+   await send('Page.addScriptToEvaluateOnNewDocument',{source:`
+     if(location.pathname==='/hr-mobile') addEventListener('load',()=>{
+       const channel=new MessageChannel();
+       channel.port1.onmessage=({data})=>{
+         const request=JSON.parse(data);
+         channel.port1.postMessage(JSON.stringify({id:request.id,value:${JSON.stringify(token)}}));
+       };
+       window.postMessage('shikshavertex-hr',location.origin,[channel.port2]);
+     });
+   `});
+   await send('Page.navigate',{url:androidUrl});
+ }
+ await openAndroidHr(hrWorkday,'hr');
+ await until(`document.querySelector('.hr-mobile-header') && document.querySelector('.hr-today-lists')?.innerText.includes('New Employee')`);
+ await mobile('hr-embedded');
+ await openAndroidHr(employeeWorkday,'newbie');
+ await until(`document.querySelector('[role=alert]')?.innerText.includes('HR access is required')`);
+ await assert(`!document.querySelector('.hr-tabs')`,'Embedded employee session displayed the HR workspace');
+ console.log('Full-app integration passed: private HR file import with explicit confirmation and no login grant, workspace opens without a location gate, browser check-in blocked, offsite native fixture rejected, matching location/connection fixture accepted, real API/session cookies, unapproved request -> explicit HR profile approval -> employee check-in -> personal history, shared report/session/member-list refresh with filters preserved, immutable duplicate override, saved manual audit, HR half-day amendment with immutable timestamp and operator audit, help-chat mobile layouts, verified sign-in metadata and HR-only audited deletion, empty movement evidence, viewer-only controls/revocation, sign-out binding, and the daily workday’s per-office Wi-Fi toggle, location-only check-in, optional Wi-Fi proof at check-out, early check-out confirmation, worked hours, responsive history, and the HR grid, roster edits, audited cell changes, and live arrival updates. Firebase Auth is a local provider fixture; biometrics are disabled only in this in-memory test, and native location/connection evidence is synthetic. This does not validate physical phone sensors. No real emails, Firebase or employee records changed.');
 }catch(e){console.error(e.stack||e);if(ws&&session)try{console.error('Fixture page:',await evaluate('document.body.innerText.slice(0,5000)'))}catch{}process.exitCode=1}finally{if(ws)ws.close();if(chrome)chrome.kill('SIGTERM');for(const listener of [server,workdayServer])if(listener){listener.close();listener.closeAllConnections();}}})();

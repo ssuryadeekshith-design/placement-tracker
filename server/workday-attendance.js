@@ -116,12 +116,13 @@ function workdayVerification(log) {
     };
 }
 
-function publicRecord(log) {
-    if (!log) return null;
+function publicRecord(log, status) {
+    if (!log && !status) return null;
+    log ??= {};
     const departureTime = log.departureTime || null;
     return { checkIn: log.timestamp || null, checkOut: departureTime, signedInAt: log.signedInAt || null,
         workedSeconds: log.workedSeconds ?? durationSeconds(log.timestamp, departureTime),
-        status: log.dayStatus || (log.halfDayLeave ? 'Leave' : 'Present'), halfDayLeave: log.halfDayLeave || null,
+        status: status || log.dayStatus || (log.halfDayLeave ? 'Leave' : 'Present'), halfDayLeave: log.halfDayLeave || null,
         office: log.officeName || null, ...workdayVerification(log) };
 }
 
@@ -175,8 +176,12 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
     app.get('/api/workday/today', ...route, asyncRoute(async (req, res) => {
         app.locals.attendanceRegister?.onOpen();
         const time = now(), date = indiaDate(time), uid = req.identity.uid;
-        const [policy, record, user] = await Promise.all([settings(), logRef(uid, date).get(), db.collection('Users').doc(uid).get()]);
-        res.json({ date, serverTime: time, record: publicRecord(data(record)), photo: data(user)?.attendancePhoto || null,
+        const employeeId = req.user.employeeId;
+        const [policy, record, user, override] = await Promise.all([
+            settings(), logRef(uid, date).get(), db.collection('Users').doc(uid).get(),
+            employeeId ? cellRef(db, employeeId, date).get() : null,
+        ]);
+        res.json({ date, serverTime: time, record: publicRecord(data(record), override?.data()?.status), photo: data(user)?.attendancePhoto || null,
             shiftStart: policy.shiftStart, shiftEnd: policy.shiftEnd, holiday: policy.holidays.includes(date),
             offices: policy.offices.map(({ allowedIps, ...office }) => office) });
     }));
@@ -223,20 +228,23 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
         }
         const ref = logRef(uid, date), event = db.collection('Events').doc(eventId(date));
         const result = await db.runTransaction(async tx => {
-            const [phone, record, schedule, existingEvent, approved, employee] = await Promise.all([
+            const [phone, record, schedule, existingEvent, approved, employee, override] = await Promise.all([
                 tx.get(phoneRef(uid)), tx.get(ref), tx.get(settingsRef), tx.get(event), tx.get(db.collection('AllowedEmails').doc(req.email)),
                 req.user.employeeId ? tx.get(db.collection('Employees').doc(req.user.employeeId)) : null,
+                req.user.employeeId ? tx.get(cellRef(db, req.user.employeeId, date)) : null,
             ]);
             assertPhone(data(phone), hash);
             if (approved.data()?.enabled !== true || approved.data()?.uid !== uid) throw new HttpError(403, 'Your attendance access has been revoked.');
             if (employee?.exists && employee.data().active !== true) throw new HttpError(403, 'This employee is inactive. Contact HR.');
+            const status = override?.data()?.status;
             const existing = data(record);
-            if (existing?.[kind === 'in' ? 'checkInAttemptId' : 'checkOutAttemptId'] === attemptId) return existing;
+            if (kind === 'in' && status === 'Leave' && !existing?.timestamp) throw new HttpError(409, 'HR has recorded leave for this day.');
+            if (existing?.[kind === 'in' ? 'checkInAttemptId' : 'checkOutAttemptId'] === attemptId) return publicRecord(existing, status);
             const time = now();
             if (date !== indiaDate(time)) throw new HttpError(409, 'This attempt is for a previous day. Send a correction request to HR.');
-            if (existing && kind === 'in') return existing;
+            if (existing && kind === 'in') return publicRecord(existing, status);
             if (kind === 'out' && !existing?.timestamp) throw new HttpError(409, 'Mark check-in before checking out.');
-            if (kind === 'out' && existing.departureTime) return existing;
+            if (kind === 'out' && existing.departureTime) return publicRecord(existing, status);
             const policy = policyFrom(schedule);
             if (kind === 'out' && officeTime(time) >= '11:00' && officeTime(time) < '20:00' && confirmedEarly !== true) {
                 const error = new HttpError(409, 'Confirm early check-out to continue.');
@@ -251,7 +259,7 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
                     checkoutOfficeId: office.id, checkoutDistanceMeters: fix.distanceMeters, checkoutVerifiedAt: departureTime, checkoutWifi: wifiProof };
                 tx.update(ref, update);
                 markMonthChanged(tx, db, date);
-                return { ...existing, ...update };
+                return publicRecord({ ...existing, ...update }, status);
             }
             const authTime = req.identity.auth_time;
             if (!Number.isSafeInteger(authTime) || authTime <= 0 || authTime > time / 1000 + 5) throw new HttpError(401, 'Sign in again to confirm your sign-in time.');
@@ -262,9 +270,9 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
             if (!existingEvent.exists) tx.create(event, { date, title: 'Daily attendance', checkInOpen: false, isMandatory: true });
             tx.create(ref, next);
             markMonthChanged(tx, db, date);
-            return next;
+            return publicRecord(next, status);
         });
-        res.json({ record: publicRecord(result), serverTime: now() });
+        res.json({ record: result, serverTime: now() });
     }));
     app.get('/api/workday/history', ...route, asyncRoute(async (req, res) => {
         const { month } = req.query;
