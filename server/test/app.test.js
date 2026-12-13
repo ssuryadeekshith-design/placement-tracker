@@ -876,3 +876,23 @@ test('HR manages office policy and applies a correction without granting the emp
   assert.equal(history.days.find(day => day.date === '2026-11-03').status, 'Holiday');
   assert.equal(history.days.find(day => day.date === '2026-11-04').workedSeconds, 7200);
 });
+
+test('daily registration checks the roster ID and moves the photo into the employee’s private profile on approval', async t => {
+  const f = await fixture(t, { 'Employees/SV001': { ...employeeRoster[0], active: true }, 'Employees/SV002': { ...employeeRoster[1], active: true } }, {}, { required: false }, { workdayAttendance: true });
+  const body = { fullName: employeeRoster[0].fullName, employeeId: 'SV001', photo: 'data:image/jpeg;base64,/9j/2Q==' };
+  assert.equal((await f.request('/registration/request', { token: 'hire', body: { ...body, employeeId: '' } })).status, 400);
+  assert.equal((await f.request('/registration/request', { token: 'hire', body })).status, 200);
+  const cookie = (await f.session('committee')).cookie;
+  const admins = { token: 'committee', cookie };
+  const pending = await f.request('/registration-requests', admins);
+  assert.equal(pending.data[0].claimedEmployeeId, 'SV001');
+  assert.equal(pending.data[0].attendancePhoto, undefined);
+  const approve = employeeId => f.request('/registration-requests/hire/approve', { ...admins, body: { employeeId } });
+  assert.equal((await approve('SV002')).status, 409);
+  assert.equal((await approve('SV001')).status, 200);
+  const employeeCookie = (await f.session('hire')).cookie;
+  const today = await f.request('/workday/today', { token: 'hire', cookie: employeeCookie });
+  assert.equal(today.data.photo, body.photo);
+  const other = await f.request('/workday/today', admins);
+  assert.equal(other.data.photo, null);
+});
