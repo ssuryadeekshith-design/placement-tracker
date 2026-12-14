@@ -18,7 +18,7 @@ disabled. An Android APK cannot be installed on an iPhone.
    identifier `in.shikshavertex.attendance` with that team. Keep both
    **Associated Domains** and **Access WiFi Information** capabilities enabled.
    The app does not store or automatically enter the office network password.
-4. In Render → Placement Tracker → Environment, add `IOS_APP_IDS` with
+4. In Render → your Shikshavertex Attendance service → Environment, add `IOS_APP_IDS` with
    `YOUR10CHARTEAMID.in.shikshavertex.attendance`, using the real Apple Team ID.
    Multiple authorized app IDs may be comma-separated. Save and redeploy.
    Confirm `https://placement-tracker-lyjf.onrender.com/.well-known/apple-app-site-association`

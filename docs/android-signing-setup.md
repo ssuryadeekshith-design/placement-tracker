@@ -35,7 +35,7 @@ Copy the script's **Public SHA256** line to the assistant. No private signing fi
 
 ## 4. Match the hosted certificate before installing
 
-On Render → Placement Tracker → Environment, the existing `ANDROID_SHA256_CERT_FINGERPRINTS` needs to include the new confirmed fingerprint. It supports a comma-separated list, so preserve other approved certificates during the migration. Downloading `render-passkeys.env` or changing code alone does not change an existing Render environment override.
+On Render → your Shikshavertex Attendance service → Environment, the existing `ANDROID_SHA256_CERT_FINGERPRINTS` needs to include the new confirmed fingerprint. It supports a comma-separated list, so preserve other approved certificates during the migration. Downloading `render-passkeys.env` or changing code alone does not change an existing Render environment override.
 
 The expected RP is `placement-tracker-lyjf.onrender.com`; its HTTPS `/.well-known/assetlinks.json` must list package `in.shikshavertex.attendance` and the new certificate, and the backend derives the matching Android WebAuthn origin. The agent can verify the public association after the owner updates Render, but this session has no Render management credential.
 

@@ -72,7 +72,7 @@ function loadConfig(env = process.env) {
             required: true,
             configured: Boolean(rpID && (webOrigins.length || androidOrigins.length)),
             rpID, expectedOrigins: [...webOrigins, ...androidOrigins],
-            rpName: 'Shiksha Vertex Attendance'
+            rpName: 'Shikshavertex Attendance'
         },
         android: { appId: androidAppId, fingerprints },
         ios: { appIds: [...new Set(iosAppIds)] },
