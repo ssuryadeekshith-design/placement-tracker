@@ -140,6 +140,19 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await db.collection('GuidedTourProgress').doc('newbie').delete();
  const tourLayer = 'document.querySelector(".tour-layer")';
  const guideStep = title => until(`document.querySelector('#guided-tour-title')?.innerText===${JSON.stringify(title)} && document.querySelector('.tour-highlight')`);
+ const spotlight = async (step, selector) => {
+   const target = JSON.stringify(selector);
+   const isAligned = `(()=>{const highlight=document.querySelector('[data-highlight-step="${step}"]'), anchor=document.querySelector(${target});
+     if(!highlight||!anchor)return false;
+     const h=highlight.getBoundingClientRect(), a=anchor.getBoundingClientRect();
+     const x=a.left+a.width/2, y=a.top+a.height/2;
+     return h.width>0 && h.height>0 && x>=h.left && x<=h.right && y>=h.top && y<=h.bottom;})()`;
+   await until(isAligned);
+   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+   await until(isAligned);
+   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
+   await until(isAligned);
+ };
  const waitProgress = async (uid, status, step) => {
    for(let i=0;i<75;i++){
      const progress=db.dump()['GuidedTourProgress/'+uid];
@@ -155,10 +168,18 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await click('HR Control');
  await until(`document.querySelector('.hr-metrics')?.innerText.includes('Total employees')`);
  await guideStep('Today’s attendance');
+ await spotlight('today', 'button[data-tour=hr-today]');
  await assert(`document.activeElement?.id==='guided-tour-title'`,'The first tour step did not receive keyboard focus');
  await assert(`document.querySelector('.tour-count').innerText.endsWith('1 of 7')`,'HR tour has the wrong initial step count');
- for(const title of ['Attendance totals','Monthly register','Review or edit a day','Select a month','Download Excel','Employee directory']){
+ for(const [title,step,selector] of [
+   ['Attendance totals','summary','.hr-metrics'],
+   ['Monthly register','register','button[data-tour=hr-register]'],
+   ['Review or edit a day','cell','button[data-tour=hr-cell]'],
+   ['Select a month','month','select[data-tour=hr-month]'],
+   ['Download Excel','export','button[data-tour=hr-export]'],
+   ['Employee directory','employees','button[data-tour=hr-employees]']]){
    await click('Next',tourLayer);await guideStep(title);
+   await spotlight(step,selector);
    if(title==='Review or edit a day'){
      await assert(`document.querySelector('.hr-grid') && document.querySelector('.hr-tabs [aria-current=page]').innerText==='Register'`,'Tour did not navigate to the actual register');
      await shot('hr-tour');await mobile('hr-tour');
@@ -206,12 +227,14 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await open('newbie',workdayServer);
  await until(`document.querySelector('.workday-home')?.innerText.includes('registered phone')`);
  await guideStep('Your profile');
+ await spotlight('profile','[data-tour=employee-profile]');
  await assert(`document.querySelector('#guided-tour-copy').innerText==='Confirm your name and work email.' && document.querySelector('.tour-count').innerText.endsWith('1 of 7')`,'Employee tour did not receive the HR copy or the full main tour');
  await click('Next',tourLayer);await guideStep('Add a profile photo');
  await click('Next',tourLayer);await guideStep('Set up biometrics');
  await click('Next',tourLayer);await guideStep('Mark attendance');
  await assert(`document.querySelector('#guided-tour-copy').innerText.includes('registered phone') && !document.querySelector('.workday-primary')`,'Regular browser suggests it can mark attendance');
  await click('Next',tourLayer);await guideStep('Attendance confirmation');
+ await spotlight('confirmation','[data-tour=employee-confirmation]');
  await assert(`document.querySelector('.tour-example')?.textContent.includes('Example') && !document.querySelector('.workday-result')`,'Confirmation is not a clearly marked example');
  await waitProgress('newbie','in-progress','confirmation');
  await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))`);
@@ -236,6 +259,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await until(`document.querySelector('.tour-dock')?.innerText.includes('Resume tour') && !document.querySelector('.tour-layer')`);
  await click('Resume tour');await guideStep('Attendance confirmation');
  await click('Back',tourLayer);await guideStep('Mark attendance');
+ await spotlight('check-in','button[data-tour=employee-mark]');
  await assert(`!document.querySelector('#guided-tour-copy').innerText.includes('Wi-Fi')`,'Location-only office showed a Wi-Fi prerequisite');
  await shot('employee-tour');await mobile('employee-tour');
  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'dark'},{name:'prefers-reduced-motion',value:'reduce'}]});
@@ -271,7 +295,12 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await until(`document.querySelector('.tour-dock [aria-label="Open guided tour"]')`);
  await evaluate(`document.querySelector('.tour-dock [aria-label="Open guided tour"]').click()`);
  await guideStep('Attendance confirmation');
+ await spotlight('confirmation','[data-tour=employee-confirmation][data-tour-example=false]');
  await assert(`!document.querySelector('.tour-example') && document.querySelector('.workday-result')`,'Completed day should show the real receipt');
+ await click('Next',tourLayer);await guideStep('Attendance history');
+ await spotlight('history','button[data-tour=employee-history]');
+ await click('Next',tourLayer);await guideStep('Replay this guide');
+ await spotlight('help','button[data-tour=tour-dock]');
  await click('Skip tour',tourLayer);
  await waitProgress('newbie','skipped');
  const androidUrl='http://127.0.0.1:'+workdayServer.address().port+'/hr-mobile';
@@ -287,10 +316,14 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
        window.postMessage('shikshavertex-hr',location.origin,[channel.port2]);
      });
    `});
-   await send('Page.navigate',{url:androidUrl});
+   await send('Page.navigate',{url:androidUrl+'?tour=replay'});
  }
  await openAndroidHr(hrWorkday,'hr');
  await until(`document.querySelector('.hr-mobile-header') && document.querySelector('.hr-today-lists')?.innerText.includes('New Employee')`);
+ await guideStep('Today’s attendance');
+ await spotlight('today','button[data-tour=hr-today]');
+ await click('Next',tourLayer);await guideStep('Attendance totals');
+ await spotlight('summary','.hr-metrics');
  await mobile('hr-embedded');
  await openAndroidHr(employeeWorkday,'newbie');
  await until(`document.querySelector('[role=alert]')?.innerText.includes('Live attendance access is required')`);

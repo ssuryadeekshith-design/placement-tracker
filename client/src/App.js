@@ -316,8 +316,9 @@ function AndroidHr() {
     }).catch(error => setError(messageFor(error)));
   }, []);
   const launch = action => hrNative(action).catch(error => setError(messageFor(error)));
-  return <GuidedTour key={access?.uid || 'android-access'} user={access} workday><main className="workspace-main">
-    <div className="hr-mobile-header"><strong>Shikshavertex · HR</strong><button className="secondary" type="button" onClick={() => launch('signOut')}>Sign out</button></div>
+  const replayOnOpen = new URLSearchParams(window.location.search).get('tour') === 'replay';
+  return <GuidedTour key={access?.uid || 'android-access'} user={access} workday replayOnOpen={replayOnOpen}><main className="workspace-main">
+    <div className="hr-mobile-header"><strong>Shikshavertex · HR</strong><ReplayTourButton label="Replay HR tour" /><button className="secondary" type="button" onClick={() => launch('signOut')}>Sign out</button></div>
     {error && <p className="alert error" role="alert">{error}</p>}
     {access ? <HrAttendance><WorkdayAdmin settingsOnly />
       <details className="hr-panel hr-import"><summary data-tour="hr-approvals">Registration approvals</summary><EmployeeAdministration /></details>

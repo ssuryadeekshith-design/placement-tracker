@@ -476,10 +476,9 @@ class MainActivity : FragmentActivity() {
                 if (pdf) pdfDownload.launch("attendance-$month.pdf") else csvDownload.launch("attendance-$month.csv")
             },
             onSignOut = { WorkdayReminder.cancel(this); signOutAccount() },
-            onHrControl = if (session != null && canOpenLiveAttendance(employee)) ({
-                runAction { if (legacy == null) openHrWorkspace(employee) else renderDashboard(legacyControls = true) }
+            onHrControl = if (session != null && canOpenLiveAttendance(employee)) ({ replay ->
+                runAction { if (legacy == null) openHrWorkspace(employee, replay) else renderDashboard(legacyControls = true, replayHrTour = replay) }
             }) else null,
-            hrGuideAvailable = canOpenLiveAttendance(employee),
             verifyCheckIn = { request, network ->
                 verifyAttendanceBiometrics { api.workday("/passkey/options", "POST", request, network) }
             },
@@ -512,7 +511,7 @@ class MainActivity : FragmentActivity() {
             throw error
         }
     }
-    private fun openHrWorkspace(employee: JSONObject) {
+    private fun openHrWorkspace(employee: JSONObject, replayTour: Boolean) {
         if (hrWorkspace != null) return
         check(canOpenLiveAttendance(employee)) { "Live attendance access is required." }
         dailyScreen = null; dashboardScreen = null; viewerScreen = null
@@ -526,24 +525,19 @@ class MainActivity : FragmentActivity() {
             },
             saveExport = ::saveExcel,
             personal = personal,
-            signOut = ::signOutAccount)
+            signOut = ::signOutAccount, replayTour = replayTour)
         hrWorkspace = workspace
         val ui = AttendanceUi(this)
         val body = ui.column().apply { setBackgroundColor(AttendanceUi.CANVAS) }
         val host = android.widget.FrameLayout(this).apply { addView(body, android.widget.FrameLayout.LayoutParams(-1, -1)) }
-        val guide = GuidedTour(this, api, employee.getString("uid"), host, findAnchor = { null }, navigate = {},
-            wifiRequired = { false }, hasReceipt = { false }, canStart = { false }, role = "hr", showDock = false, standalone = true)
-        val toolbar = ui.row()
-        body.addView(toolbar)
-        ui.button(toolbar, "My attendance", action = personal).layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        ui.button(toolbar, "Replay HR tour") { guide.open(replay = true) }.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        ui.button(body, "My attendance", action = personal)
         body.addView(workspace.view, LinearLayout.LayoutParams(-1, 0, 1f))
         mountDesigned(host, {}, { value ->
             if (value.isNotBlank()) android.widget.Toast.makeText(this, value, android.widget.Toast.LENGTH_LONG).show()
         }, keepHrWorkspace = true)
     }
 
-    private suspend fun renderDashboard(celebrateEventId: String = "", legacyControls: Boolean = false) {
+    private suspend fun renderDashboard(celebrateEventId: String = "", legacyControls: Boolean = false, replayHrTour: Boolean = false) {
         if (!appAvailable) return
         val employee = session?.optJSONObject("user") ?: return
         if (dashboardScreen == null && viewerScreen == null) showDesignLoading(if (employee.optString("role") == "attendance-viewer") "Loading attendance records" else "Loading my attendance")
@@ -631,6 +625,7 @@ class MainActivity : FragmentActivity() {
         screen.guidedTour = tour
         content.addView(tour.dock, LinearLayout.LayoutParams(-1, -2))
         mountDesigned(host, screen::setBusy, screen::showMessage, screen::showNotice)
+        if (replayHrTour) host.post { tour.open(replay = true) }
     }
     private fun officeConnectionObserved(record: JSONObject): Boolean = record.optJSONObject("wifi")?.let {
         it.optString("ssid") == WifiRule.REQUIRED_SSID && it.optString("verification") in setOf("native-client-observation", "native-observation-and-request-ip")
