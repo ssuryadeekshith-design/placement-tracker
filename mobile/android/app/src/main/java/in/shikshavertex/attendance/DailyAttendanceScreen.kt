@@ -81,6 +81,12 @@ class DailyAttendanceScreen(
     private var uploadingPhoto = false
     private var retryPhoto: (() -> Unit)? = null
     private fun currentPhoto() = if (today.has("photo")) today.opt("photo") as? String else localPhoto
+    private fun photoBitmap(photo: String?) = photo?.let {
+        runCatching {
+            val bytes = Base64.decode(it.substringAfter(','), Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()
+    }
     private val preferences = activity.getSharedPreferences("workday_settings", 0)
     private val ink = AttendanceUi.INK
     private val canvas = AttendanceUi.CANVAS
@@ -192,7 +198,7 @@ class DailyAttendanceScreen(
         val checkedOut = record != null && displayTimestamp(record, "checkOut") != null
         val avatar = FrameLayout(activity).apply { clipChildren = false; clipToPadding = false }
         val photo = currentPhoto()
-        val bitmap = if (photo == null) null else runCatching { Base64.decode(photo.substringAfter(','), Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()
+        val bitmap = photoBitmap(photo)
         val face = ImageView(activity).apply {
             if (bitmap != null) {
                 scaleType = ImageView.ScaleType.CENTER_CROP
@@ -615,13 +621,12 @@ class DailyAttendanceScreen(
         historyJob?.cancel()
         anchors.clear()
         area.removeAllViews(); clockView = null; dayView = null
-        currentPhoto()?.let { photo ->
-            val bytes = Base64.decode(photo.substringAfter(','), Base64.DEFAULT)
+        photoBitmap(currentPhoto())?.let { bitmap ->
             area.addView(ImageView(activity).apply {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(canvas) }
                 clipToOutline = true
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                setImageBitmap(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+                setImageBitmap(bitmap)
             }, LinearLayout.LayoutParams(dp(52), dp(52)))
         }
         add("Attendance history", 24f, true)
