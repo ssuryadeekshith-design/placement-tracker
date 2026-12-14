@@ -258,7 +258,7 @@ function AccountApp() {
       <div className="header-actions">
         {session && <span className="role-badge">{committee ? 'HR administrator' : session.user.role === 'attendance-viewer' ? 'Attendance viewer' : 'Employee'}</span>}
         {canOpenHr && !loading && <button className="header-button" type="button" onClick={() => setHrControlsOpen(open => !open)}>{hrControlsOpen ? 'My attendance' : 'HR Control'}</button>}
-        {firebaseUser && <button className="header-button" type="button" onClick={() => setConfirmLogout(true)} disabled={busy}><LogOut size={16} aria-hidden="true" /> Log out</button>}
+        {firebaseUser && !personalWorkday && <button className="header-button" type="button" onClick={() => setConfirmLogout(true)} disabled={busy}><LogOut size={16} aria-hidden="true" /> Log out</button>}
       </div>
     </header>
     {firebaseUser && confirmLogout && <LogOutConfirmation onCancel={() => setConfirmLogout(false)} onConfirm={logout} />}
@@ -292,7 +292,8 @@ function AccountApp() {
                   <AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit={committee} onRecordDeleted={removeRecord} />
                 </div>}
                 {showCommitteeTools && <><div id="hr-directory" className="workspace-section"><EmployeeAdministration onChanged={accountsChanged} /></div><div id="hr-controls" className="workspace-section">{workday && <WorkdayAdmin onChanged={accountsChanged} />}<GuidedTourSettings /><Committee venue={session.venue} events={events} logs={summary.logs} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></div></>}
-                {session.user.role !== 'attendance-viewer' && (workday ? <WorkdayAttendance key={session.user.uid} user={session.user} onRecorded={accountsChanged} /> : <><section id="my-check-in" className="workspace-section"><Venue venue={session.venue} /><CheckIn key={session.user.uid} employeeUid={session.user.uid} onRecorded={recorded} events={events} logs={ownLogs} venue={session.venue} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></section>
+                {session.user.role !== 'attendance-viewer' && (workday ? <WorkdayAttendance key={session.user.uid} user={session.user}
+                  onRecorded={accountsChanged} onLogOut={personalWorkday && firebaseUser ? () => setConfirmLogout(true) : undefined} /> : <><section id="my-check-in" className="workspace-section"><Venue venue={session.venue} /><CheckIn key={session.user.uid} employeeUid={session.user.uid} onRecorded={recorded} events={events} logs={ownLogs} venue={session.venue} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></section>
                   <section id="my-history" className="card workspace-section"><div className="section-heading"><div className="icon-box"><CalendarDays aria-hidden="true" /></div><div><h2>Your attendance</h2><p>Your original recorded session check-ins.</p></div></div><History logs={ownLogs} events={events} /></section></>)}
                 {session.user.canViewAllAttendance && !committee && session.user.role !== 'attendance-viewer' && <div id="all-attendance" className="workspace-section"><AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit={committee} onRecordDeleted={removeRecord} live={workday && committee} /></div>}
                 {!workday && session.user.role !== 'attendance-viewer' && <div id="movement-report" className="workspace-section"><DailyReport key={session.user.uid} user={session.user} accountsRevision={accountsRevision} /></div>}

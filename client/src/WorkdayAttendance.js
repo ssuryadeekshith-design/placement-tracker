@@ -31,7 +31,7 @@ async function native(action, fields = {}) {
   return reply?.data;
 }
 
-export default function WorkdayAttendance({ user, onRecorded }) {
+export default function WorkdayAttendance({ user, onRecorded, onLogOut }) {
   const guide = useGuidedTour();
   const tourView = guide?.type === 'employee' ? guide.view : null;
   const [today, setToday] = useState(null), [now, setNow] = useState(Date.now);
@@ -140,6 +140,7 @@ export default function WorkdayAttendance({ user, onRecorded }) {
       <details className="workday-settings" open={needsPasskey || undefined}><summary data-tour="employee-settings">Profile and settings</summary><ReplayTourButton />{bridge() && <PhoneVerification verification={verification} busy={busy} />}<label>Profile photo<input type="file" accept="image/*" onChange={event => savePhoto(event.target.files?.[0])} /></label>
         {bridge() && <label><input type="checkbox" checked={sound} onChange={event => { setSound(event.target.checked); localStorage.setItem('workday-sound', event.target.checked ? 'on' : 'off'); }} /> Play attendance success sound</label>}
         {bridge() && <><label>Daily reminder (India time)<input type="time" value={reminder} onChange={event => setReminder(event.target.value)} /></label><button type="button" onClick={saveReminder}>Save reminder</button></>}
+        {onLogOut && <button type="button" disabled={busy} onClick={onLogOut}>Log out</button>}
       </details>
       {confirm && <div className="workday-overlay" onKeyDown={event => { if (event.key === 'Escape') setConfirm(false); }}>
         <section role="alertdialog" aria-modal="true" aria-labelledby="early-title" aria-describedby="early-message"><h3 id="early-title">Early Check-Out?</h3>

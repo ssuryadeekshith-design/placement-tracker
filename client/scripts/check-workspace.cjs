@@ -324,6 +324,14 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await spotlight('help','button[data-tour=tour-dock]');
  await click('Skip tour',tourLayer);
  await waitProgress('newbie','skipped');
+ await click('Today');
+ await until(`document.querySelector('.workday-settings')`);
+ await evaluate(`document.querySelector('.workday-settings').open=true`);
+ await assert(`![...document.querySelectorAll('button')].some(button=>button.textContent==='Exit app')`,'The iPhone workspace should have no Exit app button');
+ await click('Log out',`document.querySelector('.workday-settings')`);
+ await until(`document.querySelector('dialog[open] #log-out-title')`);
+ await click('Cancel',`document.querySelector('dialog[open]')`);
+ await assert(`!!document.querySelector('.workday-result') && !document.querySelector('dialog[open]')`,'Cancelling logout in the iPhone workspace lost attendance');
  const androidUrl='http://127.0.0.1:'+workdayServer.address().port+'/hr-mobile';
  async function openAndroidHr(embeddedSession, token) {
    session=embeddedSession;
