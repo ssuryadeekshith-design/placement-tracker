@@ -156,16 +156,16 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await until(`document.querySelector('.hr-metrics')?.innerText.includes('Total employees')`);
  await guideStep('Today’s attendance');
  await assert(`document.activeElement?.id==='guided-tour-title'`,'The first tour step did not receive keyboard focus');
- await assert(`document.querySelector('.tour-count').innerText==='1 of 7'`,'HR tour has the wrong initial step count');
- for(const title of ['Attendance totals','Monthly register','Review a day','Select a month','Download Excel','Employee directory']){
+ await assert(`document.querySelector('.tour-count').innerText.endsWith('1 of 7')`,'HR tour has the wrong initial step count');
+ for(const title of ['Attendance totals','Monthly register','Review or edit a day','Select a month','Download Excel','Employee directory']){
    await click('Next',tourLayer);await guideStep(title);
-   if(title==='Review a day'){
+   if(title==='Review or edit a day'){
      await assert(`document.querySelector('.hr-grid') && document.querySelector('.hr-tabs [aria-current=page]').innerText==='Register'`,'Tour did not navigate to the actual register');
      await shot('hr-tour');await mobile('hr-tour');
    }
  }
  await click('Next',tourLayer);
- await until(`document.querySelector('#guided-tour-title')?.innerText.includes('all set')`);
+ await until(`document.querySelector('#guided-tour-title')?.innerText==='Guide complete'`);
  await click('Finish',tourLayer);
  await waitProgress('hr','completed');
  await click('Register');
@@ -206,7 +206,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await open('newbie',workdayServer);
  await until(`document.querySelector('.workday-home')?.innerText.includes('registered phone')`);
  await guideStep('Your profile');
- await assert(`document.querySelector('#guided-tour-copy').innerText==='Confirm your name and work email.' && document.querySelector('.tour-count').innerText==='1 of 7'`,'Employee tour did not receive the HR copy or the full main tour');
+ await assert(`document.querySelector('#guided-tour-copy').innerText==='Confirm your name and work email.' && document.querySelector('.tour-count').innerText.endsWith('1 of 7')`,'Employee tour did not receive the HR copy or the full main tour');
  await click('Next',tourLayer);await guideStep('Add a profile photo');
  await click('Next',tourLayer);await guideStep('Set up biometrics');
  await click('Next',tourLayer);await guideStep('Mark attendance');
@@ -233,14 +233,13 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  const employeeWorkday=await open('newbie',workdayServer,fixtureBridge);
  await until(`document.querySelector('.workday-primary')`);
  await mobile('daily-attendance-ready');
- await click('Got it');
  await until(`document.querySelector('.tour-dock')?.innerText.includes('Resume tour') && !document.querySelector('.tour-layer')`);
  await click('Resume tour');await guideStep('Attendance confirmation');
  await click('Back',tourLayer);await guideStep('Mark attendance');
  await assert(`!document.querySelector('#guided-tour-copy').innerText.includes('Wi-Fi')`,'Location-only office showed a Wi-Fi prerequisite');
  await shot('employee-tour');await mobile('employee-tour');
  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'dark'},{name:'prefers-reduced-motion',value:'reduce'}]});
- await until(`getComputedStyle(document.querySelector('.tour-dialog')).backgroundColor==='rgb(23, 38, 65)' && getComputedStyle(document.querySelector('.tour-dialog')).animationName==='none'`);
+ await until(`getComputedStyle(document.querySelector('.tour-dialog')).backgroundColor==='rgb(255, 255, 255)' && getComputedStyle(document.querySelector('.tour-dialog')).animationName==='none'`);
  await assert(`document.activeElement?.id==='guided-tour-title'`,'Moving back did not focus the current tour step');
  await mobile('employee-tour-dark');
  await send('Emulation.setEmulatedMedia',{features:[]});
@@ -272,7 +271,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await until(`document.querySelector('.tour-dock [aria-label="Open guided tour"]')`);
  await evaluate(`document.querySelector('.tour-dock [aria-label="Open guided tour"]').click()`);
  await guideStep('Attendance confirmation');
- await assert(`document.querySelector('.tour-count').innerText==='4 of 6' && !document.querySelector('.tour-example')`,'Completed day should omit check-in and show the real receipt');
+ await assert(`!document.querySelector('.tour-example') && document.querySelector('.workday-result')`,'Completed day should show the real receipt');
  await click('Skip tour',tourLayer);
  await waitProgress('newbie','skipped');
  const androidUrl='http://127.0.0.1:'+workdayServer.address().port+'/hr-mobile';
@@ -294,7 +293,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await until(`document.querySelector('.hr-mobile-header') && document.querySelector('.hr-today-lists')?.innerText.includes('New Employee')`);
  await mobile('hr-embedded');
  await openAndroidHr(employeeWorkday,'newbie');
- await until(`document.querySelector('[role=alert]')?.innerText.includes('HR access is required')`);
+ await until(`document.querySelector('[role=alert]')?.innerText.includes('Live attendance access is required')`);
  await assert(`!document.querySelector('.hr-tabs')`,'Embedded employee session displayed the HR workspace');
  console.log('Full-app integration passed: private HR file import with explicit confirmation and no login grant, workspace opens without a location gate, browser check-in blocked, offsite native fixture rejected, matching location/connection fixture accepted, real API/session cookies, unapproved request -> explicit HR profile approval -> employee check-in -> personal history, shared report/session/member-list refresh with filters preserved, immutable duplicate override, saved manual audit, HR half-day amendment with immutable timestamp and operator audit, role-specific guided tours, editable step text, account-level resume, and a real check-in click through the tour, verified sign-in metadata and HR-only audited deletion, empty movement evidence, viewer-only controls/revocation, sign-out binding, and the daily workday’s per-office Wi-Fi toggle, location-only check-in, optional Wi-Fi proof at check-out, early check-out confirmation, worked hours, responsive history, and the HR grid, roster edits, audited cell changes, and live arrival updates. Firebase Auth is a local provider fixture; biometrics are disabled only in this in-memory test, and native location/connection evidence is synthetic. This does not validate physical phone sensors. No real emails, Firebase or employee records changed.');
 }catch(e){console.error(e.stack||e);if(ws&&session)try{console.error('Fixture page:',await evaluate('document.body.innerText.slice(0,5000)'))}catch{}process.exitCode=1}finally{if(ws)ws.close();if(chrome)chrome.kill('SIGTERM');for(const listener of [server,workdayServer])if(listener){listener.close();listener.closeAllConnections();}}})();

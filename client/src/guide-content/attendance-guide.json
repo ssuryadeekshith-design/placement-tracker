@@ -18,7 +18,7 @@
     "correction": { "title": "Request a correction", "text": "Open Attendance history and tap Request a correction. Choose the date, describe the issue, and send it to HR." }
   },
   "hr": {
-    "today": { "title": "Today’s attendance", "text": "Open Live attendance to see who has checked in and at what time. Employees on the daily attendance service can check in at the office without an HR session." },
+    "today": { "title": "Today’s attendance", "text": "Tap HR Control at the top of your personal attendance screen to see who has checked in and at what time. Employees can check in at the office without an HR session." },
     "summary": { "title": "Attendance totals", "text": "Review Present, Late, Half day, Not arrived yet and On leave. Not arrived yet means there is no check-in yet." },
     "register": { "title": "Monthly register", "text": "Open Register and choose a month to review daily attendance. P is present, L is late, HD is half day and LV is leave." },
     "cell": { "title": "Review or edit a day", "text": "Open a cell to see times, verification and edit history. Add a note when changing a record. Closed months require the Edit closed record action." },
@@ -29,7 +29,7 @@
     "approvals": { "title": "Registration approvals", "text": "Open Registration approvals, match the verified work email to the employee directory, and approve or reject the registration." },
     "reports": { "title": "Monthly reports", "text": "Open Monthly Reports to download a saved month after it closes." },
     "settings": { "title": "Attendance settings", "text": "Use Settings to update office boundaries, Wi-Fi rules, shifts, holidays or weekly offs. Use phone reset when an employee changes their registered phone." },
-    "session-reports": { "title": "Live attendance and reports", "text": "Open Live attendance, then use Everyone’s attendance to review and export check-ins by date or session." },
+    "session-reports": { "title": "Live attendance and reports", "text": "Open HR Control, then use Everyone’s attendance to review and export check-ins by date or session." },
     "session-controls": { "title": "HR controls on the current service", "text": "Open HR controls to review registration requests or manage today’s session on the older attendance service. The daily attendance service creates records automatically." }
   },
   "viewer": {
