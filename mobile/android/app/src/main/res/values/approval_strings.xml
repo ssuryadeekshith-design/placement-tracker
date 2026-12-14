@@ -5,7 +5,7 @@
     <string name="approval_name">Full employee name</string>
     <string name="approval_name_help">Use 2–120 characters. Your name does not grant a role or create another login.</string>
     <string name="approval_pending">Pending HR approval</string>
-    <string name="approval_pending_help">Your request is waiting for an HR review. Check your status after HR confirms your employee profile.</string>
+    <string name="approval_pending_help">Tap Check approval status after HR reviews your request. Once approved, follow the passkey setup on this phone.</string>
     <string name="approval_requested_name">Name on your request</string>
     <string name="approval_rejected">Request rejected</string>
     <string name="approval_reason">Reason provided by HR</string>
@@ -14,7 +14,7 @@
     <string name="approval_recovery">Account recovery required</string>
     <string name="approval_recovery_help">This email’s access needs an administrator review. HR may need to check the existing account link or access status. A new approval request cannot restore this access.</string>
     <string name="approval_confirmed">HR approval confirmed</string>
-    <string name="approval_confirmed_help">Continue to check your account access. Your authenticated session determines which attendance features are available.</string>
+    <string name="approval_confirmed_help">Continue to open your attendance workspace and follow the passkey setup on this phone.</string>
     <string name="approval_unavailable">Status not confirmed</string>
     <string name="approval_unavailable_help">The current decision could not be confirmed. Check approval status before sending another request. This does not mean your request was rejected.</string>
     <string name="approval_check">Check approval status</string>

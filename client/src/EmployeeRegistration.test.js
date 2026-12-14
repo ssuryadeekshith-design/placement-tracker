@@ -13,6 +13,7 @@ test('verified employee submits only a requested name and sees pending HR approv
   fireEvent.change(name, { target: { value: 'Employee Name' } });
   fireEvent.click(screen.getByRole('button', { name: 'Request HR approval' }));
   expect(await screen.findByRole('status')).toHaveTextContent('pending HR approval');
+  expect(screen.getByRole('status')).toHaveTextContent(/Android phone and follow the passkey setup/);
   expect(api.post).toHaveBeenCalledWith('/registration/request', { fullName: 'Employee Name' });
 });
 
@@ -20,7 +21,9 @@ test('approved status reloads the signed-in session while rejection cannot be re
   const approved = jest.fn();
   api.get.mockResolvedValue({ data: { approved: true, status: 'approved' } });
   const { unmount } = render(<EmployeeApplication email="employee@shikshavertex.in" onApproved={approved} />);
-  await waitFor(() => expect(approved).toHaveBeenCalled()); unmount();
+  await waitFor(() => expect(approved).toHaveBeenCalled());
+  expect(screen.getByRole('status')).toHaveTextContent(/passkey setup before your first check-in/);
+  unmount();
   api.get.mockResolvedValue({ data: { approved: false, status: 'rejected', reason: 'Identity was not confirmed' } });
   render(<EmployeeApplication email="employee@shikshavertex.in" onApproved={jest.fn()} />);
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('HR rejected'));

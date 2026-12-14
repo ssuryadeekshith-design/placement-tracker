@@ -19,6 +19,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.credentials.exceptions.CreateCredentialCancellationException
+import androidx.credentials.exceptions.CreateCredentialNoCreateOptionException
 import androidx.lifecycle.lifecycleScope
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
@@ -36,6 +38,19 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
+
+internal enum class PasskeySetupState {
+    CHECKING, NEEDED, READY, RETRY, UNAVAILABLE;
+
+    companion object {
+        fun confirmed(configured: Boolean?, registered: Boolean?) = when {
+            configured == false -> UNAVAILABLE
+            configured != true || registered == null -> RETRY
+            registered -> READY
+            else -> NEEDED
+        }
+    }
+}
 
 class DailyAttendanceScreen(
     private val activity: MainActivity,
@@ -73,7 +88,11 @@ class DailyAttendanceScreen(
     private var calendar = false
     private var feedback = ""
     private var markSuccess = false
-    private var passkeyRequired = false
+    private val passkeyReadyKey = "passkey-ready-$uid"
+    private val passkeyReadyMessage = "Passkey ready. At the office, tap Mark attendance and follow the location, fingerprint and passkey prompts."
+    private var passkeyState = if (preferences.getBoolean(passkeyReadyKey, false)) PasskeySetupState.READY else PasskeySetupState.CHECKING
+    private var passkeyStatusJob: Job? = null
+    private var passkeyPanel: LinearLayout? = null
     private var clockView: TextView? = null
     private var dayView: TextView? = null
     private val area = ui.column().apply { setPadding(dp(18), dp(20), dp(18), dp(20)); gravity = Gravity.CENTER_HORIZONTAL }
@@ -84,7 +103,7 @@ class DailyAttendanceScreen(
     private val guidedTour = GuidedTour(activity, api, uid, root, anchors::get, ::showTourView,
         wifiRequired = { offices().any { it.optBoolean("requireWifi", true) } },
         hasReceipt = { record()?.let { displayTimestamp(it, "checkIn") } != null },
-        canStart = { !working && !onHistory }, legacyService = legacy != null)
+        canStart = { !working && !onHistory && passkeyState !in setOf(PasskeySetupState.CHECKING, PasskeySetupState.NEEDED) }, legacyService = legacy != null)
     private val hrGuide = if (hrGuideAvailable) GuidedTour(activity, api, uid, root,
         findAnchor = { null }, navigate = {}, wifiRequired = { false }, hasReceipt = { false }, canStart = { false },
         workday = legacy == null, role = "hr", showDock = false, standalone = true) else null
@@ -96,6 +115,7 @@ class DailyAttendanceScreen(
         home()
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) {
+                loadPasskeyStatus()
                 scope.launch {
                     var nextSync = 0L
                     while (isActive && root.isAttachedToWindow) {
@@ -106,6 +126,7 @@ class DailyAttendanceScreen(
                         if (active && !working && System.currentTimeMillis() >= nextSync) {
                             nextSync = System.currentTimeMillis() + 12000
                             guidedTour.tick()
+                            guidedTour.tryAutomatic()
                             val synced = store.get("sync-message-$uid")
                             if (synced != null) {
                                 store.put("sync-message-$uid", null)
@@ -120,7 +141,7 @@ class DailyAttendanceScreen(
                     }
                 }
             }
-            override fun onViewDetachedFromWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) { passkeyStatusJob?.cancel() }
         })
     }
 
@@ -185,6 +206,8 @@ class DailyAttendanceScreen(
         dayView = add(dateFormat.format(instant), 16f, true)
         clockView = add(timeFormat.format(instant), 32f, true)
         add("India time", 12f)
+        passkeyPanel = ui.column().apply { area.addView(this, LinearLayout.LayoutParams(-1, -2)) }
+        renderPasskeySetup()
         if (record != null && checkedIn) {
             add("Attendance marked", 22f, true)
             displayTimestamp(record, "checkIn")?.let { add("${dateFormat.format(it)} · ${timeFormat.format(it)}") }
@@ -203,7 +226,6 @@ class DailyAttendanceScreen(
         if (canMark && record?.optString("status") != "Leave") button(if (checkedIn) "Mark check-out" else "Tap here to mark your attendance today", true) {
             requestMark(if (checkedIn) "out" else "in")
         }.also { anchors[if (checkedIn) "check-out" else "check-in"] = it }.isEnabled = !working && !pending
-        if (passkeyRequired) button("Set up passkey", action = ::enrollPasskey).isEnabled = !working
         if (feedback.contains("Wi-Fi", true) && !working) button("Connect to office Wi-Fi") {
             retryAfterWifiSettings = if (checkedIn) "out" else "in"
             activity.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
@@ -330,7 +352,10 @@ class DailyAttendanceScreen(
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: SimulatedLocationException) { reportSignal("mock-location"); feedback = error.message.orEmpty() }
             catch (error: Exception) {
-                if (error is ApiException && error.status == 409 && (error.code == "PASSKEY_REQUIRED" || error.message.orEmpty().contains("Set up phone verification"))) passkeyRequired = true
+                if (error is ApiException && error.status == 409 && (error.code == "PASSKEY_REQUIRED" || error.message.orEmpty().contains("Set up phone verification"))) {
+                    passkeyStatusJob?.cancel()
+                    savePasskeyStatus(PasskeySetupState.NEEDED)
+                }
                 feedback = when (error) {
                     is androidx.credentials.exceptions.GetCredentialCancellationException -> "Passkey verification was cancelled. Try again when you’re ready."
                     is IOException, is FirebaseNetworkException -> "Connect to the internet and try again. Attendance could not be verified."
@@ -432,14 +457,91 @@ class DailyAttendanceScreen(
             options[index].second()
         }.show()
     }
+
+    private fun savePasskeyStatus(state: PasskeySetupState) {
+        passkeyState = state
+        if (state == PasskeySetupState.READY) preferences.edit().putBoolean(passkeyReadyKey, true).apply()
+        else if (state == PasskeySetupState.NEEDED || state == PasskeySetupState.UNAVAILABLE) preferences.edit().remove(passkeyReadyKey).apply()
+    }
+
+    private fun loadPasskeyStatus(confirmEnrollment: Boolean = false) {
+        if (passkeyStatusJob?.isActive == true || !root.isAttachedToWindow) return
+        if (passkeyState == PasskeySetupState.RETRY || passkeyState == PasskeySetupState.UNAVAILABLE) {
+            passkeyState = PasskeySetupState.CHECKING
+            renderPasskeySetup()
+        }
+        passkeyStatusJob = scope.launch {
+            val state = try {
+                val result = api.json("/biometrics")
+                PasskeySetupState.confirmed(result.opt("configured") as? Boolean, result.opt("registered") as? Boolean)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { PasskeySetupState.RETRY }
+            if (FirebaseAuth.getInstance().currentUser?.uid != uid || !root.isAttachedToWindow) return@launch
+            if (state == PasskeySetupState.RETRY && passkeyState == PasskeySetupState.READY) return@launch
+            savePasskeyStatus(state)
+            if (confirmEnrollment && state == PasskeySetupState.READY && !working) {
+                feedback = passkeyReadyMessage
+                home()
+            } else if (!onHistory) renderPasskeySetup()
+        }
+    }
+
+    private fun renderPasskeySetup() {
+        val panel = passkeyPanel ?: return
+        panel.removeAllViews()
+        panel.visibility = if (passkeyState == PasskeySetupState.READY) View.GONE else View.VISIBLE
+        if (passkeyState == PasskeySetupState.READY) return
+        val card = ui.card(panel)
+        val title = ui.text("Set up your attendance passkey", 19f, AttendanceUi.HEADING, true)
+        title.isAccessibilityHeading = true
+        card.addView(title)
+        fun step(text: String) = card.addView(ui.text(text).apply { setPadding(0, dp(7), 0, 0) })
+        when (passkeyState) {
+            PasskeySetupState.CHECKING -> step("Checking passkey status for this phone…")
+            PasskeySetupState.NEEDED -> {
+                step("1. Make sure this phone has a screen lock and a fingerprint saved. You can set up your passkey before you arrive at the office.")
+                step("2. Tap Set up passkey. In the Android prompt, choose Create passkey and confirm your identity.")
+                step("3. Wait for Passkey ready. At the office, tap Mark attendance and follow the location, fingerprint and passkey prompts.")
+                ui.button(card, "Set up passkey", primary = true, action = ::enrollPasskey).isEnabled = !working
+                ui.button(card, "Open phone security settings") {
+                    activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+                }.isEnabled = !working
+            }
+            PasskeySetupState.RETRY, PasskeySetupState.UNAVAILABLE -> {
+                step(if (passkeyState == PasskeySetupState.UNAVAILABLE) "Passkey setup is unavailable. Ask HR to check the attendance service."
+                    else "Connect to the internet and check your passkey status again.")
+                ui.button(card, "Check passkey status") { loadPasskeyStatus() }.isEnabled = !working
+            }
+            PasskeySetupState.READY -> Unit
+        }
+    }
+
     private fun enrollPasskey() {
         if (working) return
+        passkeyStatusJob?.cancel()
         scope.launch {
+            var confirmEnrollment = false
             working = true; feedback = "Setting up your passkey..."; home()
-            try { setUpPasskey(); passkeyRequired = false; feedback = "Passkey ready. Tap Mark attendance to check in." }
+            try {
+                setUpPasskey()
+                savePasskeyStatus(PasskeySetupState.READY)
+                feedback = passkeyReadyMessage
+            }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { feedback = error.message ?: "Passkey setup did not finish. Please try again." }
+            catch (error: Exception) {
+                if (passkeyState == PasskeySetupState.CHECKING) passkeyState = PasskeySetupState.RETRY
+                feedback = when (error) {
+                    is CreateCredentialCancellationException -> "Passkey setup was cancelled. Tap Set up passkey when you’re ready."
+                    is CreateCredentialNoCreateOptionException -> "Android couldn’t create a passkey. Check your screen lock and password manager, then try again."
+                    is IOException, is FirebaseNetworkException -> {
+                        confirmEnrollment = true
+                        "Connect to the internet and check your passkey status before trying again."
+                    }
+                    else -> error.message ?: "Passkey setup did not finish. Please try again."
+                }
+            }
             finally { working = false; home() }
+            if (confirmEnrollment) loadPasskeyStatus(confirmEnrollment = true)
         }
     }
     fun locationPermissionDenied() {
