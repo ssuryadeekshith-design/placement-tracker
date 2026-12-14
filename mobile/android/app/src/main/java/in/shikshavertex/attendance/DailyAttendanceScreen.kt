@@ -64,8 +64,7 @@ class DailyAttendanceScreen(
     private val choosePhoto: () -> Unit,
     private val export: (String, List<List<String>>, Boolean) -> Unit,
     private val onSignOut: () -> Unit,
-    private val onHrControl: (() -> Unit)?,
-    private val hrGuideAvailable: Boolean,
+    private val onHrControl: ((Boolean) -> Unit)?,
     private val verifyCheckIn: suspend (JSONObject, android.net.Network?) -> String,
     private val setUpPasskey: suspend () -> Unit,
     private val legacy: LegacyDailyAttendance?,
@@ -106,13 +105,15 @@ class DailyAttendanceScreen(
     private val shell = ui.column().apply { addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f)) }
     val root = FrameLayout(activity).apply { addView(shell, FrameLayout.LayoutParams(-1, -1)) }
     private val anchors = mutableMapOf<String, View>()
+    private var tourStep: String? = null
     private val guidedTour = GuidedTour(activity, api, uid, root, anchors::get, ::showTourView,
         wifiRequired = { offices().any { it.optBoolean("requireWifi", true) } },
         hasReceipt = { record()?.let { displayTimestamp(it, "checkIn") } != null },
-        canStart = { !working && !onHistory && passkeyState !in setOf(PasskeySetupState.CHECKING, PasskeySetupState.NEEDED) }, legacyService = legacy != null)
-    private val hrGuide = if (hrGuideAvailable) GuidedTour(activity, api, uid, root,
-        findAnchor = { null }, navigate = {}, wifiRequired = { false }, hasReceipt = { false }, canStart = { false },
-        workday = legacy == null, role = "hr", showDock = false, standalone = true) else null
+        canStart = { !working && !onHistory && passkeyState !in setOf(PasskeySetupState.CHECKING, PasskeySetupState.NEEDED) },
+        legacyService = legacy != null, onStep = { step ->
+            tourStep = step
+            anchors["confirmation"]?.visibility = if (step == "confirmation" || record()?.let { displayTimestamp(it, "checkIn") } != null) View.VISIBLE else View.INVISIBLE
+        })
     private val timeFormat = DateTimeFormatter.ofPattern("hh:mm:ss a", Locale.ENGLISH).withZone(Workday.zone)
     private val dateFormat = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.ENGLISH).withZone(Workday.zone)
 
@@ -178,7 +179,7 @@ class DailyAttendanceScreen(
         onHrControl?.let { open ->
             val toolbar = ui.row().apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
             area.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
-            ui.button(toolbar, "HR Control", action = open).apply {
+            ui.button(toolbar, "HR Control") { open(false) }.apply {
                 layoutParams = LinearLayout.LayoutParams(-2, -2)
                 isEnabled = !working
             }
@@ -203,17 +204,19 @@ class DailyAttendanceScreen(
             }
         }
         avatar.addView(face, FrameLayout.LayoutParams(-1, -1))
-        if (checkedIn) avatar.addView(label("✓", 18f, true).apply {
+        val tick = label("✓", 18f, true).apply {
             setTextColor(AttendanceUi.GREEN); background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL; setColor(Color.WHITE); setStroke(dp(1).coerceAtLeast(1), AttendanceUi.GREEN)
             }
-            contentDescription = "Attendance marked"
-        }, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.END))
+            contentDescription = if (checkedIn) "Attendance marked" else "Example attendance tick"
+            visibility = if (checkedIn || tourStep == "confirmation") View.VISIBLE else View.INVISIBLE
+        }
+        avatar.addView(tick, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.END))
         val profile = ui.column().apply { gravity = Gravity.CENTER_HORIZONTAL }
         profile.addView(avatar, LinearLayout.LayoutParams(dp(124), dp(124)))
         area.addView(profile, LinearLayout.LayoutParams(-2, -2))
         anchors["profile"] = profile
-        anchors["confirmation"] = avatar
+        anchors["confirmation"] = tick
         if (markSuccess && android.animation.ValueAnimator.areAnimatorsEnabled()) {
             avatar.scaleX = .87f; avatar.scaleY = .87f; avatar.animate().scaleX(1f).scaleY(1f).setDuration(420).start()
         }
@@ -479,7 +482,7 @@ class DailyAttendanceScreen(
             })
             add("Turn off reminder" to { WorkdayReminder.cancel(activity) })
             add("Replay tour" to { guidedTour.open(replay = true) })
-            hrGuide?.let { guide -> add("Replay HR tour" to { guide.open(replay = true) }) }
+            onHrControl?.let { open -> add("Replay HR tour" to { open(true) }) }
         }
         AlertDialog.Builder(activity).setTitle("Profile and settings").setItems(options.map { it.first }.toTypedArray()) { _, index ->
             options[index].second()

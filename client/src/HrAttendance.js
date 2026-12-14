@@ -94,7 +94,7 @@ function Today({ data, onCell, onRead, onReports, onHistory }) {
     ['Yet to arrive', filtered.filter(awaiting), false, 'No employees are waiting to check in.'],
   ];
   return <>
-    <div className="hr-section-title"><div><h2 data-tour="hr-today">Today’s attendance</h2><p>{dayLabel.format(new Date(data.date))} · India time</p></div>
+    <div className="hr-section-title"><div><h2>Today’s attendance</h2><p>{dayLabel.format(new Date(data.date))} · India time</p></div>
       <button type="button" onClick={onHistory}>View everyone’s attendance</button>
     </div>
     {data.notices.map(notice => <aside className="hr-notice" key={notice.month}>
@@ -119,16 +119,16 @@ function Today({ data, onCell, onRead, onReports, onHistory }) {
 
 function MonthControl({ selected, months, onSelect }) {
   const index = months.findIndex(item => item.month === selected);
-  return <div className="hr-month-control" data-tour="hr-month">
+  return <div className="hr-month-control">
     <button type="button" className="hr-icon" aria-label="Previous month" disabled={index < 0 || index === months.length - 1} onClick={() => onSelect(months[index + 1].month)}><ChevronLeft size={20} /></button>
-    <select aria-label="Attendance month" value={selected} onChange={event => onSelect(event.target.value)}>{months.map(option => <option key={option.month} value={option.month}>{option.title}</option>)}</select>
+    <select data-tour="hr-month" aria-label="Attendance month" value={selected} onChange={event => onSelect(event.target.value)}>{months.map(option => <option key={option.month} value={option.month}>{option.title}</option>)}</select>
     <button type="button" className="hr-icon" aria-label="Next month" disabled={index < 1} onClick={() => onSelect(months[index - 1].month)}><ChevronRight size={20} /></button>
   </div>;
 }
 
 function Register({ sheet, onCell }) {
   return <>
-    <div className="hr-legend" data-tour="hr-register" aria-label="Attendance status legend">{Object.entries(legend).map(([code, label]) => <span key={code}><Badge code={code} />{label}</span>)}</div>
+    <div className="hr-legend" aria-label="Attendance status legend">{Object.entries(legend).map(([code, label]) => <span key={code}><Badge code={code} />{label}</span>)}</div>
     <div className="hr-grid-scroll" tabIndex={0} aria-label="Scrollable attendance register">
       <table className="hr-grid">
         <thead><tr><th scope="col">Employee</th>{sheet.dates.map(date => <th className="hr-day" scope="col" key={date} title={date}>{shortDay.format(new Date(date))}</th>)}
@@ -186,7 +186,7 @@ function Employees({ roster, onChanged }) {
     return api.post(`${base}/import/${mode}`, form);
   };
   return <>
-    <div className="hr-section-title"><div><h2 data-tour="hr-employees">Employee directory</h2><p>{roster.filter(row => row.active).length} active employees</p></div><button type="button" className="hr-primary" onClick={() => { setError(''); setEditor({ ...blank, adding: true }); }}><Plus size={17} /> Add employee</button></div>
+    <div className="hr-section-title"><div><h2>Employee directory</h2><p>{roster.filter(row => row.active).length} active employees</p></div><button type="button" className="hr-primary" onClick={() => { setError(''); setEditor({ ...blank, adding: true }); }}><Plus size={17} /> Add employee</button></div>
     {notice && <p role="status" className="hr-notice">{notice}</p>}
     {!editor && error && <p role="alert" className="hr-error">{error}</p>}
     <details className="hr-panel hr-import"><summary>Import Excel or CSV</summary>
@@ -234,7 +234,7 @@ function Employees({ roster, onChanged }) {
 
 function Requests({ requests, onChanged }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
-  return <><div className="hr-section-title"><h2 data-tour="hr-requests">Correction requests</h2></div>
+  return <><div className="hr-section-title"><h2>Correction requests</h2></div>
     {error && <p role="alert" className="hr-error">{error}</p>}
     {!requests.length && <p className="hr-empty">No correction requests are pending.</p>}
     <div className="hr-request-list">{requests.map(request => <article key={request.id} className="hr-panel">
@@ -290,7 +290,7 @@ function Reports({ months, sheet, roster, onDownload, busy, today }) {
   const [choice, setChoice] = useState(''), [custom, setCustom] = useState(false);
   const month = months.some(item => item.month === choice) ? choice : sheet?.month || months[0]?.month || '';
   return <>
-    <div className="hr-section-title"><h2 data-tour="hr-reports">Monthly reports</h2></div>
+    <div className="hr-section-title"><h2>Monthly reports</h2></div>
     <div className="hr-report-list">{months.filter(item => item.closed).map(item => <div key={item.month} className="hr-panel"><FileSpreadsheet size={23} /><div><strong>{item.title}</strong><small>{item.ready ? 'Closed · Report ready' : 'Closed'}</small></div>
       <button type="button" disabled={busy} onClick={() => onDownload({ month: item.month })}><Download size={17} /> Download Excel</button></div>)}</div>
     <form className="hr-panel hr-form hr-export" onSubmit={event => {
@@ -363,7 +363,7 @@ export default function HrAttendance({ children }) {
     } finally { setBusy(false); }
   }
   return <section className="hr-workspace" aria-label="HR attendance workspace" data-tour-screen="hr" data-tour-view={tab} data-tour-ready={Boolean(data || error)}>
-    <nav className="hr-tabs" aria-label="HR workspace tabs">{tabs.map(([key, label, Icon]) => <button type="button" key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => { setTab(key); setError(''); }}><Icon size={17} aria-hidden="true" />{label}</button>)}</nav>
+    <nav className="hr-tabs" aria-label="HR workspace tabs">{tabs.map(([key, label, Icon]) => <button type="button" data-tour={`hr-${key}`} key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => { setTab(key); setError(''); }}><Icon size={17} aria-hidden="true" />{label}</button>)}</nav>
     {error && <div className="hr-error" role="alert">{error} <button type="button" onClick={refresh}>Retry</button></div>}
     {!data && !error && tab !== 'history' && <p className="hr-empty" role="status">Loading attendance…</p>}
     {tab === 'history' && <HrAttendanceHistory revision={revision} onBack={() => setTab('today')} />}
@@ -379,7 +379,7 @@ export default function HrAttendance({ children }) {
     {data && tab === 'employees' && <Employees roster={data} onChanged={refresh} />}
     {data && tab === 'requests' && <Requests requests={data} onChanged={refresh} />}
     {data && tab === 'reports' && <Reports months={data.months} sheet={month ? { month } : null} roster={data.roster} today={new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })} onDownload={exportExcel} busy={busy} />}
-    {data && tab === 'settings' && <><div className="hr-section-title"><h2 data-tour="hr-settings">Settings</h2></div><CalendarSettings schedule={data} onChanged={refresh} /><GuidedTourSettings />{children}</>}
+    {data && tab === 'settings' && <><div className="hr-section-title"><h2>Settings</h2></div><CalendarSettings schedule={data} onChanged={refresh} /><GuidedTourSettings />{children}</>}
     {edit && <CellEditor edit={edit} busy={busy} error={editError} close={() => setEdit(null)} submit={saveCell} />}
   </section>;
 }

@@ -29,10 +29,11 @@ class HrWorkspace(
     private val saveExport: (ApiClient.ExcelDownload) -> Unit,
     private val personal: () -> Unit,
     private val signOut: () -> Unit,
+    replayTour: Boolean = false,
 ) {
     private val service = URI(BuildConfig.API_BASE_URL)
     private val origin = "${service.scheme}://${service.rawAuthority}"
-    private val address = "$origin/hr-mobile"
+    private val address = "$origin/hr-mobile" + if (replayTour) "?tour=replay" else ""
     private val cookies = CookieManager.getInstance()
     private var port: WebMessagePort? = null
     private var closed = false

@@ -43,8 +43,7 @@ internal class GuidedTour(
     private val workday: Boolean = true,
     private val role: String = "employee",
     private val legacyService: Boolean = false,
-    private val showDock: Boolean = true,
-    private val standalone: Boolean = false,
+    private val onStep: (String?) -> Unit = {},
 ) {
     private val ui = AttendanceUi(activity)
     private val store = SecureWorkdayStore(activity)
@@ -92,6 +91,7 @@ internal class GuidedTour(
         addView(shade, FrameLayout.LayoutParams(-1, -1))
         addView(panel, FrameLayout.LayoutParams(ui.dp(350), -2))
     }
+    private var scrolledAnchor: View? = null
     private val position = ViewTreeObserver.OnPreDrawListener { if (run != null) placePanel(); true }
     private val back = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() { pause() }
@@ -104,7 +104,7 @@ internal class GuidedTour(
             override fun onViewAttachedToWindow(view: View) {
                 activity.onBackPressedDispatcher.addCallback(activity, back)
                 host.viewTreeObserver.addOnPreDrawListener(position)
-                if (!standalone) refresh()
+                refresh()
             }
             override fun onViewDetachedFromWindow(view: View) {
                 if (host.viewTreeObserver.isAlive) host.viewTreeObserver.removeOnPreDrawListener(position)
@@ -117,7 +117,7 @@ internal class GuidedTour(
     private fun content(id: String): JSONObject = data?.optJSONObject("steps")?.optJSONObject(id)
         ?.takeIf { it.optString("title").isNotBlank() && it.optString("text").isNotBlank() }
         ?: bundled.optJSONObject(id) ?: bundled.getJSONObject(if (role == "hr") "today" else "help")
-    private fun dockEnabled() = showDock && data?.optBoolean("bottomTab", true) != false
+    private fun dockEnabled() = data?.optBoolean("bottomTab", true) != false
     private fun status(): String {
         val server = data?.optJSONObject("progress")?.optString("status") ?: "new"
         if (server == "completed" || server == "skipped") return server
@@ -128,7 +128,7 @@ internal class GuidedTour(
     private fun available() = host.isAttachedToWindow && FirebaseAuth.getInstance().currentUser?.uid == uid
 
     fun refresh() {
-        if (standalone || !available() || loading?.isActive == true) return
+        if (!available() || loading?.isActive == true) return
         loading = activity.lifecycleScope.launch {
             try {
                 val priorWrite = lastWrite
@@ -182,7 +182,7 @@ internal class GuidedTour(
     }
 
     private fun flush() {
-        if (standalone || data == null || !available() || queued == null || writing?.isActive == true || SystemClock.elapsedRealtime() < retryAfter) return
+        if (data == null || !available() || queued == null || writing?.isActive == true || SystemClock.elapsedRealtime() < retryAfter) return
         writing = activity.lifecycleScope.launch {
             try {
                 while (FirebaseAuth.getInstance().currentUser?.uid == uid) {
@@ -211,7 +211,6 @@ internal class GuidedTour(
 
     private fun lessons() = buildList {
         when {
-            role == "hr" && workday -> addAll(listOf("today", "summary", "register", "cell", "export", "employees", "approvals", "requests", "reports", "settings").map { TourLesson(it, null) })
             role == "hr" -> addAll(listOf(TourLesson("session-reports", "reports"), TourLesson("session-controls", "approvals"), TourLesson("approvals", "approvals")))
             workday -> addAll(listOf(TourLesson("profile"), TourLesson("profile-photo", "profile-settings"), TourLesson("passkey", "profile-settings"), TourLesson("check-in"), TourLesson("confirmation"), TourLesson("history")))
             else -> addAll(listOf(TourLesson("profile"), TourLesson("session-check-in", "check-in"), TourLesson("session-history", "history")))
@@ -223,7 +222,7 @@ internal class GuidedTour(
         engaged = true
         origin = activity.currentFocus
         val items = lessons()
-        val track = !replay && !standalone && status() in listOf("new", "in-progress")
+        val track = !replay && status() in listOf("new", "in-progress")
         val lastStep = queued?.optString("step") ?: data?.optJSONObject("progress")?.optString("step")
         val index = if (!track) 0 else items.indexOfFirst { it.id == lastStep }.coerceAtLeast(0)
         run = TourRun(items, index, track)
@@ -240,6 +239,8 @@ internal class GuidedTour(
         if (run == null) return
         run = null
         anchor = null
+        scrolledAnchor = null
+        onStep(null)
         back.isEnabled = false
         layer.visibility = View.GONE
         if (restoreFocus) {
@@ -286,19 +287,21 @@ internal class GuidedTour(
     private fun present() {
         var current = run ?: return
         val step = current.current
+        scrolledAnchor = null
         if (step != null) {
-            if (!step.history || fresh && current.track) navigate(step.history)
+            navigate(step.history)
+            onStep(step.id)
             anchor = target(step)
-            if (anchor == null && step.id == "help" && !dockEnabled()) {
+            if (anchor == null) {
                 current = current.copy(lessons = current.lessons.toMutableList().apply { removeAt(current.index) })
                 run = current
                 present()
                 return
             }
-            host.post {
-                anchor?.let { view -> view.requestRectangleOnScreen(Rect(0, 0, view.width, view.height), true) }
-            }
-        } else anchor = null
+        } else {
+            anchor = null
+            onStep(null)
+        }
 
         val card = ui.column().apply {
             setPadding(ui.dp(14), ui.dp(7), ui.dp(14), ui.dp(12))
@@ -352,7 +355,7 @@ internal class GuidedTour(
     }
 
     private fun target(step: TourLesson): View? = when (step.id) {
-        "help" -> dockRow.takeIf { it.visibility == View.VISIBLE }
+        "help" -> if (dockRow.isShown) (0 until dockRow.childCount).map(dockRow::getChildAt).firstOrNull { it is Button } else null
         "check-out" -> findAnchor("check-out") ?: findAnchor("profile")
         else -> step.target?.let(findAnchor)?.takeIf { it.isShown }
     }
@@ -366,6 +369,10 @@ internal class GuidedTour(
         val step = run?.current
         val nextAnchor = step?.let(::target)
         if (nextAnchor !== anchor) anchor = nextAnchor
+        if (nextAnchor != null && nextAnchor !== scrolledAnchor && nextAnchor.isLaidOut && nextAnchor.height > 0) {
+            scrolledAnchor = nextAnchor
+            nextAnchor.requestRectangleOnScreen(Rect(0, 0, nextAnchor.width, nextAnchor.height), true)
+        }
         val rectangle = Rect()
         val hole = if (anchor?.getGlobalVisibleRect(rectangle) == true && !rectangle.isEmpty) {
             val offset = Point()
