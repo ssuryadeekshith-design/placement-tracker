@@ -4,8 +4,10 @@ In the existing Firebase project, open **Project settings → General** and set 
 
 In **Authentication → Templates**, open **Email address verification** and **Password reset**. Set the sender display name to **Shikshavertex HR team**. Where the template can be edited, keep the working Firebase action link and finish the message with:
 
-> Thanks,  
-> Shikshavertex HR team
+```text
+Thanks,
+Shikshavertex HR team
+```
 
 If Firebase locks the verification message body, the Firebase Admin SDK can generate the verification action link for delivery through an approved company email service. Preserve verification, expiry and rate limiting when changing delivery.
 
