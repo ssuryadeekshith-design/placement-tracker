@@ -64,9 +64,9 @@ export default function PhoneVerification({ verification, busy }) {
   if (!status.required) return null;
   return <div className="phone-verification">
     <h3>Phone verification</h3>
-    <p className="field-help">Confirm attendance with your phone’s passkey. Depending on its settings, your phone may use fingerprint, face recognition or a device PIN. The app never receives your fingerprint or face data.</p>
-    {!status.configured ? <p className="callout">The administrator must finish passkey configuration before check-in can be enabled.</p>
-      : !supported ? <p className="callout">This browser does not support passkeys. Open the app in a supported phone browser over HTTPS, or ask the committee for help.</p>
+    <p className="field-help">Follow your phone’s security prompt to confirm attendance. The browser may use a fingerprint, face recognition or device PIN. The app never receives your fingerprint or face data.</p>
+    {!status.configured ? <p className="callout">The administrator must finish phone verification setup before check-in can be enabled.</p>
+      : !supported ? <p className="callout">Phone verification is unavailable in this browser. Open the app in a supported phone browser over HTTPS, or ask HR for help.</p>
         : status.registered ? <p className="verification-ready">Phone verification is ready. You will be prompted when you check in.</p>
           : <button className="secondary" type="button" disabled={busy} onClick={enroll}>Set up phone verification</button>}
   </div>;

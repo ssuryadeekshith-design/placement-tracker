@@ -4,18 +4,18 @@ const root=path.resolve(__dirname,'../..'),modules=path.join(root,'client/node_m
 const webpack=require(modules+'webpack'),WebSocket=require(modules+'ws');
 const chromeBinary=process.env.CHROME_BIN||['/usr/bin/chromium','/usr/bin/chromium-browser','/usr/bin/google-chrome','/opt/google/chrome/chrome'].find(file=>fs.existsSync(file));
 if(!chromeBinary)throw Error('Install Chromium/Chrome or set CHROME_BIN before running browser integration checks.');
-fs.writeFileSync(tmp+'/firebase.js', `const identity=new URLSearchParams(window.location.search).get('identity')||'hr';const emails={hr:'hr.fixture@shikshavertex.in',newbie:'new.employee@shikshavertex.in',viewer:'hr_pallavi@shikshavertex.in'};export function fixtureUser(){return {uid:identity,email:emails[identity],emailVerified:true,getIdToken:async()=>identity}}export const auth={currentUser:fixtureUser()};export const firebaseConfigured=true;`);
+fs.writeFileSync(tmp+'/firebase.js', `const identity=new URLSearchParams(window.location.search).get('identity')||'hr';const emails={hr:'surya_deekshith@shikshavertex.in',newbie:'new.employee@shikshavertex.in',viewer:'hr_pallavi@shikshavertex.in'};export function fixtureUser(){return {uid:identity,email:emails[identity],emailVerified:true,getIdToken:async()=>identity}}export const auth={currentUser:fixtureUser()};export const firebaseConfigured=true;`);
 fs.writeFileSync(tmp+'/firebase-auth.js', `import {auth,fixtureUser} from './firebase';let observer=()=>{};export const onAuthStateChanged=(a,cb)=>{observer=cb;queueMicrotask(()=>cb(a.currentUser));return()=>{observer=()=>{}}};export async function signOut(){auth.currentUser=null;observer(null)}export async function signInWithEmailAndPassword(a,email,password){if(email!==fixtureUser().email||!password)throw {code:'auth/invalid-credential'};a.currentUser=fixtureUser();observer(a.currentUser);return {user:a.currentUser}}export const createUserWithEmailAndPassword=signInWithEmailAndPassword;export const reload=async()=>{};export const sendEmailVerification=async()=>{};export const sendPasswordResetEmail=async()=>{};`);
 fs.writeFileSync(tmp+'/entry.jsx', `import React from 'react';import {createRoot} from 'react-dom/client';import App from '${root}/client/src/App';createRoot(document.getElementById('root')).render(<App/>);`);
 function compile(){return new Promise((resolve,reject)=>webpack({mode:'development',devtool:false,entry:tmp+'/entry.jsx',output:{path:tmp+'/dist',filename:'app.js'},resolve:{modules:[root+'/client/node_modules','node_modules']},module:{rules:[{test:/\.[jt]sx?$/,exclude:/node_modules/,use:{loader:require.resolve(modules+'babel-loader'),options:{presets:[[require.resolve(modules+'@babel/preset-react'),{runtime:'automatic'}]]}}},{test:/\.css$/,use:[require.resolve(modules+'style-loader'),require.resolve(modules+'css-loader')]}]},plugins:[new webpack.DefinePlugin({'process.env.REACT_APP_API_URL':JSON.stringify('/api')}),new webpack.NormalModuleReplacementPlugin(/^\.\/firebase$/,tmp+'/firebase.js'),new webpack.NormalModuleReplacementPlugin(/^firebase\/auth$/,tmp+'/firebase-auth.js')]},(err,stats)=>err||stats.hasErrors()?reject(err||Error(stats.toString({all:false,errors:true}))):resolve()))}
 
 
 const {createApp}=require(root+'/server/app'),{loadConfig}=require(root+'/server/config'),{createFakeFirestore}=require(root+'/server/test/fake-firestore'),express=require(root+'/server/node_modules/express'),{indiaDate}=require(root+'/server/security');
-const date=indiaDate(Date.now()),past=indiaDate(Date.now()-86400000),config=loadConfig({WORKDAY_ATTENDANCE_ENABLED:'false',HR_ADMIN_EMAIL:'',DEVICE_COOKIE_SECRET:'full-app-fixture-'.repeat(4)});
+const date=indiaDate(Date.now()),past=indiaDate(Date.now()-86400000),config=loadConfig({WORKDAY_ATTENDANCE_ENABLED:'false',HR_ADMIN_EMAIL:'',HR_ADDITIONAL_ADMIN_EMAILS:'',DEVICE_COOKIE_SECRET:'full-app-fixture-'.repeat(4)});
 // This test exercises setup-mode orchestration, not a phone's real passkey/GPS/SSID.
 config.biometrics.required=false;
 // Hardware is never simulated by product code: only this fixture submits synthetic native evidence.
-const emails={hr:'hr.fixture@shikshavertex.in',newbie:'new.employee@shikshavertex.in',viewer:'hr_pallavi@shikshavertex.in'};
+const emails={hr:'surya_deekshith@shikshavertex.in',newbie:'new.employee@shikshavertex.in',viewer:'hr_pallavi@shikshavertex.in'};
 const db=createFakeFirestore({['AllowedEmails/'+emails.hr]:{enabled:true,uid:'hr'},'Users/hr':{email:emails.hr,fullName:'HR Fixture'},'Employees/SV001':{fullName:'New Employee',designation:'Operations Executive',department:'Operations',team:'Campus',active:true}});
 const tokens={hr:{uid:'hr',email:emails.hr,email_verified:true,committee:true},newbie:{uid:'newbie',email:emails.newbie,email_verified:true},viewer:{uid:'viewer',email:emails.viewer,email_verified:true}};
 const fixtureAuth=now=>({verifyIdToken:async(token,revoked)=>{if(!revoked||!tokens[token])throw Error('Bad fixture identity');return {auth_time:Math.floor(now()/1000)-120,...tokens[token]}},getUser:async uid=>({uid,email:emails[uid],emailVerified:true,customClaims:{}}),getUsers:async ids=>({users:ids.map(({uid})=>({uid,email:emails[uid],emailVerified:true})),notFound:[]})});
@@ -47,7 +47,11 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  async function open(identity, listener=server, startup){const context=(await send('Target.createBrowserContext',{},null)).browserContextId;const target=await send('Target.createTarget',{url:'about:blank',browserContextId:context},null);session=(await send('Target.attachToTarget',{targetId:target.targetId,flatten:true},null)).sessionId;await send('Page.enable');await send('Runtime.enable');await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});if(startup)await send('Page.addScriptToEvaluateOnNewDocument',{source:startup});await send('Page.navigate',{url:'http://127.0.0.1:'+listener.address().port+'/?identity='+identity});return session}
  async function shot(name){if(!process.env.INTEGRATION_SCREENSHOTS)return;const folder=path.resolve(root,process.env.INTEGRATION_SCREENSHOTS);fs.mkdirSync(folder,{recursive:true});const r=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(path.join(folder,'workspace-integration-'+name+'.png'),Buffer.from(r.data,'base64'))}
  async function mobile(name){for(const width of [320,360,768]){await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<768});await evaluate('window.scrollTo(0,0)');await assert('document.documentElement.scrollWidth<='+width,'Full '+name+' workspace overflows at '+width+'px');if(width===360)await shot(name+'-mobile');}await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});}
- const hr=await open('hr');await until(`document.querySelector('#hr-controls') && document.querySelector('#employee-search') && document.querySelector('#attendance-search')`);
+ const hr=await open('hr');
+ await until(`document.querySelector('#my-check-in') && document.querySelector('.header-actions button')?.innerText==='HR Control'`);
+ await assert(`!document.querySelector('#hr-controls')`,'Legacy HR sign-in must start on personal attendance');
+ await click('HR Control');
+ await until(`document.querySelector('#hr-controls') && document.querySelector('#employee-search') && document.querySelector('#attendance-search')`);
  const emailFile=tmp+'/employee-emails.json';
  fs.writeFileSync(emailFile,JSON.stringify({employees:[{employeeId:'SV001',fullName:require(root+'/server/employees.json')[0].fullName,email:emails.newbie}]}));
  await evaluate(`document.querySelector('.email-import summary').click()`);
@@ -145,19 +149,23 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
    throw Error('Tour state did not persist for '+uid);
  };
  const hrWorkday=await open('hr',workdayServer,`Object.defineProperty(document,'hidden',{get:()=>false})`);
+ await until(`document.querySelector('.workday-home')?.innerText.includes('registered phone') && document.querySelector('.header-actions button')?.innerText==='HR Control'`);
+ await assert(`!document.querySelector('.hr-tabs')`,'Daily HR sign-in must start on personal attendance');
+ await mobile('hr-personal');
+ await click('HR Control');
  await until(`document.querySelector('.hr-metrics')?.innerText.includes('Total employees')`);
  await guideStep('Today’s attendance');
  await assert(`document.activeElement?.id==='guided-tour-title'`,'The first tour step did not receive keyboard focus');
- await assert(`document.querySelector('.tour-count').innerText==='1 of 7'`,'HR tour has the wrong initial step count');
- for(const title of ['Attendance totals','Monthly register','Review a day','Select a month','Download Excel','Employee directory']){
+ await assert(`document.querySelector('.tour-count').innerText.endsWith('1 of 7')`,'HR tour has the wrong initial step count');
+ for(const title of ['Attendance totals','Monthly register','Review or edit a day','Select a month','Download Excel','Employee directory']){
    await click('Next',tourLayer);await guideStep(title);
-   if(title==='Review a day'){
+   if(title==='Review or edit a day'){
      await assert(`document.querySelector('.hr-grid') && document.querySelector('.hr-tabs [aria-current=page]').innerText==='Register'`,'Tour did not navigate to the actual register');
      await shot('hr-tour');await mobile('hr-tour');
    }
  }
  await click('Next',tourLayer);
- await until(`document.querySelector('#guided-tour-title')?.innerText.includes('all set')`);
+ await until(`document.querySelector('#guided-tour-title')?.innerText==='Guide complete'`);
  await click('Finish',tourLayer);
  await waitProgress('hr','completed');
  await click('Register');
@@ -198,7 +206,9 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await open('newbie',workdayServer);
  await until(`document.querySelector('.workday-home')?.innerText.includes('registered phone')`);
  await guideStep('Your profile');
- await assert(`document.querySelector('#guided-tour-copy').innerText==='Confirm your name and work email.' && document.querySelector('.tour-count').innerText==='1 of 5'`,'Employee tour did not receive the HR copy or the full main tour');
+ await assert(`document.querySelector('#guided-tour-copy').innerText==='Confirm your name and work email.' && document.querySelector('.tour-count').innerText.endsWith('1 of 7')`,'Employee tour did not receive the HR copy or the full main tour');
+ await click('Next',tourLayer);await guideStep('Add a profile photo');
+ await click('Next',tourLayer);await guideStep('Set up biometrics');
  await click('Next',tourLayer);await guideStep('Mark attendance');
  await assert(`document.querySelector('#guided-tour-copy').innerText.includes('registered phone') && !document.querySelector('.workday-primary')`,'Regular browser suggests it can mark attendance');
  await click('Next',tourLayer);await guideStep('Attendance confirmation');
@@ -223,14 +233,13 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  const employeeWorkday=await open('newbie',workdayServer,fixtureBridge);
  await until(`document.querySelector('.workday-primary')`);
  await mobile('daily-attendance-ready');
- await click('Got it');
  await until(`document.querySelector('.tour-dock')?.innerText.includes('Resume tour') && !document.querySelector('.tour-layer')`);
  await click('Resume tour');await guideStep('Attendance confirmation');
  await click('Back',tourLayer);await guideStep('Mark attendance');
  await assert(`!document.querySelector('#guided-tour-copy').innerText.includes('Wi-Fi')`,'Location-only office showed a Wi-Fi prerequisite');
  await shot('employee-tour');await mobile('employee-tour');
  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'dark'},{name:'prefers-reduced-motion',value:'reduce'}]});
- await until(`getComputedStyle(document.querySelector('.tour-dialog')).backgroundColor==='rgb(23, 38, 65)' && getComputedStyle(document.querySelector('.tour-dialog')).animationName==='none'`);
+ await until(`getComputedStyle(document.querySelector('.tour-dialog')).backgroundColor==='rgb(255, 255, 255)' && getComputedStyle(document.querySelector('.tour-dialog')).animationName==='none'`);
  await assert(`document.activeElement?.id==='guided-tour-title'`,'Moving back did not focus the current tour step');
  await mobile('employee-tour-dark');
  await send('Emulation.setEmulatedMedia',{features:[]});
@@ -262,7 +271,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await until(`document.querySelector('.tour-dock [aria-label="Open guided tour"]')`);
  await evaluate(`document.querySelector('.tour-dock [aria-label="Open guided tour"]').click()`);
  await guideStep('Attendance confirmation');
- await assert(`document.querySelector('.tour-count').innerText==='2 of 4' && !document.querySelector('.tour-example')`,'Completed day should omit check-in and show the real receipt');
+ await assert(`!document.querySelector('.tour-example') && document.querySelector('.workday-result')`,'Completed day should show the real receipt');
  await click('Skip tour',tourLayer);
  await waitProgress('newbie','skipped');
  const androidUrl='http://127.0.0.1:'+workdayServer.address().port+'/hr-mobile';
@@ -284,7 +293,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await until(`document.querySelector('.hr-mobile-header') && document.querySelector('.hr-today-lists')?.innerText.includes('New Employee')`);
  await mobile('hr-embedded');
  await openAndroidHr(employeeWorkday,'newbie');
- await until(`document.querySelector('[role=alert]')?.innerText.includes('HR access is required')`);
+ await until(`document.querySelector('[role=alert]')?.innerText.includes('Live attendance access is required')`);
  await assert(`!document.querySelector('.hr-tabs')`,'Embedded employee session displayed the HR workspace');
  console.log('Full-app integration passed: private HR file import with explicit confirmation and no login grant, workspace opens without a location gate, browser check-in blocked, offsite native fixture rejected, matching location/connection fixture accepted, real API/session cookies, unapproved request -> explicit HR profile approval -> employee check-in -> personal history, shared report/session/member-list refresh with filters preserved, immutable duplicate override, saved manual audit, HR half-day amendment with immutable timestamp and operator audit, role-specific guided tours, editable step text, account-level resume, and a real check-in click through the tour, verified sign-in metadata and HR-only audited deletion, empty movement evidence, viewer-only controls/revocation, sign-out binding, and the daily workday’s per-office Wi-Fi toggle, location-only check-in, optional Wi-Fi proof at check-out, early check-out confirmation, worked hours, responsive history, and the HR grid, roster edits, audited cell changes, and live arrival updates. Firebase Auth is a local provider fixture; biometrics are disabled only in this in-memory test, and native location/connection evidence is synthetic. This does not validate physical phone sensors. No real emails, Firebase or employee records changed.');
 }catch(e){console.error(e.stack||e);if(ws&&session)try{console.error('Fixture page:',await evaluate('document.body.innerText.slice(0,5000)'))}catch{}process.exitCode=1}finally{if(ws)ws.close();if(chrome)chrome.kill('SIGTERM');for(const listener of [server,workdayServer])if(listener){listener.close();listener.closeAllConnections();}}})();

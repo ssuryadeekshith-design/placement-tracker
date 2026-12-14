@@ -104,7 +104,7 @@ export default function AttendanceDashboard({ revision = 0, canEdit = false, onR
           return <div className="attendance-check-evidence" key={checkIn.id || index}>
             <span className={`attendance-badge attendance-badge-${mode.tone}`}>{checkIn.checkInVerification || mode.label}</span>
             {checkIn.checkOutVerification && <p>Check-out: {checkIn.checkOutVerification}</p>}
-            {checkIn.phoneVerified === true && <p>Phone passkey verified</p>}
+            {checkIn.phoneVerified === true && <p>Phone verification completed</p>}
             {checkIn.venueWifiObserved === true && !checkIn.checkInVerification && <p>Office connection observed</p>}
           </div>;
         }) : 'No verification record'}</td>

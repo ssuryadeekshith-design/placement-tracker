@@ -297,7 +297,7 @@ class MainActivity : FragmentActivity() {
     private fun friendlyError(error: Exception): String = when (error) {
         is androidx.credentials.exceptions.GetCredentialCancellationException,
         is androidx.credentials.exceptions.CreateCredentialCancellationException -> "Phone verification was cancelled. Try again when you are ready."
-        is androidx.credentials.exceptions.NoCredentialException -> "No attendance passkey was available. Use the phone or passkey you enrolled, or contact HR for help."
+        is androidx.credentials.exceptions.NoCredentialException -> "Biometric verification is unavailable. Use the phone you enrolled, or contact HR for help."
         is com.google.firebase.auth.FirebaseAuthInvalidUserException -> if (error.errorCode == "ERROR_USER_DISABLED")
             "This account is disabled. Contact HR for account recovery."
             else "Email or password was not accepted. Register if this is your first time, or reset your app password."
@@ -466,7 +466,7 @@ class MainActivity : FragmentActivity() {
         return allowedEmail && employee.optBoolean("canViewLiveAttendance", true)
     }
 
-    private fun mountWorkday(employee: JSONObject, today: JSONObject, legacy: LegacyDailyAttendance? = null) {
+    private fun mountWorkday(employee: JSONObject, today: JSONObject, legacy: LegacyDailyAttendance? = null, phoneIssue: String? = null) {
         dashboardScreen = null; viewerScreen = null
         val screen = DailyAttendanceScreen(this, api, employee, today,
             requestLocation = ::requestAttendanceLocation,
@@ -476,16 +476,15 @@ class MainActivity : FragmentActivity() {
                 if (pdf) pdfDownload.launch("attendance-$month.pdf") else csvDownload.launch("attendance-$month.csv")
             },
             onSignOut = { WorkdayReminder.cancel(this); signOutAccount() },
-            onReports = if (session != null && canOpenLiveAttendance(employee)) ({
+            onHrControl = if (session != null && canOpenLiveAttendance(employee)) ({
                 runAction { if (legacy == null) openHrWorkspace(employee) else renderDashboard(legacyControls = true) }
             }) else null,
             hrGuideAvailable = canOpenLiveAttendance(employee),
             verifyCheckIn = { request, network ->
-                val options = api.workday("/passkey/options", "POST", request, network)
-                completePasskey(options)
+                verifyAttendanceBiometrics { api.workday("/passkey/options", "POST", request, network) }
             },
             setUpPasskey = ::enrollPasskey,
-            legacy = legacy)
+            legacy = legacy, initialPhoneIssue = phoneIssue)
         dailyScreen = screen
         mountDesigned(screen.root, {}, { message -> if (message.isNotBlank()) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show() })
     }
@@ -493,7 +492,12 @@ class MainActivity : FragmentActivity() {
         val store = SecureWorkdayStore(this)
         val uid = employee.getString("uid")
         try {
-            api.workday("/phone", "POST", JSONObject())
+            // An HR account can manage attendance from a phone other than its personal check-in phone.
+            val phoneIssue = try { api.workday("/phone", "POST", JSONObject()); null }
+            catch (error: ApiException) {
+                if (error.status != 403 || !canOpenLiveAttendance(employee)) throw error
+                error.message ?: "Use your registered attendance phone."
+            }
             val today = api.workday("/today").put("receivedAt", System.currentTimeMillis())
             store.put("profile-$uid", employee.toString())
             store.put("today-$uid", today.toString())
@@ -501,7 +505,7 @@ class MainActivity : FragmentActivity() {
             if (today.optJSONObject("record")?.opt("checkIn") is String) {
                 getSharedPreferences("workday_settings", MODE_PRIVATE).edit().putString("marked_date", today.getString("date")).apply()
             }
-            mountWorkday(employee, today)
+            mountWorkday(employee, today, phoneIssue = phoneIssue)
         } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
             if ((error is java.io.IOException || error is com.google.firebase.FirebaseNetworkException || error is ApiException && error.status >= 500) && openCachedWorkday()) return
@@ -512,6 +516,7 @@ class MainActivity : FragmentActivity() {
         if (hrWorkspace != null) return
         check(canOpenLiveAttendance(employee)) { "Live attendance access is required." }
         dailyScreen = null; dashboardScreen = null; viewerScreen = null
+        val personal: () -> Unit = { runAction { renderWorkday(employee) } }
         val workspace = HrWorkspace(this, api, employee.getString("uid"),
             chooseFile = { intent, callback ->
                 hrFileCallback?.onReceiveValue(null)
@@ -520,7 +525,7 @@ class MainActivity : FragmentActivity() {
                 catch (_: android.content.ActivityNotFoundException) { hrFileCallback = null; false }
             },
             saveExport = ::saveExcel,
-            personal = { runAction { renderWorkday(employee) } },
+            personal = personal,
             signOut = ::signOutAccount)
         hrWorkspace = workspace
         val ui = AttendanceUi(this)
@@ -528,7 +533,10 @@ class MainActivity : FragmentActivity() {
         val host = android.widget.FrameLayout(this).apply { addView(body, android.widget.FrameLayout.LayoutParams(-1, -1)) }
         val guide = GuidedTour(this, api, employee.getString("uid"), host, findAnchor = { null }, navigate = {},
             wifiRequired = { false }, hasReceipt = { false }, canStart = { false }, role = "hr", showDock = false, standalone = true)
-        ui.button(body, "Replay HR tour") { guide.open(replay = true) }
+        val toolbar = ui.row()
+        body.addView(toolbar)
+        ui.button(toolbar, "My attendance", action = personal).layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        ui.button(toolbar, "Replay HR tour") { guide.open(replay = true) }.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         body.addView(workspace.view, LinearLayout.LayoutParams(-1, 0, 1f))
         mountDesigned(host, {}, { value ->
             if (value.isNotBlank()) android.widget.Toast.makeText(this, value, android.widget.Toast.LENGTH_LONG).show()
@@ -541,7 +549,7 @@ class MainActivity : FragmentActivity() {
         if (dashboardScreen == null && viewerScreen == null) showDesignLoading(if (employee.optString("role") == "attendance-viewer") "Loading attendance records" else "Loading my attendance")
         if (employee.optString("role") == "attendance-viewer") { renderAttendanceReport(); return }
         if (session?.optJSONObject("venue")?.optBoolean("workdayAttendance") == true) {
-            if (canOpenLiveAttendance(employee)) openHrWorkspace(employee) else renderWorkday(employee)
+            renderWorkday(employee)
             return
         }
         if (!canOpenLiveAttendance(employee) || !legacyControls && celebrateEventId.isBlank()) {
@@ -599,7 +607,7 @@ class MainActivity : FragmentActivity() {
         lastDashboardModel = model
         val screen = EmployeeDashboardScreen(this, model, EmployeeDashboardActions(
             onRefresh = { runAction { refreshDashboard() } },
-            onEnroll = { runAction { enrollPasskey(); renderDashboard(legacyControls = true); showNotice("Phone passkey enrolled.") } },
+            onEnroll = { runAction { enrollPasskey(); renderDashboard(legacyControls = true); showNotice("Biometrics ready.") } },
             onSubmit = { eventId, consent -> submitAttendance(eventId, consent) },
             onViewAttendance = { openEveryoneAttendance { runAction { renderDashboard(legacyControls = true) } } },
             onHrControls = { runAction { renderHrControls() } },
@@ -642,7 +650,7 @@ class MainActivity : FragmentActivity() {
     private class CheckInFailure(val feedback: AttendanceFailure): Exception(feedback.primary)
     private fun submitAttendance(eventId: String, consent: Boolean) {
         if (!consent) { showMessage("Confirm the attendance statement first."); return }
-        if (!registeredPasskey || !biometricConfigured) { showMessage("Enroll a phone passkey first."); return }
+        if (!registeredPasskey || !biometricConfigured) { showMessage("Set up biometrics first."); return }
         val expectedUid=auth.currentUser?.uid ?: return
         val screen=dashboardScreen ?: return
         val submit: () -> Unit = { runAction {
@@ -841,13 +849,25 @@ class MainActivity : FragmentActivity() {
         val response = try {
             CredentialManager.create(this).createCredential(this,
                 CreatePublicKeyCredentialRequest(options.getJSONObject("options").toString())) as? CreatePublicKeyCredentialResponse
-                ?: throw IllegalStateException("The phone did not return a passkey registration.")
+                ?: throw IllegalStateException("The phone did not return a biometric setup response.")
         } catch (error: Exception) { ceremonyInProgress = false; throw error }
         try { awaitVenueAfterSystemPrompt() } finally { ceremonyInProgress = false }
         api.json("/biometrics/registration/verify", "POST", JSONObject().put("challengeId", options.getString("challengeId")).put("response", JSONObject(response.registrationResponseJson)))
     }
     private suspend fun verifyPasskey(eventId: String): String =
-        completePasskey(api.json("/biometrics/authentication/options", "POST", JSONObject().put("eventId", eventId)))
+        verifyAttendanceBiometrics {
+            api.json("/biometrics/authentication/options", "POST", JSONObject().put("eventId", eventId))
+        }
+
+    private suspend fun verifyAttendanceBiometrics(options: suspend () -> JSONObject): String {
+        val challenge = try { options() }
+        catch (error: ApiException) {
+            if (!error.requiresBiometricSetup()) throw error
+            enrollPasskey()
+            options()
+        }
+        return completePasskey(challenge)
+    }
 
     private suspend fun completePasskey(options: JSONObject): String {
         confirmAttendanceFingerprint(this)
@@ -858,7 +878,7 @@ class MainActivity : FragmentActivity() {
                 GetCredentialRequest(listOf(GetPublicKeyCredentialOption(options.getJSONObject("options").toString()))))
         } catch (error: Exception) { ceremonyInProgress = false; throw error }
         try { awaitVenueAfterSystemPrompt() } finally { ceremonyInProgress = false }
-        val credential = result.credential as? PublicKeyCredential ?: throw IllegalStateException("A phone passkey is required.")
+        val credential = result.credential as? PublicKeyCredential ?: throw IllegalStateException("Biometric verification is required.")
         val verified = api.json("/biometrics/authentication/verify", "POST", JSONObject().put("challengeId", options.getString("challengeId")).put("response", JSONObject(credential.authenticationResponseJson)))
         return verified.getString("proof")
     }

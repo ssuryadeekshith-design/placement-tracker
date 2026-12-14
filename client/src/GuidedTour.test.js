@@ -10,14 +10,15 @@ beforeEach(() => {
   api.get.mockImplementation(() => new Promise(() => {}));
 });
 
-test('employee replay opens with no tour response and teaches photo and passkey setup', () => {
+test('employee replay opens with no tour response and explains photo setup and biometrics', () => {
   render(<GuidedTour user={{ uid: 'employee', role: 'student' }} workday><ReplayTourButton /></GuidedTour>);
   fireEvent.click(screen.getByRole('button', { name: 'Replay tour' }));
   expect(screen.getByRole('heading', { name: 'Your profile' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
   expect(screen.getByRole('heading', { name: 'Add a profile photo' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-  expect(screen.getByRole('heading', { name: 'Set up your passkey' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Set up biometrics' })).toBeInTheDocument();
+  expect(screen.getByText(/Use a fingerprint already saved on your Android phone/)).toBeInTheDocument();
   expect(api.post).not.toHaveBeenCalled();
 });
 

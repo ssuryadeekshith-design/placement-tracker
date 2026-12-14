@@ -5,7 +5,7 @@ import { startAuthentication } from '@simplewebauthn/browser';
 import api from './api';
 import { auth } from './firebase';
 import { attendanceCsvText, downloadAttendanceCsv } from './attendanceReport';
-import { indiaDay } from './AttendanceHistory';
+import { indiaDay, shiftMonth } from './AttendanceHistory';
 import { ReplayTourButton, useGuidedTour } from './GuidedTour';
 import PhoneVerification, { useAttendanceVerification } from './PhoneVerification';
 import './WorkdayAttendance.css';
@@ -151,7 +151,8 @@ export default function WorkdayAttendance({ user, onRecorded }) {
 
 function WorkdayHistory({ user }) {
   const date = indiaDay(Date.now());
-  const [month, setMonth] = useState(date.slice(0, 7)), [history, setHistory] = useState(null), [layout, setLayout] = useState('list');
+  const currentMonth = date.slice(0, 7);
+  const [month, setMonth] = useState(currentMonth), [history, setHistory] = useState(null), [layout, setLayout] = useState('list');
   const [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [correction, setCorrection] = useState({ date, reason: '' });
   useEffect(() => {
@@ -159,6 +160,12 @@ function WorkdayHistory({ user }) {
     api.get(`/workday/history?month=${encodeURIComponent(month)}`).then(({ data }) => { if (current) setHistory(data); }).catch(e => { if (current) setError(message(e)); });
     return () => { current = false; };
   }, [month]);
+  const hasAttendanceData = history && (history.hasAttendanceData ?? history.days.some(day =>
+    Boolean(day.checkIn || day.checkOut) || ['Present', 'Late', 'Half Day', 'Leave'].includes(day.status)));
+  function selectMonth(value) {
+    if (!/^\d{4}-\d{2}$/.test(value) || value > currentMonth || value === month) return;
+    setHistory(null); setError(''); setMonth(value);
+  }
   const csv = () => downloadAttendanceCsv(attendanceCsvText([
     ['date', 'check_in_utc', 'check_out_utc', 'worked_seconds', 'status', 'half_day_leave', 'signed_in_utc', 'check_in_verification', 'check_out_verification'],
     ...history.days.map(day => [day.date, day.checkIn, day.checkOut, day.workedSeconds, day.status, day.halfDayLeave, day.signedInAt, day.checkInVerification, day.checkOutVerification]),
@@ -169,11 +176,15 @@ function WorkdayHistory({ user }) {
     catch (e) { setError(message(e)); }
   }
   return <section id="my-history" className="workday-history"><h2>Attendance history</h2>
-    <div className="workday-history-controls"><label>Month<input type="month" value={month} max={date.slice(0, 7)} onChange={event => { if (event.target.value) setMonth(event.target.value); }} /></label>
+    <div className="workday-history-controls"><label>Month<input type="month" value={month} max={currentMonth} onChange={event => selectMonth(event.target.value)} /></label>
+      <button type="button" onClick={() => selectMonth(shiftMonth(month, -1))}>Previous month</button>
+      {month < currentMonth && <button type="button" onClick={() => selectMonth(currentMonth)}>This month</button>}
       <button type="button" aria-pressed={layout === 'list'} onClick={() => setLayout('list')}>List</button><button type="button" aria-pressed={layout === 'calendar'} onClick={() => setLayout('calendar')}>Calendar</button>
-      <button type="button" onClick={csv} disabled={!history}>Download CSV</button><button type="button" onClick={() => bridge() ? native('printWorkday').catch(e => setError(message(e))) : window.print()} disabled={!history}>Print / save PDF</button></div>
+      <button type="button" onClick={csv} disabled={!hasAttendanceData}>Download CSV</button><button type="button" onClick={() => bridge() ? native('printWorkday').catch(e => setError(message(e))) : window.print()} disabled={!hasAttendanceData}>Print / save PDF</button></div>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {history && <div className="workday-print"><h3>{user.fullName || user.email} · {month}</h3>
+    {!history && !error && <p role="status">Loading attendance history…</p>}
+    {history && !hasAttendanceData && <p role="status">No data</p>}
+    {hasAttendanceData && <div className="workday-print"><h3>{user.fullName || user.email} · {month}</h3>
       <dl className="workday-summary"><div><dt>Present</dt><dd>{history.summary.present}</dd></div><div><dt>Late</dt><dd>{history.summary.late}</dd></div><div><dt>Absent</dt><dd>{history.summary.absent}</dd></div><div><dt>Average check-in</dt><dd>{history.summary.averageCheckIn || '—'}</dd></div></dl>
       {layout === 'calendar' && <div className="workday-calendar" aria-label="Attendance calendar">
         {['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(day => <strong key={day}>{day}</strong>)}

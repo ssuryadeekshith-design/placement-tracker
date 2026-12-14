@@ -39,6 +39,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 
+internal fun ApiException.requiresBiometricSetup(): Boolean = status == 409 &&
+    (code == "PASSKEY_REQUIRED" || (code == null && message == "Set up phone verification in this browser or app first."))
+
 internal enum class PasskeySetupState {
     CHECKING, NEEDED, READY, RETRY, UNAVAILABLE;
 
@@ -61,11 +64,12 @@ class DailyAttendanceScreen(
     private val choosePhoto: () -> Unit,
     private val export: (String, List<List<String>>, Boolean) -> Unit,
     private val onSignOut: () -> Unit,
-    private val onReports: (() -> Unit)?,
+    private val onHrControl: (() -> Unit)?,
     private val hrGuideAvailable: Boolean,
     private val verifyCheckIn: suspend (JSONObject, android.net.Network?) -> String,
     private val setUpPasskey: suspend () -> Unit,
     private val legacy: LegacyDailyAttendance?,
+    initialPhoneIssue: String?,
 ) {
     private val scope = activity.lifecycleScope
     private val ui = AttendanceUi(activity)
@@ -82,6 +86,8 @@ class DailyAttendanceScreen(
     private var month = YearMonth.parse(today.getString("date").take(7))
     private var offset = initial.optLong("serverTime", System.currentTimeMillis()) - initial.optLong("receivedAt", System.currentTimeMillis())
     private var captureJob: Job? = null
+    private var historyJob: Job? = null
+    private var phoneIssue = initialPhoneIssue
     private var retryAfterWifiSettings: String? = null
     private var working = false
     private var onHistory = false
@@ -89,7 +95,7 @@ class DailyAttendanceScreen(
     private var feedback = ""
     private var markSuccess = false
     private val passkeyReadyKey = "passkey-ready-$uid"
-    private val passkeyReadyMessage = "Passkey ready. At the office, tap Mark attendance and follow the location, fingerprint and passkey prompts."
+    private val passkeyReadyMessage = "Biometrics ready. At the office, tap Mark attendance and confirm your fingerprint when asked."
     private var passkeyState = if (preferences.getBoolean(passkeyReadyKey, false)) PasskeySetupState.READY else PasskeySetupState.CHECKING
     private var passkeyStatusJob: Job? = null
     private var passkeyPanel: LinearLayout? = null
@@ -141,7 +147,10 @@ class DailyAttendanceScreen(
                     }
                 }
             }
-            override fun onViewDetachedFromWindow(view: View) { passkeyStatusJob?.cancel() }
+            override fun onViewDetachedFromWindow(view: View) {
+                passkeyStatusJob?.cancel()
+                historyJob?.cancel()
+            }
         })
     }
 
@@ -166,6 +175,14 @@ class DailyAttendanceScreen(
         if (onHistory) return
         anchors.clear()
         area.removeAllViews()
+        onHrControl?.let { open ->
+            val toolbar = ui.row().apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+            area.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
+            ui.button(toolbar, "HR Control", action = open).apply {
+                layoutParams = LinearLayout.LayoutParams(-2, -2)
+                isEnabled = !working
+            }
+        }
         val record = record()
         val checkedIn = record != null && displayTimestamp(record, "checkIn") != null
         val checkedOut = record != null && displayTimestamp(record, "checkOut") != null
@@ -219,13 +236,14 @@ class DailyAttendanceScreen(
         }
         if (record?.optString("status") == "Leave" && !checkedIn) add("Leave recorded for today.", 17f, true)
         if (feedback.isNotBlank()) add(feedback).accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        phoneIssue?.let { add(it).accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         val pending = legacy == null && store.get(pendingKey) != null
         if (pending) add("Pending sync. Attendance will sync when the phone reconnects.", 15f, true)
         if (legacy != null && !checkedIn && today.opt("eventId") !is String) add("Check-in hasn’t opened for today. Contact HR if you’re at the office.")
         val canMark = if (legacy == null) !checkedOut else !checkedIn
         if (canMark && record?.optString("status") != "Leave") button(if (checkedIn) "Mark check-out" else "Tap here to mark your attendance today", true) {
             requestMark(if (checkedIn) "out" else "in")
-        }.also { anchors[if (checkedIn) "check-out" else "check-in"] = it }.isEnabled = !working && !pending
+        }.also { anchors[if (checkedIn) "check-out" else "check-in"] = it }.isEnabled = !working && !pending && phoneIssue == null
         if (feedback.contains("Wi-Fi", true) && !working) button("Connect to office Wi-Fi") {
             retryAfterWifiSettings = if (checkedIn) "out" else "in"
             activity.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
@@ -234,7 +252,6 @@ class DailyAttendanceScreen(
         button("Refresh attendance") { refresh() }.isEnabled = !working
         button("Attendance history") { guidedTour.interrupt(); showTourView(true) }.also { anchors["history"] = it }.isEnabled = !working
         button("Profile and settings") { guidedTour.interrupt(); settings() }.also { anchors["profile-settings"] = it }.isEnabled = !working
-        onReports?.let { button("Live attendance", action = it) }
         button("Sign out", action = onSignOut).isEnabled = !working
     }
 
@@ -243,7 +260,13 @@ class DailyAttendanceScreen(
     private fun showTourView(history: Boolean) {
         if (onHistory == history) return
         onHistory = history
-        if (history) loadHistory() else home()
+        if (history) {
+            month = currentHistoryMonth()
+            loadHistory()
+        } else {
+            historyJob?.cancel()
+            home()
+        }
     }
 
     private fun early(at: Long): Boolean {
@@ -329,6 +352,8 @@ class DailyAttendanceScreen(
                         locateOffice(fresh, offices)
                         LocationAccess.point(fresh)
                     }
+                    passkeyStatusJob?.cancel()
+                    savePasskeyStatus(PasskeySetupState.READY)
                     today.put("record", receipt)
                     showReceipt()
                     return@launch
@@ -343,6 +368,8 @@ class DailyAttendanceScreen(
                 if (kind == "in") {
                     feedback = "Confirm your fingerprint to check in."; home()
                     request.put("biometricProof", verifyCheckIn(request, network))
+                    passkeyStatusJob?.cancel()
+                    savePasskeyStatus(PasskeySetupState.READY)
                 }
                 request.put("verificationVersion", ATTENDANCE_VERIFICATION_VERSION)
                 store.put(pendingKey, request.toString())
@@ -352,12 +379,12 @@ class DailyAttendanceScreen(
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: SimulatedLocationException) { reportSignal("mock-location"); feedback = error.message.orEmpty() }
             catch (error: Exception) {
-                if (error is ApiException && error.status == 409 && (error.code == "PASSKEY_REQUIRED" || error.message.orEmpty().contains("Set up phone verification"))) {
+                if (error is ApiException && error.requiresBiometricSetup()) {
                     passkeyStatusJob?.cancel()
                     savePasskeyStatus(PasskeySetupState.NEEDED)
                 }
                 feedback = when (error) {
-                    is androidx.credentials.exceptions.GetCredentialCancellationException -> "Passkey verification was cancelled. Try again when you’re ready."
+                    is androidx.credentials.exceptions.GetCredentialCancellationException -> "Biometric verification was cancelled. Try again when you’re ready."
                     is IOException, is FirebaseNetworkException -> "Connect to the internet and try again. Attendance could not be verified."
                     else -> error.message ?: "Attendance could not be verified. Please retry."
                 }
@@ -429,6 +456,7 @@ class DailyAttendanceScreen(
             try {
                 if (legacy != null) { today = legacy.today(); feedback = ""; return@launch }
                 api.workday("/phone", "POST", JSONObject())
+                phoneIssue = null
                 val response = api.workday("/today").put("receivedAt", System.currentTimeMillis())
                 today = response; offset = response.getLong("serverTime") - response.getLong("receivedAt")
                 store.put(todayKey, today.toString()); feedback = ""
@@ -444,7 +472,7 @@ class DailyAttendanceScreen(
         val reminder = preferences.getString("reminder", null)
         val options = buildList<Pair<String, () -> Unit>> {
             add("Change profile photo" to choosePhoto)
-            add("Set up passkey" to ::enrollPasskey)
+            add("Set up biometrics" to ::enrollPasskey)
             add("Success sound ${if (sounds) "on" else "off"}" to { preferences.edit().putBoolean("sound", !sounds).apply() })
             add((if (reminder == null) "Set daily reminder" else "Reminder at $reminder IST") to {
                 android.app.TimePickerDialog(activity, { _, hour, minute -> WorkdayReminder.schedule(activity, hour, minute) }, 11, 15, false).show()
@@ -492,25 +520,20 @@ class DailyAttendanceScreen(
         panel.visibility = if (passkeyState == PasskeySetupState.READY) View.GONE else View.VISIBLE
         if (passkeyState == PasskeySetupState.READY) return
         val card = ui.card(panel)
-        val title = ui.text("Set up your attendance passkey", 19f, AttendanceUi.HEADING, true)
+        val title = ui.text("Set up attendance biometrics", 19f, AttendanceUi.HEADING, true)
         title.isAccessibilityHeading = true
         card.addView(title)
         fun step(text: String) = card.addView(ui.text(text).apply { setPadding(0, dp(7), 0, 0) })
         when (passkeyState) {
-            PasskeySetupState.CHECKING -> step("Checking passkey status for this phone…")
+            PasskeySetupState.CHECKING -> step("Checking biometric status for this phone…")
             PasskeySetupState.NEEDED -> {
-                step("1. Make sure this phone has a screen lock and a fingerprint saved. You can set up your passkey before you arrive at the office.")
-                step("2. Tap Set up passkey. In the Android prompt, choose Create passkey and confirm your identity.")
-                step("3. Wait for Passkey ready. At the office, tap Mark attendance and follow the location, fingerprint and passkey prompts.")
-                ui.button(card, "Set up passkey", primary = true, action = ::enrollPasskey).isEnabled = !working
-                ui.button(card, "Open phone security settings") {
-                    activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
-                }.isEnabled = !working
+                step("At the office, tap Mark attendance and use a fingerprint already saved on this phone. Follow any security prompt Android shows.")
+                ui.button(card, "Set up biometrics now", action = ::enrollPasskey).isEnabled = !working
             }
             PasskeySetupState.RETRY, PasskeySetupState.UNAVAILABLE -> {
-                step(if (passkeyState == PasskeySetupState.UNAVAILABLE) "Passkey setup is unavailable. Ask HR to check the attendance service."
-                    else "Connect to the internet and check your passkey status again.")
-                ui.button(card, "Check passkey status") { loadPasskeyStatus() }.isEnabled = !working
+                step(if (passkeyState == PasskeySetupState.UNAVAILABLE) "Biometric setup is unavailable. Ask HR to check the attendance service."
+                    else "Connect to the internet and check your biometric status again.")
+                ui.button(card, "Check biometric status") { loadPasskeyStatus() }.isEnabled = !working
             }
             PasskeySetupState.READY -> Unit
         }
@@ -521,7 +544,7 @@ class DailyAttendanceScreen(
         passkeyStatusJob?.cancel()
         scope.launch {
             var confirmEnrollment = false
-            working = true; feedback = "Setting up your passkey..."; home()
+            working = true; feedback = "Setting up biometrics…"; home()
             try {
                 setUpPasskey()
                 savePasskeyStatus(PasskeySetupState.READY)
@@ -531,13 +554,13 @@ class DailyAttendanceScreen(
             catch (error: Exception) {
                 if (passkeyState == PasskeySetupState.CHECKING) passkeyState = PasskeySetupState.RETRY
                 feedback = when (error) {
-                    is CreateCredentialCancellationException -> "Passkey setup was cancelled. Tap Set up passkey when you’re ready."
-                    is CreateCredentialNoCreateOptionException -> "Android couldn’t create a passkey. Check your screen lock and password manager, then try again."
+                    is CreateCredentialCancellationException -> "Biometric setup was cancelled. Try again when you’re ready."
+                    is CreateCredentialNoCreateOptionException -> "Android couldn’t finish biometric setup. Check your phone’s security settings and try again."
                     is IOException, is FirebaseNetworkException -> {
                         confirmEnrollment = true
-                        "Connect to the internet and check your passkey status before trying again."
+                        "Connect to the internet and check your biometric status before trying again."
                     }
-                    else -> error.message ?: "Passkey setup did not finish. Please try again."
+                    else -> error.message ?: "Biometric setup did not finish. Please try again."
                 }
             }
             finally { working = false; home() }
@@ -569,23 +592,36 @@ class DailyAttendanceScreen(
             catch (error: Exception) { feedback = error.message ?: "Could not upload your photo."; home() }
         }
     }
+    private fun currentHistoryMonth() = YearMonth.from(Instant.ofEpochMilli(serverTime()).atZone(Workday.zone))
+
     private fun loadHistory() {
+        historyJob?.cancel()
         anchors.clear()
         area.removeAllViews(); clockView = null; dayView = null
         add("Attendance history", 24f, true)
         button("Back to today") { guidedTour.interrupt(); showTourView(false) }
         add(month.toString(), 18f, true)
         button("Previous month") { month = month.minusMonths(1); loadHistory() }
-        button("Next month") { month = month.plusMonths(1); loadHistory() }.isEnabled = month < YearMonth.from(Instant.ofEpochMilli(serverTime()).atZone(Workday.zone))
+        if (month < currentHistoryMonth()) button("This month") { month = currentHistoryMonth(); loadHistory() }
         button(if (calendar) "Show list" else "Show calendar") { calendar = !calendar; loadHistory() }
         if (legacy == null) button("Request a correction") { guidedTour.interrupt(); correctionDialog() }.also { anchors["correction"] = it }
         val current = month
-        scope.launch {
+        val loading = add("Loading attendance history…").apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        historyJob = scope.launch {
             try {
                 val history = legacy?.history(current) ?: api.workday("/history?month=$current")
                 if (!onHistory || month != current) return@launch
                 val days = history.getJSONArray("days").objects()
+                val hasAttendanceData = history.opt("hasAttendanceData") as? Boolean ?: days.any { day ->
+                    day.opt("checkIn") is String || day.opt("checkOut") is String ||
+                        day.optString("status") in listOf("Present", "Late", "Half Day", "Leave")
+                }
+                if (!hasAttendanceData) {
+                    loading.text = "No data"
+                    return@launch
+                }
                 val summary = history.getJSONObject("summary")
+                area.removeView(loading)
                 if (legacy == null) {
                     add("${summary.getInt("present")} present · ${summary.getInt("late")} late · ${summary.getInt("absent")} absent")
                     add("Average check-in: ${summary.opt("averageCheckIn") as? String ?: "—"} IST")
@@ -612,7 +648,7 @@ class DailyAttendanceScreen(
                     add((listOf("${row[0]} · ${row[4]}", "In ${row[1]} · Out ${row[2]} · ${row[3]}") + proof).joinToString("\n"))
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { if (onHistory && month == current) { add(error.message ?: "Could not load history."); button("Retry history") { loadHistory() } } }
+            catch (error: Exception) { if (onHistory && month == current) { loading.text = error.message ?: "Could not load history."; button("Retry history") { loadHistory() } } }
         }
     }
     private fun drawCalendar(month: YearMonth, days: List<JSONObject>) {

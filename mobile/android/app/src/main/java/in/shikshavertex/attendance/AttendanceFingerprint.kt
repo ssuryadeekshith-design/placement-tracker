@@ -19,7 +19,7 @@ internal suspend fun confirmAttendanceFingerprint(activity: Activity) {
         val signal = CancellationSignal()
         val dialog = AlertDialog.Builder(activity)
             .setTitle("Verify your fingerprint")
-            .setMessage("Place your finger on your phone’s fingerprint sensor, then follow your phone’s passkey prompt.")
+            .setMessage("Place your finger on your phone’s fingerprint sensor, and follow any Android security prompt that appears.")
             .setNegativeButton("Cancel", null)
             .create()
         var finished = false

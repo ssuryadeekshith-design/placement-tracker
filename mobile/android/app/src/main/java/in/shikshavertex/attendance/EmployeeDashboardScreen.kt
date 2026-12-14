@@ -333,13 +333,13 @@ class EmployeeDashboardScreen(
     private fun buildCheckIn() {
         val card = ui.card(body)
         ui.section(card, "Your check-in", "Four simple steps. One original attendance record.")
-        val passkey = step(card, "1", "Device passkey")
+        val passkey = step(card, "1", "Phone biometrics")
         when {
-            !model.passkeyConfigured -> ui.banner(passkey, "Verification setup needed", "HR must finish the attendance service’s passkey configuration before you can check in.", Tone.DANGER)
-            model.passkeyRegistered -> ui.chip(passkey, "Passkey enrolled", Tone.SUCCESS)
+            !model.passkeyConfigured -> ui.banner(passkey, "Verification setup needed", "HR must finish the attendance service’s biometric configuration before you can check in.", Tone.DANGER)
+            model.passkeyRegistered -> ui.chip(passkey, "Biometrics ready", Tone.SUCCESS)
             else -> {
                 passkey.addView(ui.text("Enroll your phone once before marking attendance.", 13f, AttendanceUi.MUTED))
-                actionButton(passkey, "Enroll phone passkey", action = actions.onEnroll)
+                actionButton(passkey, "Set up biometrics", action = actions.onEnroll)
             }
         }
         val sessionStep = step(card, "2", "Today’s session")

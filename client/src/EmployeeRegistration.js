@@ -73,11 +73,11 @@ export function EmployeeApplication({ email, onApproved }) {
     <p>Verify your work email, enter your full employee name, and request HR approval. Registration alone does not grant attendance access.</p>
     {error && <p role="alert" className="alert error">{error}</p>}
     {!status && busy && <p className="workforce-notice" role="status">Checking your approval status…</p>}
-    {state === 'pending' ? <div className="approval-state pending" role="status"><span className="workforce-badge warning">Pending review</span><h3>Your request is with HR</h3><p>Your request is pending HR approval. You cannot mark attendance yet.</p><p className="field-help">Check your status after HR reviews your request. Once approved, sign in to the Shikshavertex Attendance app on your Android phone and follow the passkey setup.</p></div>
+    {state === 'pending' ? <div className="approval-state pending" role="status"><span className="workforce-badge warning">Pending review</span><h3>Your request is with HR</h3><p>Your request is pending HR approval. You cannot mark attendance yet.</p><p className="field-help">Check your status after HR reviews your request. Once approved, sign in to the Shikshavertex Attendance app on your Android phone and follow the biometric setup.</p></div>
       : state === 'rejected' ? <div className="approval-state rejected" role="status"><span className="workforce-badge danger">Request rejected</span><h3>Contact HR for a review</h3><p>HR rejected this request: {status.reason}. Contact HR for review.</p></div>
         : state === 'access-unavailable' ? <div className="approval-state rejected" role="status"><h3>Administrator assistance required</h3><p>Your account requires HR assistance. A new request cannot restore revoked access.</p></div>
           : state === 'not-listed' ? <p role="status">Ask HR to add your verified email to the active employee directory, then check your approval status again.</p>
-          : status?.approved ? <div className="approval-state approved" role="status"><h3>Access approved</h3><p>Sign in to the Shikshavertex Attendance app on your Android phone and follow the passkey setup before your first check-in.</p></div>
+          : status?.approved ? <div className="approval-state approved" role="status"><h3>Access approved</h3><p>Sign in to the Shikshavertex Attendance app on your Android phone and use your fingerprint when you first mark attendance.</p></div>
             : status && <form onSubmit={async event => {
               event.preventDefault(); setBusy(true); setError('');
               try {

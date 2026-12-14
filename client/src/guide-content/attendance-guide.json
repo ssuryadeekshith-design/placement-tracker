@@ -2,10 +2,10 @@
   "employee": {
     "profile": { "title": "Your profile", "text": "Check the name and work email below your profile picture." },
     "profile-photo": { "title": "Add a profile photo", "text": "Open Profile and settings, choose Change profile photo, and pick a photo from your gallery. With the older attendance service, the photo is saved on this phone." },
-    "passkey": { "title": "Set up your passkey", "text": "Set a screen lock and enroll a fingerprint in your phone’s security settings. In the app, open Profile and settings, tap Set up passkey, then confirm the phone’s Create passkey prompt." },
-    "check-in": { "title": "Mark attendance", "text": "Tap Mark attendance at the office and allow precise location when asked. On Android, confirm with your fingerprint and passkey within the 20-metre office area." },
-    "check-in-wifi": { "title": "Mark attendance", "text": "Tap Mark attendance within 20 metres of the office and allow precise location. Connect to approved office Wi-Fi if required, then confirm with your fingerprint and passkey on Android." },
-    "check-in-legacy": { "title": "Mark attendance at the office", "text": "Tap Mark attendance at the office, allow precise location, connect to office Wi-Fi and confirm your fingerprint and passkey. The older service still needs the day’s session to be open." },
+    "passkey": { "title": "Set up biometrics", "text": "Use a fingerprint already saved on your Android phone. The app guides you through any one-time setup when you first mark attendance." },
+    "check-in": { "title": "Mark attendance", "text": "Tap Mark attendance at the office and allow precise location when asked. On Android, confirm with your fingerprint and any Android security prompts within the 20-metre office area." },
+    "check-in-wifi": { "title": "Mark attendance", "text": "Tap Mark attendance within 20 metres of the office and allow precise location. Connect to approved office Wi-Fi if required, then confirm with your fingerprint and any Android security prompts on Android." },
+    "check-in-legacy": { "title": "Mark attendance at the office", "text": "Tap Mark attendance at the office, allow precise location, connect to office Wi-Fi and confirm your fingerprint and any Android security prompts. The older service still needs the day’s session to be open." },
     "check-in-web": { "title": "Mark attendance on your phone", "text": "Use the app on your registered phone to mark attendance at the office. You can review your history here." },
     "confirmation": { "title": "Attendance confirmation", "text": "A check mark and timestamp show saved attendance. If you see Pending sync, wait for server confirmation." },
     "history": { "title": "Attendance history", "text": "Open Attendance history, then choose a month. You can switch between the list and calendar and download a report." },
@@ -18,7 +18,7 @@
     "correction": { "title": "Request a correction", "text": "Open Attendance history and tap Request a correction. Choose the date, describe the issue, and send it to HR." }
   },
   "hr": {
-    "today": { "title": "Today’s attendance", "text": "Open Live attendance to see who has checked in and at what time. Employees on the daily attendance service can check in at the office without an HR session." },
+    "today": { "title": "Today’s attendance", "text": "Tap HR Control at the top of your personal attendance screen to see who has checked in and at what time. Employees can check in at the office without an HR session." },
     "summary": { "title": "Attendance totals", "text": "Review Present, Late, Half day, Not arrived yet and On leave. Not arrived yet means there is no check-in yet." },
     "register": { "title": "Monthly register", "text": "Open Register and choose a month to review daily attendance. P is present, L is late, HD is half day and LV is leave." },
     "cell": { "title": "Review or edit a day", "text": "Open a cell to see times, verification and edit history. Add a note when changing a record. Closed months require the Edit closed record action." },
@@ -29,7 +29,7 @@
     "approvals": { "title": "Registration approvals", "text": "Open Registration approvals, match the verified work email to the employee directory, and approve or reject the registration." },
     "reports": { "title": "Monthly reports", "text": "Open Monthly Reports to download a saved month after it closes." },
     "settings": { "title": "Attendance settings", "text": "Use Settings to update office boundaries, Wi-Fi rules, shifts, holidays or weekly offs. Use phone reset when an employee changes their registered phone." },
-    "session-reports": { "title": "Live attendance and reports", "text": "Open Live attendance, then use Everyone’s attendance to review and export check-ins by date or session." },
+    "session-reports": { "title": "Live attendance and reports", "text": "Open HR Control, then use Everyone’s attendance to review and export check-ins by date or session." },
     "session-controls": { "title": "HR controls on the current service", "text": "Open HR controls to review registration requests or manage today’s session on the older attendance service. The daily attendance service creates records automatically." }
   },
   "viewer": {
