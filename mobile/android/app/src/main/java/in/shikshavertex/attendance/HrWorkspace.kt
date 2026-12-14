@@ -37,6 +37,7 @@ class HrWorkspace(
     private val cookies = CookieManager.getInstance()
     private var port: WebMessagePort? = null
     private var closed = false
+    private var handlingBack = false
     val view = WebView(activity)
 
     init {
@@ -94,6 +95,16 @@ class HrWorkspace(
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { result.put("error", error.message ?: "The workspace action could not be completed.") }
             if (!closed && view.url == address && source == port) source.postMessage(WebMessage(result.toString()))
+        }
+    }
+
+    fun goBack(toPersonalAttendance: () -> Unit) {
+        if (closed || handlingBack) return
+        if (view.url != address) { toPersonalAttendance(); return }
+        handlingBack = true
+        view.evaluateJavascript("window.dispatchEvent(new Event('attendance-native-back', { cancelable: true }))") { proceed ->
+            handlingBack = false
+            if (!closed && proceed != "false") toPersonalAttendance()
         }
     }
 

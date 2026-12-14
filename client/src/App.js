@@ -3,6 +3,7 @@ import HrAttendanceHistory from './HrAttendanceHistory';
 import { hrNative, isAndroidHr } from './hrNative';
 import WorkdayAttendance from './WorkdayAttendance';
 import WorkdayAdmin from './WorkdayAdmin';
+import LogOutConfirmation from './LogOutConfirmation';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import AttendanceDashboard from './AttendanceDashboard';
 import History from './AttendanceHistory';
@@ -130,6 +131,7 @@ function CheckIn({ events, logs, venue, employeeUid, onRecorded, onRefresh, busy
 }
 
 function AccountApp() {
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const [approvalRequired, setApprovalRequired] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState(null);
   const [session, setSession] = useState(null);
@@ -223,6 +225,7 @@ function AccountApp() {
     } catch (failure) { setError(messageFor(failure)); } finally { setBusy(false); }
   }
   async function logout() {
+    setConfirmLogout(false);
     setBusy(true); setError(''); setNotice('');
     try {
       const uid = auth.currentUser?.uid;
@@ -255,9 +258,10 @@ function AccountApp() {
       <div className="header-actions">
         {session && <span className="role-badge">{committee ? 'HR administrator' : session.user.role === 'attendance-viewer' ? 'Attendance viewer' : 'Employee'}</span>}
         {canOpenHr && !loading && <button className="header-button" type="button" onClick={() => setHrControlsOpen(open => !open)}>{hrControlsOpen ? 'My attendance' : 'HR Control'}</button>}
-        {firebaseUser && <button className="header-button" type="button" onClick={logout} disabled={busy}><LogOut size={16} aria-hidden="true" /> Sign out</button>}
+        {firebaseUser && <button className="header-button" type="button" onClick={() => setConfirmLogout(true)} disabled={busy}><LogOut size={16} aria-hidden="true" /> Log out</button>}
       </div>
     </header>
+    {firebaseUser && confirmLogout && <LogOutConfirmation onCancel={() => setConfirmLogout(false)} onConfirm={logout} />}
     <main className="workspace-main">
       {!personalWorkday && <div className="page-intro" data-tour="legacy-profile"><p className="eyebrow">PEOPLE & ATTENDANCE · BENGALURU</p><h1>{session ? `Welcome${session.user.fullName ? `, ${session.user.fullName}` : ''}` : 'Your workday, in one place.'}</h1><p>{session ? committee ? 'Your team’s attendance, employee approvals and session controls.' : session.user.role === 'attendance-viewer' ? 'Review attendance records and export the reports you need.' : 'Your check-ins, attendance history and work account.' : 'Use your work email to access Shikshavertex Attendance.'}</p></div>}
       {error && <div className="alert error" role="alert">{error}</div>}
@@ -309,7 +313,7 @@ function AndroidHr() {
   const launch = action => hrNative(action).catch(error => setError(messageFor(error)));
   const replayOnOpen = new URLSearchParams(window.location.search).get('tour') === 'replay';
   return <GuidedTour key={access?.uid || 'android-access'} user={access} workday replayOnOpen={replayOnOpen}><main className="workspace-main">
-    <div className="hr-mobile-header"><strong>Shikshavertex · HR</strong><ReplayTourButton label="Replay HR tour" /><button className="secondary" type="button" onClick={() => launch('signOut')}>Sign out</button></div>
+    <div className="hr-mobile-header"><strong>Shikshavertex · HR</strong><ReplayTourButton label="Replay HR tour" /><button className="secondary" type="button" onClick={() => launch('signOut')}>Log out</button></div>
     {error && <p className="alert error" role="alert">{error}</p>}
     {access ? <HrAttendance><WorkdayAdmin settingsOnly />
       <details className="hr-panel hr-import"><summary data-tour="hr-approvals">Registration approvals</summary><EmployeeAdministration /></details>

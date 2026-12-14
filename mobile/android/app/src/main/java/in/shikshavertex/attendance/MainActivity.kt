@@ -10,6 +10,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -66,6 +67,12 @@ class MainActivity : FragmentActivity() {
     private var designedNotice: ((String) -> Unit)? = null
     private var preferredAttendanceSession = ""
     private var dailyScreen: DailyAttendanceScreen? = null
+    private var legacyAttendanceInProgress = false
+    private var onScreenBack: (() -> Unit)? = null
+        set(value) { field = value; screenBack.isEnabled = value != null }
+    private val screenBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { onScreenBack?.invoke() }
+    }
     private var approvalPhoto: String? = null
     private var approvalScreen: EmployeeApprovalScreen? = null
     private var hrWorkspace: HrWorkspace? = null
@@ -134,6 +141,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this, screenBack)
         layout()
         updates.openNotification(intent)
         if (!AttendanceApplication.configured) {
@@ -198,6 +206,7 @@ class MainActivity : FragmentActivity() {
         if (user == null) renderLogin() else if (!user.isEmailVerified) renderVerification() else runAction { establishSession() }
     }
     private fun layout() {
+        onScreenBack = null
         WindowCompat.setDecorFitsSystemWindows(window, true)
         dashboardScreen = null; viewerScreen = null; authScreen = null; verificationScreen = null; verificationJob?.cancel(); designedBusy = null; designedMessage = null; designedNotice = null
         buttons.clear(); trackingLabel = null
@@ -226,7 +235,9 @@ class MainActivity : FragmentActivity() {
         val display = designedNotice
         if (display != null) display(value) else { message.setTextColor(AttendanceUi.GREEN); message.text = value }
     }
-    private fun mountDesigned(view: View, setBusy: (Boolean) -> Unit, displayMessage: (String) -> Unit, displayNotice: (String) -> Unit = displayMessage, keepHrWorkspace: Boolean = false) {
+    private fun mountDesigned(view: View, setBusy: (Boolean) -> Unit, displayMessage: (String) -> Unit, displayNotice: (String) -> Unit = displayMessage,
+                              keepHrWorkspace: Boolean = false, onBack: (() -> Unit)? = null) {
+        onScreenBack = onBack
         restoreAfterPrompt = false
         if (!keepHrWorkspace) { hrWorkspace?.close(); hrWorkspace = null }
         if (verificationScreen?.root !== view) { verificationJob?.cancel(); verificationScreen = null }
@@ -372,7 +383,7 @@ class MainActivity : FragmentActivity() {
             onResend = { if (verificationWait() == 0) runAction {
                 if (auth.currentUser?.isEmailVerified == true) checkEmailVerification() else sendVerificationEmail()
             } },
-            onSignOut = { auth.signOut(); session = null; renderLogin() }
+            onSignOut = ::signOutAccount
         ))
         verificationScreen = screen
         mountDesigned(screen.root, screen::setBusy, screen::showMessage, screen::showNotice)
@@ -440,7 +451,7 @@ class MainActivity : FragmentActivity() {
                 renderEmployeeApproval(latest)
                 if (ApprovalPresentation.state(latest.opt("status") as? String, latest.opt("approved") as? Boolean) == EmployeeApprovalState.APPROVED) establishSession()
             } },
-            onSignOut = { approvalPhoto = null; auth.signOut(); session = null; renderLogin() },
+            onSignOut = ::signOutAccount,
             onPhoto = { approvalPhotoPicker.launch("image/*") }
         ), emailVerified = auth.currentUser?.isEmailVerified == true)
         approvalScreen = screen
@@ -472,7 +483,8 @@ class MainActivity : FragmentActivity() {
                 exportRows = rows
                 if (pdf) pdfDownload.launch("attendance-$month.pdf") else csvDownload.launch("attendance-$month.csv")
             },
-            onSignOut = { WorkdayReminder.cancel(this); signOutAccount() },
+            onSignOut = ::signOutAccount,
+            onExit = ::requestExit,
             onHrControl = if (session != null && canOpenLiveAttendance(employee)) ({ replay ->
                 runAction { if (legacy == null) openHrWorkspace(employee, replay) else renderDashboard(legacyControls = true, replayHrTour = replay) }
             }) else null,
@@ -482,7 +494,8 @@ class MainActivity : FragmentActivity() {
             setUpPasskey = ::enrollPasskey,
             legacy = legacy, initialPhoneIssue = phoneIssue)
         dailyScreen = screen
-        mountDesigned(screen.root, {}, { message -> if (message.isNotBlank()) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show() })
+        mountDesigned(screen.root, {}, { message -> if (message.isNotBlank()) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show() },
+            onBack = { if (!screen.goBackFromHistory()) requestExit() })
     }
     private suspend fun renderWorkday(employee: JSONObject) {
         val store = SecureWorkdayStore(this)
@@ -531,7 +544,7 @@ class MainActivity : FragmentActivity() {
         body.addView(workspace.view, LinearLayout.LayoutParams(-1, 0, 1f))
         mountDesigned(host, {}, { value ->
             if (value.isNotBlank()) android.widget.Toast.makeText(this, value, android.widget.Toast.LENGTH_LONG).show()
-        }, keepHrWorkspace = true)
+        }, keepHrWorkspace = true, onBack = { workspace.goBack(personal) })
     }
 
     private suspend fun renderDashboard(celebrateEventId: String = "", legacyControls: Boolean = false, replayHrTour: Boolean = false) {
@@ -621,7 +634,9 @@ class MainActivity : FragmentActivity() {
             workday = false, role = if (model.isHr) "hr" else "employee")
         screen.guidedTour = tour
         content.addView(tour.dock, LinearLayout.LayoutParams(-1, -2))
-        mountDesigned(host, screen::setBusy, screen::showMessage, screen::showNotice)
+        mountDesigned(host, screen::setBusy, screen::showMessage, screen::showNotice, onBack = {
+            if (legacyAttendanceInProgress) requestExit() else runAction { renderDashboard() }
+        })
         if (replayHrTour) host.post { tour.open(replay = true) }
     }
     private fun officeConnectionObserved(record: JSONObject): Boolean = record.optJSONObject("wifi")?.let {
@@ -646,6 +661,7 @@ class MainActivity : FragmentActivity() {
         val expectedUid=auth.currentUser?.uid ?: return
         val screen=dashboardScreen ?: return
         val submit: () -> Unit = { runAction {
+            legacyAttendanceInProgress = true
             screen.clearVerification()
             var started=0L; var submitted=false
             var gpsDetail="Not checked"; var connectionDetail="Not checked"
@@ -705,7 +721,7 @@ class MainActivity : FragmentActivity() {
                         gpsDetail,connectionDetail,if(uncertain) "The request may have reached the server. Refresh attendance before retrying; any original timestamp is preserved."
                         else friendlyError(error)))
                 } else throw error // A cancelled phone prompt never claims an outside-office failure.
-            }
+            } finally { legacyAttendanceInProgress = false }
         } }
         requestAttendanceLocation(submit)
     }
@@ -738,13 +754,31 @@ class MainActivity : FragmentActivity() {
         val token = TrackingService.stopOnPhone(this)
         return TrackingService.confirmServerStop(this, token, starting)
     }
-    private fun signOutAccount() { runAction {
-        if (TrackingService.status.current.collecting) {
-            stopDailySharing()?.join()
+    private fun attendanceMarkingInProgress() = legacyAttendanceInProgress || dailyScreen?.markingAttendance == true
+
+    private fun requestExit(beforeFinish: () -> Unit = {}) {
+        showExitConfirmation(this, attendanceMarkingInProgress()) {
+            if (attendanceMarkingInProgress()) requestExit(beforeFinish)
+            else {
+                beforeFinish()
+                finish()
+            }
         }
-        auth.currentUser?.uid?.let { SecureWorkdayStore(this).put("pending-$it", null); PendingWorkdaySync.cancel(this, it) }
-        auth.signOut(); session = null; dailyScreen = null; savedReceipts.clear(); lastDashboardModel = null; preferredAttendanceSession = ""; renderLogin()
-    } }
+    }
+
+    private fun signOutAccount() {
+        if (busy) return
+        AlertDialog.Builder(this)
+            .setMessage("Do you want to log out? You'll need to log in again.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Log out") { _, _ -> runAction {
+                if (TrackingService.status.current.collecting) stopDailySharing()?.join()
+                WorkdayReminder.cancel(this)
+                auth.currentUser?.uid?.let { SecureWorkdayStore(this).put("pending-$it", null); PendingWorkdaySync.cancel(this, it) }
+                auth.signOut(); session = null; dailyScreen = null; approvalPhoto = null; savedReceipts.clear()
+                lastDashboardModel = null; preferredAttendanceSession = ""; renderLogin()
+            } }.show()
+    }
     private suspend fun renderHrControls() {
         if (!appAvailable || session?.optJSONObject("user")?.optString("role") != "committee") return
         val events = api.array("/events")
@@ -755,6 +789,7 @@ class MainActivity : FragmentActivity() {
         check(dailyEvents.size <= 1) { "Multiple daily attendance sessions need review in the web portal before changing today's attendance." }
         val daily = dailyEvents.firstOrNull()
         val desiredOpen = HrProfileMatch.desiredSessionState(daily?.opt("checkInOpen") == true)
+        val back: () -> Unit = { runAction { renderDashboard(legacyControls = true) } }
         lateinit var screen: HrControlsScreen
         screen = HrControlsScreen(this, daily?.opt("checkInOpen") == true, requests, employees, HrActions(
             onToggleSession = { runAction {
@@ -786,10 +821,10 @@ class MainActivity : FragmentActivity() {
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) { screen.markUnavailable(); throw error }
             } },
-            onBack = { runAction { renderDashboard() } }, onViewAttendance = { openEveryoneAttendance { runAction { renderHrControls() } } }
+            onBack = back, onViewAttendance = { openEveryoneAttendance { runAction { renderHrControls() } } }
         ))
         dashboardScreen = null; viewerScreen = null
-        mountDesigned(screen.root, screen::setBusy, screen::showMessage, screen::showNotice)
+        mountDesigned(screen.root, screen::setBusy, screen::showMessage, screen::showNotice, onBack = back)
     }
     private suspend fun saveHrChange(screen: HrControlsScreen, savedMessage: String, write: suspend () -> Unit) {
         try { write() }
@@ -825,13 +860,14 @@ class MainActivity : FragmentActivity() {
         val report = api.json("/attendance-report?date=${Uri.encode(date)}${if (eventId.isNotBlank()) "&eventId=${Uri.encode(eventId)}" else ""}")
         ViewerReportValidator.validate(report, date, eventId)
         if (!appAvailable) return
+        val back = onBack ?: { if (session?.optJSONObject("user")?.optString("role") == "attendance-viewer") finish() else runAction { renderDashboard() } }
         val screen = AttendanceViewerScreen(this, report, date, eventId, AttendanceViewerActions(
             onLoad = { day, event -> runAction { renderAttendanceReport(day, event, onBack) } },
-            onBack = onBack ?: { if (session?.optJSONObject("user")?.optString("role") == "attendance-viewer") finish() else runAction { renderDashboard() } },
+            onBack = back,
             onSignOut = { signOutAccount() }
         ), filters)
         viewerScreen = screen; dashboardScreen = null
-        mountDesigned(screen.root, screen::setBusy, screen::showMessage, screen::showNotice)
+        mountDesigned(screen.root, screen::setBusy, screen::showMessage, screen::showNotice, onBack = back)
     }
     private suspend fun enrollPasskey() {
         if (!appAvailable) return
@@ -899,12 +935,13 @@ class MainActivity : FragmentActivity() {
         MovementReportValidator.validate(report, date, uid)
         if (!appAvailable) return
         val employee = session?.optJSONObject("user")
+        val back: () -> Unit = { runAction { renderDashboard(legacyControls = true) } }
         val screen = MovementReportScreen(this, report, MovementReportActions(
-            onBack = { runAction { renderDashboard() } },
+            onBack = back,
             onRefresh = { runAction { renderMovementReport(date) } },
             onOpenMap = { url -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         ), employee?.optString("fullName").orEmpty(), employee?.optString("email").orEmpty())
         dashboardScreen = null; viewerScreen = null
-        mountDesigned(screen.root, screen::setBusy, screen::showMessage, screen::showNotice)
+        mountDesigned(screen.root, screen::setBusy, screen::showMessage, screen::showNotice, onBack = back)
     }
 }

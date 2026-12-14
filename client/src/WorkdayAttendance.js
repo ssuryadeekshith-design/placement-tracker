@@ -8,6 +8,7 @@ import { attendanceCsvText, downloadAttendanceCsv } from './attendanceReport';
 import { indiaDay, shiftMonth } from './AttendanceHistory';
 import { ReplayTourButton, useGuidedTour } from './GuidedTour';
 import PhoneVerification, { useAttendanceVerification } from './PhoneVerification';
+import useUnsavedChanges from './useUnsavedChanges';
 import './WorkdayAttendance.css';
 
 const zone = 'Asia/Kolkata';
@@ -155,6 +156,7 @@ function WorkdayHistory({ user }) {
   const [month, setMonth] = useState(currentMonth), [history, setHistory] = useState(null), [layout, setLayout] = useState('list');
   const [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [correction, setCorrection] = useState({ date, reason: '' });
+  useUnsavedChanges(Boolean(correction.reason));
   useEffect(() => {
     let current = true; setHistory(null); setError('');
     api.get(`/workday/history?month=${encodeURIComponent(month)}`).then(({ data }) => { if (current) setHistory(data); }).catch(e => { if (current) setError(message(e)); });

@@ -42,6 +42,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
 
 
  async function assert(expression,message){if(!await evaluate(`Boolean(${expression})`))throw Error(message)}
+ const leaveWarning = `!window.dispatchEvent(new Event('beforeunload',{cancelable:true}))`;
  async function value(selector,val){await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw Error('Missing field '+${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(e.tagName==='SELECT'?HTMLSelectElement.prototype:e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(val)});e.dispatchEvent(new Event(e.tagName==='SELECT'?'change':'input',{bubbles:true}));})()`)}
  async function click(text,scope='document'){await evaluate(`[...${scope}.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)}).click()`)}
  async function open(identity, listener=server, startup){const context=(await send('Target.createBrowserContext',{},null)).browserContextId;const target=await send('Target.createTarget',{url:'about:blank',browserContextId:context},null);session=(await send('Target.attachToTarget',{targetId:target.targetId,flatten:true},null)).sessionId;await send('Page.enable');await send('Runtime.enable');await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});if(startup)await send('Page.addScriptToEvaluateOnNewDocument',{source:startup});await send('Page.navigate',{url:'http://127.0.0.1:'+listener.address().port+'/?identity='+identity});return session}
@@ -49,6 +50,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  async function mobile(name){for(const width of [320,360,768]){await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<768});await evaluate('window.scrollTo(0,0)');await assert('document.documentElement.scrollWidth<='+width,'Full '+name+' workspace overflows at '+width+'px');if(width===360)await shot(name+'-mobile');}await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});}
  const hr=await open('hr');
  await until(`document.querySelector('#my-check-in') && document.querySelector('.header-actions button')?.innerText==='HR Control'`);
+ await assert(`!(${leaveWarning}) && ![...document.querySelectorAll('button')].some(button=>button.textContent==='Exit app')`,'A clean website should have no exit prompt or Exit app button');
  await assert(`!document.querySelector('#hr-controls')`,'Legacy HR sign-in must start on personal attendance');
  await click('HR Control');
  await until(`document.querySelector('#hr-controls') && document.querySelector('#employee-search') && document.querySelector('#attendance-search')`);
@@ -59,9 +61,11 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  const fileInput=await send('DOM.querySelector',{nodeId:documentNode.root.nodeId,selector:'#employee-email-file'});
  await send('DOM.setFileInputFiles',{nodeId:fileInput.nodeId,files:[emailFile]});
  await until(`document.querySelector('.email-import').innerText.includes('Ready to import 1 employee emails.')`);
- await assert(`![...document.querySelectorAll('.email-import button')].some(button=>!button.disabled)`,'Import must require explicit HR confirmation');
+ await assert(`[...document.querySelectorAll('.email-import button')].find(button=>button.textContent==='Save registration emails').disabled`,'Import must require explicit HR confirmation');
+ await until(leaveWarning);
  await evaluate(`document.querySelector('.email-import input[type=checkbox]').click()`);await click('Save registration emails');
  await until(`document.querySelector('.email-import').innerText.includes('1 registration emails saved')`);
+ await until(`!(${leaveWarning})`);
  if(db.dump()['Employees/SV001'].registrationEmail!==emails.newbie||db.dump()['AllowedEmails/'+emails.newbie])throw Error('Private email import changed permissions or failed to save metadata');
  await until(`document.querySelector('.employee-directory').innerText.includes('Official registration email; login not linked')`);
  await until(`document.querySelector('#attendance-search') && !document.querySelector('.attendance-dashboard [role=alert]')`);
@@ -97,8 +101,10 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await evaluate(`[...document.querySelectorAll('.attendance-dashboard summary')].find(el=>el.textContent.includes('HR: update departure')).click()`);
  await value('.attendance-dashboard details select','afternoon');
  await value('.attendance-dashboard details input:not([type=time])','Approved afternoon leave');
+ await until(leaveWarning);
  await click('Save HR update');
  await until(`document.querySelector('.attendance-dashboard tbody')?.innerText.includes('Half-day leave: afternoon')`);
+ await until(`!(${leaveWarning})`);
  const amendedRecord=db.dump()['AttendanceLogs/'+marked.data.attendance.id];
  const amendmentAudits=Object.entries(db.dump()).filter(([key])=>key.startsWith('AttendanceAudit/'));
  if(amendedRecord.timestamp!==marked.data.attendance.timestamp || amendmentAudits.length!==1 || amendmentAudits[0][1].operatorUid!=='hr')throw Error('HR update lost original time or audit identity');
@@ -128,7 +134,11 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  session=employee;
  const bindingCookie = async () => (await send('Network.getCookies',{urls:[`http://127.0.0.1:${server.address().port}/`]})).cookies.find(cookie=>cookie.name==='placement_device')?.value;
  const previousBinding = await bindingCookie();
- await click('Sign out');await until(`document.body.innerText.includes('Sign in to check in')`);
+ await click('Log out');await until(`document.querySelector('dialog[open] #log-out-title')`);
+ await click('Cancel',`document.querySelector('dialog[open]')`);
+ await assert(`!!document.querySelector('#my-history') && !document.querySelector('dialog[open]')`,'Cancelling logout changed the signed-in screen');
+ await click('Log out');await click('Log out',`document.querySelector('dialog[open]')`);
+ await until(`document.body.innerText.includes('Sign in to check in')`);
  await assert(`document.querySelector('#email')?.value==='' && !document.querySelector('#my-history') && !document.body.innerText.includes('This browser was first registered to')`,'Sign-out disclosed the previous profile');
  if(!previousBinding || previousBinding!==await bindingCookie()) throw Error('Sign-out changed the browser binding');
  await until(`[...document.querySelectorAll('.brand-logo,.onboarding-art img')].every(image=>image.complete&&image.naturalWidth>0)`);
@@ -224,8 +234,14 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await click('Register');
  await until(`document.querySelector('.hr-grid')?.innerText.includes('Test Operations')`);
  await evaluate(`[...document.querySelectorAll('.hr-cell')].find(button=>button.getAttribute('aria-label').startsWith('Test Operations, ${date}')).click()`);
+ await assert(`!(${leaveWarning})`,'Opening a register cell without changes should not trigger a warning');
+ await value('dialog textarea','Discard this draft');await until(leaveWarning);
+ await evaluate(`document.querySelector('dialog [aria-label="Close dialog"]').click()`);await until(`!(${leaveWarning})`);
+ await evaluate(`[...document.querySelectorAll('.hr-cell')].find(button=>button.getAttribute('aria-label').startsWith('Test Operations, ${date}')).click()`);
  await click('Mark as Half Day'); await value('dialog textarea','Left early');
+ await until(leaveWarning);
  await click('Save attendance status'); await until(`[...document.querySelectorAll('.hr-cell')].some(button=>button.getAttribute('aria-label').startsWith('Test Operations, ${date}, Half Day, edited'))`);
+ await until(`!(${leaveWarning})`);
  await click('Today');
  await until(`document.querySelector('.hr-today-lists')?.innerText.includes('Test Operations')`);
 
@@ -330,6 +346,17 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await click('Next',tourLayer);await guideStep('Attendance totals');
  await spotlight('summary','.hr-metrics');
  await mobile('hr-embedded');
+ await assert(`!window.dispatchEvent(new Event('attendance-native-back',{cancelable:true}))`,'The first Android Back should be handled by the HR tour');
+ await until(`!document.querySelector('.tour-layer')`);
+ await click('Register');
+ await until(`document.querySelector('.hr-cell:not([disabled])')`);
+ await evaluate(`document.querySelector('.hr-cell:not([disabled])').click()`);
+ await until(`document.querySelector('dialog[open]')`);
+ await assert(`!window.dispatchEvent(new Event('attendance-native-back',{cancelable:true}))`,'Back should dismiss an open HR editor');
+ await until(`!document.querySelector('dialog[open]') && document.querySelector('.hr-grid')`);
+ await assert(`!window.dispatchEvent(new Event('attendance-native-back',{cancelable:true}))`,'Back from the HR register should return to Today');
+ await until(`document.querySelector('.hr-today-lists')`);
+ await assert(`window.dispatchEvent(new Event('attendance-native-back',{cancelable:true}))`,'The next Android Back should return to the native workspace');
  await openAndroidHr(employeeWorkday,'newbie');
  await until(`document.querySelector('[role=alert]')?.innerText.includes('Live attendance access is required')`);
  await assert(`!document.querySelector('.hr-tabs')`,'Embedded employee session displayed the HR workspace');
