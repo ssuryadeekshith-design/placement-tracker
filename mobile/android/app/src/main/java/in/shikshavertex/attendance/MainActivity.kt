@@ -589,7 +589,7 @@ class MainActivity : FragmentActivity() {
             if (!onsite) "Not required" else if (runCatching { AttendanceWifi.requireConnected(this) }.isSuccess) "Connected now" else "Not confirmed",
             TrackingService.status.current.forUser(uid).message, employee.optBoolean("canViewAllAttendance"), employee.optString("role") == "committee", preferredAttendanceSession,
             employeeUid = uid, sharingSnapshot = TrackingService.status.current, celebrateEventId = celebrateEventId)
-        mountDashboard(model)
+        mountDashboard(model, replayHrTour)
     }
     private suspend fun refreshDashboard() {
         preferredAttendanceSession = dashboardScreen?.currentSessionId() ?: preferredAttendanceSession
@@ -597,7 +597,7 @@ class MainActivity : FragmentActivity() {
         catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) { dashboardScreen?.invalidateCheckIn(); throw error }
     }
-    private fun mountDashboard(model: EmployeeDashboardModel) {
+    private fun mountDashboard(model: EmployeeDashboardModel, replayHrTour: Boolean = false) {
         lastDashboardModel = model
         val screen = EmployeeDashboardScreen(this, model, EmployeeDashboardActions(
             onRefresh = { runAction { refreshDashboard() } },
