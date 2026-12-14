@@ -32,7 +32,7 @@ data class AuthActions(
 )
 
 data class VerificationActions(val onVerified: () -> Unit, val onResend: () -> Unit, val onSignOut: () -> Unit)
-data class ApprovalActions(val onRequest: (fullName: String) -> Unit, val onRefresh: () -> Unit, val onSignOut: () -> Unit)
+data class ApprovalActions(val onRequest: (fullName: String, employeeId: String) -> Unit, val onRefresh: () -> Unit, val onSignOut: () -> Unit, val onPhoto: () -> Unit)
 data class HrActions(
     val onToggleSession: () -> Unit,
     val onApprove: (requestId: String, employeeId: String) -> Unit,
@@ -64,9 +64,9 @@ private class AccessFrame(context: Context, title: String, subtitle: String, ste
             val progress = ui.row()
             listOf("1  Account", "2  Verify", "3  Approval").forEachIndexed { index, label ->
                 val active = index + 1 == step
-                progress.addView(ui.text(label, 11f, if (active) AttendanceUi.BLUE else AttendanceUi.MUTED, active).apply {
+                progress.addView(ui.text(label, 11f, if (active) AttendanceUi.ACCENT else AttendanceUi.MUTED, active).apply {
                     gravity = Gravity.CENTER; setPadding(ui.dp(2), ui.dp(8), ui.dp(2), ui.dp(8))
-                    background = ui.rounded(if (active) Color.rgb(239, 246, 255) else AttendanceUi.CANVAS)
+                    background = ui.rounded(if (active) Color.rgb(247, 247, 247) else AttendanceUi.CANVAS)
                     contentDescription = "${label.substring(3)}${if (active) ", current step" else ""}"
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = ui.dp(4) })
             }
@@ -193,6 +193,7 @@ class AuthScreen(context: Context, boundEmail: String, private val actions: Auth
         }
         email.onChanged { email.error = null }
         password.onChanged { password.error = null }
+        frame.body.addView(ui.text("First time? Register with the work email in HR’s employee directory. Verify it, then have your employee ID and profile photo ready for HR approval.", 13f, AttendanceUi.MUTED))
         frame.body.addView(ui.text("Use your attendance account password. It can be different from your email password. Reset links are sent to the work email entered above.", 12f, AttendanceUi.MUTED))
         selectMode(false)
     }
@@ -202,7 +203,7 @@ class AuthScreen(context: Context, boundEmail: String, private val actions: Auth
         registration = register; clearPassword(); email.error = null; password.error = null; frame.showMessage("")
         for ((tab, selected) in listOf(signInTab to !register, registrationTab to register)) {
             tab.isSelected = selected
-            tab.background = ui.rounded(if (selected) AttendanceUi.BLUE else AttendanceUi.CANVAS, if (selected) AttendanceUi.BLUE else AttendanceUi.BORDER)
+            tab.background = ui.rounded(if (selected) AttendanceUi.ACCENT else AttendanceUi.CANVAS, if (selected) AttendanceUi.ACCENT else AttendanceUi.BORDER)
             tab.setTextColor(if (selected) Color.WHITE else AttendanceUi.INK)
         }
         helper.text = if (register) "Directory listing does not auto-create an account. Register once with your work email." else "Welcome back. Sign in to your attendance account."
@@ -243,9 +244,9 @@ class VerificationScreen(context: Context, email: String, resendWaitSeconds: Int
     init {
         val ui = frame.ui
         val card = ui.card(frame.body)
-        val icon = ui.text("✉", 40f, AttendanceUi.BLUE, true).apply { gravity = Gravity.CENTER; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        val icon = ui.text("✉", 40f, AttendanceUi.ACCENT, true).apply { gravity = Gravity.CENTER; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         card.addView(icon, LinearLayout.LayoutParams(-1, ui.dp(78))); gentlePulse(icon)
-        card.addView(ui.text(email, 16f, AttendanceUi.INDIGO, true).apply { textDirection = View.TEXT_DIRECTION_LTR })
+        card.addView(ui.text(email, 16f, AttendanceUi.HEADING, true).apply { textDirection = View.TEXT_DIRECTION_LTR })
         ui.space(card)
         status = ui.chip(card, "Awaiting email verification", Tone.WARNING).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -314,19 +315,21 @@ class EmployeeApprovalScreen(context: Context, email: String, private val status
     private val panel: LinearLayout
     private val refresh: Button
     private var request: Button? = null
+    private var photoButton: Button? = null
+    private var hasPhoto = false
     val root: View get() = frame.root
 
     init {
         val identity = ui.card(frame.body)
         identity.addView(ui.text("Work email", 12f, AttendanceUi.MUTED, true))
-        identity.addView(ui.text(email, 15f, AttendanceUi.INDIGO, true).apply { textDirection = View.TEXT_DIRECTION_LTR; setTextIsSelectable(true) })
+        identity.addView(ui.text(email, 15f, AttendanceUi.HEADING, true).apply { textDirection = View.TEXT_DIRECTION_LTR; setTextIsSelectable(true) })
         if (emailVerified) { ui.space(identity, 8); ui.chip(identity, "Email verified", Tone.SUCCESS) }
         panel = ui.card(frame.body)
         refresh = frame.action(frame.body, context.getString(R.string.approval_check), true, action = actions.onRefresh)
         val support = ui.card(frame.body)
         ui.section(support, context.getString(R.string.approval_hr_contact), context.getString(R.string.approval_contact_help))
         ui.space(support, 8)
-        support.addView(ui.text("hr@shikshavertex.in", 14f, AttendanceUi.BLUE, true).apply { setTextIsSelectable(true); textDirection = View.TEXT_DIRECTION_LTR })
+        support.addView(ui.text("hr@shikshavertex.in", 14f, AttendanceUi.ACCENT, true).apply { setTextIsSelectable(true); textDirection = View.TEXT_DIRECTION_LTR })
         frame.action(support, context.getString(R.string.approval_copy_contact)) {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("HR contact", "hr@shikshavertex.in"))
@@ -353,14 +356,25 @@ class EmployeeApprovalScreen(context: Context, email: String, private val status
                 (panel.getChildAt(panel.indexOfChild(name) - 1) as TextView).labelFor = name.id
                 frame.track(name)
                 words(R.string.approval_name_help)
+                val profileRequired = status.optBoolean("requireWorkdayProfile")
+                val employeeId = if (profileRequired) ui.field(panel, "Employee ID").apply {
+                    filters = arrayOf(InputFilter.LengthFilter(32)); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                    frame.track(this); onChanged(frame::update)
+                } else null
+                if (profileRequired) photoButton = frame.action(panel, if (hasPhoto) "Change profile photo" else "Choose profile photo", action = actions.onPhoto)
+
                 request = frame.action(panel, root.context.getString(R.string.approval_request_title), true,
-                    predicate = { state == EmployeeApprovalState.REQUEST && ApprovalPresentation.validName(name.text.toString()) }) {
-                    actions.onRequest(name.text.toString().trim())
+                    predicate = { state == EmployeeApprovalState.REQUEST && ApprovalPresentation.validName(name.text.toString()) &&
+                        (!profileRequired || (hasPhoto && Regex("[A-Z0-9][A-Z0-9_-]{0,31}").matches(employeeId?.text.toString().trim().uppercase(Locale.ROOT)))) }) {
+                    actions.onRequest(name.text.toString().trim(), employeeId?.text.toString().trim().uppercase(Locale.ROOT))
                 }
                 name.onChanged(frame::update)
                 name.setOnEditorActionListener { _, actionId, _ ->
                     if (actionId == EditorInfo.IME_ACTION_DONE) { request?.performClick(); true } else false
                 }
+            }
+            EmployeeApprovalState.NOT_LISTED -> {
+                words(R.string.approval_not_listed)
             }
             EmployeeApprovalState.PENDING -> {
                 val heading = ui.row(); panel.addView(heading)
@@ -371,7 +385,7 @@ class EmployeeApprovalScreen(context: Context, email: String, private val status
                 (status.opt("requestedName") as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { name ->
                     ui.space(panel)
                     panel.addView(ui.text(root.context.getString(R.string.approval_requested_name), 12f, AttendanceUi.MUTED, true))
-                    panel.addView(ui.text(name, 15f, AttendanceUi.INDIGO, true))
+                    panel.addView(ui.text(name, 15f, AttendanceUi.HEADING, true))
                 }
             }
             EmployeeApprovalState.REJECTED -> {
@@ -393,6 +407,7 @@ class EmployeeApprovalScreen(context: Context, email: String, private val status
         }
         updateLabels(); frame.update()
     }
+    fun setPhotoReady() { hasPhoto = true; photoButton?.text = "Change profile photo"; frame.update() }
     fun markStatusUnavailable() { state = EmployeeApprovalState.UNAVAILABLE; renderState() }
     fun setOperation(value: ApprovalOperation) { operation = value; updateLabels() }
     private fun updateLabels() {
@@ -454,7 +469,7 @@ class HrControlsScreen(context: Context, dailyOpen: Boolean, pendingRequests: JS
         val card = ui.card(queue)
         val name = request.optString("fullName").ifBlank { "Employee request" }
         val email = request.optString("email")
-        card.addView(ui.text(name, 16f, AttendanceUi.INDIGO, true))
+        card.addView(ui.text(name, 16f, AttendanceUi.HEADING, true))
         card.addView(ui.text(email, 13f, AttendanceUi.MUTED))
         if (request.opt("emailVerified") == true) ui.chip(card, "Verified work email", Tone.SUCCESS)
         ui.chip(card, "Pending review", Tone.WARNING)
@@ -470,7 +485,7 @@ class HrControlsScreen(context: Context, dailyOpen: Boolean, pendingRequests: JS
         var choices = emptyList<JSONObject>()
         var selectedId = ""
         var replacing = false
-        val selectedSummary = ui.text(context.getString(R.string.hr_match_none), 13f, AttendanceUi.INDIGO, true)
+        val selectedSummary = ui.text(context.getString(R.string.hr_match_none), 13f, AttendanceUi.HEADING, true)
         details.addView(selectedSummary)
         val confirmed = android.widget.CheckBox(context).apply {
             setText(R.string.hr_match_confirm); textSize = 13f; setTextColor(AttendanceUi.INK); minHeight = ui.dp(48)

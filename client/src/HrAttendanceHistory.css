@@ -1,0 +1,13 @@
+.hr-attendance-history { display: grid; gap: 16px; }
+.hr-attendance-history > button { justify-self: start; }
+.hr-history-heading p, .hr-history-arrivals p { margin: 6px 0 0; color: var(--hr-faint, #606060); }
+.hr-history-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.hr-history-actions label { display: grid; gap: 5px; }
+.hr-history-actions p { align-self: center; margin: 0; }
+.hr-history-table { min-width: 470px; }
+.hr-history-table tbody th { text-align: left; }
+.hr-history-table tbody th span { display: block; font-weight: 400; }
+.hr-history-arrivals { border-top: 1px solid var(--hr-edge, #dedede); padding-top: 16px; }
+.hr-history-arrivals ol { margin: 10px 0 0; padding-inline-start: 24px; }
+.hr-history-arrivals li { padding-block: 9px; border-bottom: 1px solid var(--hr-edge, #dedede); }
+.hr-history-arrivals time { float: inline-end; white-space: nowrap; margin-inline-start: 10px; }

@@ -133,7 +133,7 @@ class MovementReportScreen(
         toolbar.addView(ui.text("DAILY REPORT", 11f, AttendanceUi.MUTED, true).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(0, -2, 1f))
         body.addView(toolbar)
         ui.space(body, 20)
-        body.addView(ui.text("Movement report", 27f, AttendanceUi.INDIGO, true))
+        body.addView(ui.text("Movement report", 27f, AttendanceUi.HEADING, true))
         body.addView(ui.text(reportDate.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.ENGLISH)), 13f, AttendanceUi.MUTED))
         ui.space(body, 10)
         body.addView(message)
@@ -160,7 +160,7 @@ class MovementReportScreen(
         val card = ui.card(reportContent)
         val name = employeeName.ifBlank { clean(report.optString("fullName")) }.ifBlank { "Daily movement summary" }
         val email = employeeEmail.ifBlank { clean(report.optString("email")) }
-        card.addView(ui.text(name, 19f, AttendanceUi.INDIGO, true))
+        card.addView(ui.text(name, 19f, AttendanceUi.HEADING, true))
         if (email.isNotBlank()) card.addView(ui.text(email, 13f, AttendanceUi.MUTED).apply { setTextIsSelectable(true) })
         ui.space(card, 9)
         ui.chip(card, "10:30 AM–8:30 PM IST", Tone.NEUTRAL)
@@ -173,7 +173,7 @@ class MovementReportScreen(
         val metrics = if (narrow) ui.column() else ui.row()
         reportContent.addView(metrics)
         metric(metrics, "Estimated at venue", total("inside"), AttendanceUi.GREEN, narrow)
-        metric(metrics, "Estimated away", total("away"), AttendanceUi.BLUE, narrow)
+        metric(metrics, "Estimated away", total("away"), AttendanceUi.ACCENT, narrow)
         metric(metrics, "Unknown so far", total("unknown"), AttendanceUi.MUTED, narrow)
         ui.space(reportContent, 8)
         reportContent.addView(ui.text("Totals cover the observed period through ${time(through)} IST. Future time is striped on the timeline and excluded from these totals.", 12f, AttendanceUi.MUTED))
@@ -202,8 +202,8 @@ class MovementReportScreen(
         card.addView(labels)
         ui.space(card, 12)
         legend(card, "At venue · estimated", 0xFF10B981.toInt())
-        legend(card, "Away · estimated", AttendanceUi.BLUE)
-        legend(card, "Striped · unknown / not yet observed", 0xFFCBD5E1.toInt(), true)
+        legend(card, "Away · estimated", AttendanceUi.ACCENT)
+        legend(card, "Striped · unknown / not yet observed", 0xFFD5D5D5.toInt(), true)
         ui.space(card, 8)
         card.addView(ui.text("↓ Outside observation   ↑ Return observation\nMarkers show sample-based estimates, not exact boundary crossings.", 11f, AttendanceUi.MUTED))
     }
@@ -214,7 +214,7 @@ class MovementReportScreen(
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
             override fun onDraw(canvas: Canvas) {
                 paint.color = color; canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-                if (striped) { paint.color = 0xFF94A3B8.toInt(); paint.strokeWidth = ui.dp(1).toFloat(); for (x in -height..width step ui.dp(5).coerceAtLeast(1)) canvas.drawLine(x.toFloat(), height.toFloat(), (x + height).toFloat(), 0f, paint) }
+                if (striped) { paint.color = 0xFFA3A3A3.toInt(); paint.strokeWidth = ui.dp(1).toFloat(); for (x in -height..width step ui.dp(5).coerceAtLeast(1)) canvas.drawLine(x.toFloat(), height.toFloat(), (x + height).toFloat(), 0f, paint) }
             }
         }, LinearLayout.LayoutParams(ui.dp(16), ui.dp(12)).apply { marginEnd = ui.dp(8) })
         row.addView(ui.text(title, 11f, AttendanceUi.MUTED), LinearLayout.LayoutParams(0, -2, 1f))
@@ -239,7 +239,7 @@ class MovementReportScreen(
             windowText(value.optJSONObject("departureWindow"), "Departure estimated between")?.let { section.addView(ui.text(it, 12f, AttendanceUi.MUTED)) }
             windowText(value.optJSONObject("returnWindow"), "Return estimated between")?.let { section.addView(ui.text(it, 12f, AttendanceUi.MUTED)) }
             ui.space(section, 7)
-            section.addView(ui.text("Observed away: ${MovementTimelinePresentation.duration(nonnegative(value, "durationSeconds"))}", 13f, AttendanceUi.BLUE, true))
+            section.addView(ui.text("Observed away: ${MovementTimelinePresentation.duration(nonnegative(value, "durationSeconds"))}", 13f, AttendanceUi.ACCENT, true))
             val unknown = nonnegative(value, "unknownSeconds")
             if (unknown.isFinite() && unknown > 0) section.addView(ui.text("Unknown during this interval: ${MovementTimelinePresentation.duration(unknown)}", 12f, AttendanceUi.MUTED))
             if (returned == null) section.addView(ui.text("The report cannot establish where the employee is after the last sample.", 12f, AttendanceUi.MUTED))
@@ -257,7 +257,7 @@ class MovementReportScreen(
         }
         visits.forEachIndexed { index, visit ->
             ui.space(section, 16)
-            section.addView(ui.text("Approximate stop ${index + 1}", 15f, AttendanceUi.INDIGO, true))
+            section.addView(ui.text("Approximate stop ${index + 1}", 15f, AttendanceUi.HEADING, true))
             val latitude = visit.optDouble("latitude", Double.NaN)
             val longitude = visit.optDouble("longitude", Double.NaN)
             val valid = latitude.isFinite() && longitude.isFinite() && latitude in -90.0..90.0 && longitude in -180.0..180.0
@@ -284,7 +284,7 @@ class MovementReportScreen(
         for (gap in gaps) {
             ui.space(card, 14)
             ui.chip(card, "Unknown location", Tone.WARNING)
-            card.addView(ui.text("${time(gap.start)}–${time(gap.end)} IST · ${MovementTimelinePresentation.duration(gap.seconds)}", 13f, AttendanceUi.INDIGO, true))
+            card.addView(ui.text("${time(gap.start)}–${time(gap.end)} IST · ${MovementTimelinePresentation.duration(gap.seconds)}", 13f, AttendanceUi.HEADING, true))
             card.addView(ui.text(gap.reason, 12f, AttendanceUi.MUTED))
         }
         if (through < end) {
@@ -295,7 +295,7 @@ class MovementReportScreen(
 
     private fun detail(parent: LinearLayout, label: String, value: String) {
         parent.addView(ui.text(label, 11f, AttendanceUi.MUTED))
-        parent.addView(ui.text(value, 17f, AttendanceUi.INDIGO, true))
+        parent.addView(ui.text(value, 17f, AttendanceUi.HEADING, true))
     }
     private fun action(parent: LinearLayout, title: String, primary: Boolean = false, onClick: () -> Unit): Button =
         ui.button(parent, title, primary) { if (!busy) onClick() }.also { controls.add(it) }
@@ -349,11 +349,11 @@ class MovementReportScreen(
             canvas.save(); canvas.clipPath(outline)
             for (segment in segments) {
                 val left = x(segment.start); val right = x(segment.end)
-                paint.color = when (segment.state) { "inside" -> 0xFF10B981.toInt(); "away" -> AttendanceUi.BLUE; else -> 0xFFE2E8F0.toInt() }
+                paint.color = when (segment.state) { "inside" -> 0xFF10B981.toInt(); "away" -> AttendanceUi.ACCENT; else -> 0xFFE5E5E5.toInt() }
                 canvas.drawRect(left, top, right, bottom, paint)
                 if (segment.state == "unknown") {
                     canvas.save(); canvas.clipRect(left, top, right, bottom)
-                    paint.color = if (segment.future) 0xFFCBD5E1.toInt() else 0xFF94A3B8.toInt()
+                    paint.color = if (segment.future) 0xFFD5D5D5.toInt() else 0xFFA3A3A3.toInt()
                     paint.strokeWidth = density
                     var offset = left - (bottom - top)
                     while (offset < right) { canvas.drawLine(offset, bottom, offset + bottom - top, top, paint); offset += 7 * density }
@@ -363,12 +363,12 @@ class MovementReportScreen(
             canvas.restore()
             // The snapshot cutoff is a separator, never an assertion of current live position.
             if (through > start && through < end) {
-                paint.color = AttendanceUi.INDIGO; paint.strokeWidth = 2 * density
+                paint.color = AttendanceUi.HEADING; paint.strokeWidth = 2 * density
                 canvas.drawLine(x(through), top - 3 * density, x(through), bottom + 4 * density, paint)
             }
             for ((time, returned) in markers.filter { it.first in start..min(through, end) }) {
                 val at = x(time)
-                paint.color = if (returned) AttendanceUi.GREEN else AttendanceUi.BLUE
+                paint.color = if (returned) AttendanceUi.GREEN else AttendanceUi.ACCENT
                 val marker = Path().apply {
                     if (returned) { moveTo(at, bottom + 8 * density); lineTo(at - 4 * density, bottom + 15 * density); lineTo(at + 4 * density, bottom + 15 * density) }
                     else { moveTo(at, bottom + 15 * density); lineTo(at - 4 * density, bottom + 8 * density); lineTo(at + 4 * density, bottom + 8 * density) }

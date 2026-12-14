@@ -28,6 +28,10 @@ data class DashboardReceipt(
     val phoneVerified: Boolean = false,
     val venueWifiObserved: Boolean = false,
     val venueLocationVerified: Boolean = false,
+    val departureTime: String = "",
+    val halfDayLeave: String = "",
+    val fullName: String = "",
+    val signedInAt: String = "",
 )
 
 data class EmployeeDashboardModel(
@@ -77,6 +81,9 @@ class EmployeeDashboardScreen(
 ) {
     private val ui = AttendanceUi(context)
     private var busy = false
+    private val tourAnchors = mutableMapOf<String, View>()
+    internal var guidedTour: GuidedTour? = null
+    internal fun tourAnchor(id: String) = tourAnchors[id]
     private var refreshRequired = model.refreshRequired
     private var receiptFocused = false
     private val enabled = mutableListOf<Pair<View, () -> Boolean>>()
@@ -94,7 +101,6 @@ class EmployeeDashboardScreen(
     private lateinit var submitHelp: TextView
     private lateinit var receiptContainer: LinearLayout
     private lateinit var checkInControls: LinearLayout
-    private lateinit var sharingCard: LocationSharingCard
     private var selectedSessionId: String? = null
     private var renderedReceipt: String? = null
     private var verifying = false
@@ -132,7 +138,6 @@ class EmployeeDashboardScreen(
         message.visibility = View.GONE
         body.addView(message)
         buildCheckIn()
-        buildSharing()
         actionButton(body, "Sign out", action = actions.onSignOut)
         ui.space(body, 16)
         buildStickyAction()
@@ -142,6 +147,7 @@ class EmployeeDashboardScreen(
             private var date = Workday.date()
             private val tick = object : Runnable {
                 override fun run() {
+                    guidedTour?.tick()
                     renderReadiness()
                     val today = Workday.date()
                     if (today != date) { date = today; statement.isChecked = false; updateSelection() }
@@ -155,7 +161,9 @@ class EmployeeDashboardScreen(
 
     private fun actionButton(parent: LinearLayout, label: String, primary: Boolean = false,
                              available: () -> Boolean = { true }, action: () -> Unit): Button {
-        val button = ui.button(parent, label, primary) { if (!busy && available()) action() }
+        val button = ui.button(parent, label, primary) {
+            if (!busy && available()) { guidedTour?.interrupt(); action() }
+        }
         enabled.add(button to available)
         return button
     }
@@ -178,10 +186,12 @@ class EmployeeDashboardScreen(
             val navigation = if (narrow) ui.column() else ui.row()
             body.addView(navigation)
             if (model.canViewAll) actionButton(navigation, "All attendance", action = actions.onViewAttendance).apply {
+                tourAnchors["reports"] = this
                 contentDescription = "View all employees' attendance"
                 layoutParams = if (narrow) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = ui.dp(6) }
             }
             if (model.isHr) actionButton(navigation, "HR controls", action = actions.onHrControls).apply {
+                tourAnchors["approvals"] = this
                 layoutParams = if (narrow) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f)
             }
             ui.space(body, 14)
@@ -198,7 +208,7 @@ class EmployeeDashboardScreen(
         values.forEachIndexed { index, (label, value) ->
             val card = ui.card(metrics)
             card.addView(ui.text(label, 12f, AttendanceUi.MUTED, true))
-            card.addView(ui.text(value.toString(), 28f, if (index == 0) AttendanceUi.GREEN else AttendanceUi.INDIGO, true))
+            card.addView(ui.text(value.toString(), 28f, if (index == 0) AttendanceUi.GREEN else AttendanceUi.HEADING, true))
             card.addView(ui.text("Latest loaded records", 11f, AttendanceUi.MUTED))
             if (metrics.orientation == LinearLayout.HORIZONTAL) {
                 card.layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
@@ -217,13 +227,14 @@ class EmployeeDashboardScreen(
         identity.addView(ui.text(initials, 18f, Color.WHITE, true).apply {
             gravity = android.view.Gravity.CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(AttendanceUi.INDIGO) }
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(AttendanceUi.HEADING) }
         }, LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)).apply { marginEnd = ui.dp(12) })
         val details = ui.column()
         details.addView(ui.text(model.employeeName.ifBlank { "Your employee profile" }, 20f, AttendanceUi.INK, true))
         details.addView(ui.text(model.email, 13f, AttendanceUi.MUTED))
         identity.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
         card.addView(identity)
+        tourAnchors["profile"] = identity
         ui.space(card, 12)
         ui.chip(card, "Verified work email", Tone.SUCCESS)
         if (model.department.isNotBlank() || model.team.isNotBlank()) {
@@ -233,6 +244,7 @@ class EmployeeDashboardScreen(
         card.addView(ui.text("ATTENDANCE VENUE", 11f, AttendanceUi.MUTED, true))
         card.addView(ui.text(model.venue, 13f))
         actionButton(card, "View venue on Maps", action = actions.onMaps)
+        actionButton(card, "Replay tour") { guidedTour?.open(replay = true) }
     }
 
     private fun buildMode() {
@@ -305,9 +317,9 @@ class EmployeeDashboardScreen(
     private fun step(parent: LinearLayout, number: String, title: String, body: String = ""): LinearLayout {
         ui.space(parent, 16)
         val line = ui.row()
-        line.addView(ui.text(number, 12f, AttendanceUi.BLUE, true).apply {
+        line.addView(ui.text(number, 12f, AttendanceUi.ACCENT, true).apply {
             gravity = android.view.Gravity.CENTER
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(239, 246, 255)) }
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(247, 247, 247)) }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)).apply { marginEnd = ui.dp(10) })
         line.addView(ui.text(title, 15f, AttendanceUi.INK, true), LinearLayout.LayoutParams(0, -2, 1f))
@@ -348,6 +360,7 @@ class EmployeeDashboardScreen(
             }
         }
         receiptContainer = ui.column()
+        tourAnchors["history"] = receiptContainer
         card.addView(receiptContainer)
         checkInControls = ui.column()
         card.addView(checkInControls)
@@ -361,7 +374,7 @@ class EmployeeDashboardScreen(
         }
         enabled.add(statement to { true })
         consent.addView(statement, LinearLayout.LayoutParams(-1, -2))
-        step(checkInControls, "4", "Verify Phone & Mark Attendance", "Use the blue action below to finish securely.")
+        step(checkInControls, "4", "Verify Phone & Mark Attendance", "Use the attendance button below to finish securely.")
         ui.space(card, 12)
         card.addView(ui.text("Verified via Android fingerprint, face or device PIN. Shikshavertex never collects or stores your biometric templates.", 12f, AttendanceUi.MUTED))
         sessions.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -383,11 +396,7 @@ class EmployeeDashboardScreen(
         submit = actionButton(sticky, "Verify Phone & Mark Attendance", primary = true, available = { canSubmit() }) {
             selectedSession()?.let { actions.onSubmit(it.id, statement.isChecked) }
         }
-    }
-
-    private fun buildSharing() {
-        sharingCard = LocationSharingCard(context, body, model.employeeUid, model.sharingSnapshot,
-            LocationSharingActions(actions.onStartSharing, actions.onStopSharing, actions.onMovementReport))
+        tourAnchors["check-in"] = submit
     }
 
     private fun selectedSession(): DashboardSession? = if (::sessions.isInitialized) model.events.getOrNull(sessions.selectedItemPosition - 1) else null
@@ -409,7 +418,8 @@ class EmployeeDashboardScreen(
         dataNotice.visibility = if (refreshRequired || model.loadedDate != Workday.date()) View.VISIBLE else View.GONE
 
         checkInControls.visibility = if (receipt == null) View.VISIBLE else View.GONE
-        val receiptKey = receipt?.let { "${selected?.id}:${it.timestamp}" }
+        receiptContainer.visibility = if (receipt == null) View.GONE else View.VISIBLE
+        val receiptKey = receipt?.let { "${selected?.id}:${it.timestamp}:${it.departureTime}:${it.halfDayLeave}" }
         if (receipt != null && receiptKey != renderedReceipt) {
             renderedReceipt = receiptKey
             receiptContainer.removeAllViews(); verifying = false; feedback.clear()
@@ -445,7 +455,7 @@ class EmployeeDashboardScreen(
 
     private fun applyEnabled() { enabled.forEach { (view, available) -> view.isEnabled = !busy && available() } }
 
-    fun setBusy(value: Boolean) { busy = value; updateSelection(); feedback.setBusy(value); sharingCard.setBusy(value) }
+    fun setBusy(value: Boolean) { busy = value; updateSelection(); feedback.setBusy(value) }
     fun showMessage(value: String) {
         message.setTextColor(AttendanceUi.RED)
         message.text = value
@@ -460,5 +470,4 @@ class EmployeeDashboardScreen(
         message.visibility = if (value.isBlank()) View.GONE else View.VISIBLE
         if (value.isNotBlank()) message.doOnLayout { it.requestRectangleOnScreen(android.graphics.Rect(0, 0, it.width, it.height), true) }
     }
-    fun updateSharing(value: SharingSnapshot) { sharingCard.update(value) }
 }

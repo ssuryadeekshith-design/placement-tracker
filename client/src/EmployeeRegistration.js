@@ -1,3 +1,4 @@
+import { workdayPhoto } from './workdayPhoto';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import api from './api';
 import EmployeeEmailImport from './EmployeeEmailImport';
@@ -7,9 +8,9 @@ const matches = (employee, query) => {
   const text = `${employee.employeeId || ''} ${employee.fullName || ''} ${employee.designation || ''} ${employee.department || ''} ${employee.team || ''} ${employee.email || ''} ${employee.registrationEmail || ''}`.toLowerCase();
   return query.trim().toLowerCase().split(/\s+/).filter(Boolean).every(term => text.includes(term));
 };
-const eligibleFor = (employee, request) => employee.active === true && /^SV\d{3}$/.test(employee.employeeId || '') &&
+const eligibleFor = (employee, request) => employee.active === true && /^[A-Z0-9][A-Z0-9_-]{0,31}$/.test(employee.employeeId || '') &&
   (!employee.uid || employee.uid === request.uid) && (!employee.email || employee.email === request.email) &&
-  (!employee.registrationEmail || employee.registrationEmail === request.email);
+  (!employee.registrationEmail || employee.registrationEmail === request.email) && (!request.claimedEmployeeId || employee.employeeId === request.claimedEmployeeId);
 function validateDirectory(directory, pending) {
   if (!Array.isArray(directory) || !Array.isArray(pending) ||
     !directory.every(row => row && typeof row.employeeId === 'string' && typeof row.fullName === 'string' &&
@@ -35,6 +36,8 @@ function AuthStatusBadge({ status, linked }) {
 
 export function EmployeeApplication({ email, onApproved }) {
   const [fullName, setName] = useState('');
+  const [employeeId, setEmployeeId] = useState('');
+  const [photo, setPhoto] = useState(null);
   const [status, setStatus] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -70,15 +73,22 @@ export function EmployeeApplication({ email, onApproved }) {
     <p>Verify your work email, enter your full employee name, and request HR approval. Registration alone does not grant attendance access.</p>
     {error && <p role="alert" className="alert error">{error}</p>}
     {!status && busy && <p className="workforce-notice" role="status">Checking your approval status…</p>}
-    {state === 'pending' ? <div className="approval-state pending" role="status"><span className="workforce-badge warning">Pending review</span><h3>Your request is with HR</h3><p>Your request is pending HR approval. You cannot mark attendance yet.</p><p className="field-help">HR will match your verified email to the correct employee profile. Check again after they review it.</p></div>
+    {state === 'pending' ? <div className="approval-state pending" role="status"><span className="workforce-badge warning">Pending review</span><h3>Your request is with HR</h3><p>Your request is pending HR approval. You cannot mark attendance yet.</p><p className="field-help">Check your status after HR reviews your request. Once approved, sign in to the Shikshavertex Attendance app on your Android phone and follow the passkey setup.</p></div>
       : state === 'rejected' ? <div className="approval-state rejected" role="status"><span className="workforce-badge danger">Request rejected</span><h3>Contact HR for a review</h3><p>HR rejected this request: {status.reason}. Contact HR for review.</p></div>
         : state === 'access-unavailable' ? <div className="approval-state rejected" role="status"><h3>Administrator assistance required</h3><p>Your account requires HR assistance. A new request cannot restore revoked access.</p></div>
-          : status?.approved ? <div className="approval-state approved" role="status"><h3>Access approved</h3><p>Your approved session is being refreshed.</p></div>
+          : state === 'not-listed' ? <p role="status">Ask HR to add your verified email to the active employee directory, then check your approval status again.</p>
+          : status?.approved ? <div className="approval-state approved" role="status"><h3>Access approved</h3><p>Sign in to the Shikshavertex Attendance app on your Android phone and follow the passkey setup before your first check-in.</p></div>
             : status && <form onSubmit={async event => {
               event.preventDefault(); setBusy(true); setError('');
-              try { const { data } = await api.post('/registration/request', { fullName: fullName.trim() }); setStatus(data); }
+              try {
+                const profile = status.requireWorkdayProfile ? { employeeId, photo: await workdayPhoto(photo) } : {};
+                const { data } = await api.post('/registration/request', { fullName: fullName.trim(), ...profile }); setStatus(data);
+              }
               catch (failure) { setError(message(failure)); } finally { setBusy(false); }
-            }}><label htmlFor="employee-name">Full employee name</label><input id="employee-name" value={fullName} onChange={event => setName(event.target.value)} required minLength={2} maxLength={120} autoComplete="name" disabled={busy} /><p className="field-help">Use the name in the company employee directory.</p><button className="primary full-width" disabled={busy || fullName.trim().length < 2}>{busy ? 'Sending request…' : 'Request HR approval'}</button></form>}
+            }}><label htmlFor="employee-name">Full employee name</label><input id="employee-name" value={fullName} onChange={event => setName(event.target.value)} required minLength={2} maxLength={120} autoComplete="name" disabled={busy} />{status.requireWorkdayProfile && <>
+              <label htmlFor="employee-roster-id">Employee ID</label><input id="employee-roster-id" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,31}" value={employeeId} onChange={event => setEmployeeId(event.target.value)} disabled={busy} />
+              <label htmlFor="employee-profile-photo">Profile photo</label><input id="employee-profile-photo" type="file" accept="image/*" required disabled={busy} onChange={event => setPhoto(event.target.files?.[0] || null)} />
+              </>}<p className="field-help">Use the name in the company employee directory.</p><button className="primary full-width" disabled={busy || fullName.trim().length < 2}>{busy ? 'Sending request…' : 'Request HR approval'}</button></form>}
     <button type="button" className="secondary full-width" disabled={busy} onClick={refresh}>{busy ? 'Checking status…' : 'Check approval status'}</button>
   </section>;
 }

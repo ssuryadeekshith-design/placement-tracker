@@ -62,7 +62,7 @@ class AttendanceOutcomeView(context: Context) : View(context) {
         val cx=w/2f; val cy=h/2f; val r=minOf(w,h)*.29f
         if(r<=0) return
         sphereShaders=arrayOf(
-            RadialGradient(cx-r*.3f,cy-r*.45f,r*1.7f,intArrayOf(AttendanceUi.BLUE,AttendanceUi.BLUE),null,Shader.TileMode.CLAMP),
+            RadialGradient(cx-r*.3f,cy-r*.45f,r*1.7f,intArrayOf(AttendanceUi.ACCENT,AttendanceUi.ACCENT),null,Shader.TileMode.CLAMP),
             RadialGradient(cx-r*.3f,cy-r*.45f,r*1.7f,intArrayOf(Color.rgb(52,211,153),Color.rgb(16,185,129),Color.rgb(5,150,105)),null,Shader.TileMode.CLAMP),
             RadialGradient(cx-r*.3f,cy-r*.45f,r*1.7f,intArrayOf(Color.rgb(239,68,68),Color.rgb(239,68,68)),null,Shader.TileMode.CLAMP))
         checkPath.reset(); checkPath.moveTo(cx-r*.44f,cy); checkPath.lineTo(cx-r*.12f,cy+r*.32f); checkPath.lineTo(cx+r*.48f,cy-r*.32f)
@@ -78,7 +78,7 @@ class AttendanceOutcomeView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val cx = width / 2f; val cy = height / 2f; val radius = minOf(width, height) * .29f
-        val color = when (outcome) { AttendanceOutcome.SUCCESS -> Color.rgb(16,185,129); AttendanceOutcome.REJECTED -> Color.rgb(239,68,68); else -> AttendanceUi.BLUE }
+        val color = when (outcome) { AttendanceOutcome.SUCCESS -> Color.rgb(16,185,129); AttendanceOutcome.REJECTED -> Color.rgb(239,68,68); else -> AttendanceUi.ACCENT }
         paint.shader = null; paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(2)
         paint.color = color; paint.alpha = ((1-ripple)*75).toInt()
         if (outcome != AttendanceOutcome.REJECTED) canvas.drawCircle(cx,cy,radius*(1.1f+ripple*.55f),paint)

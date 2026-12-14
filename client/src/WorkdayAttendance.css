@@ -1,0 +1,38 @@
+.workspace-layout.workday-personal { display:block; max-width:720px; margin:0 auto; }
+.workday-shell, .workday-admin { --surface:#fff; --text:#282828; --soft:#f1f1f1; --line:#d3d3d3; --accent:#606060; color:var(--text); background:var(--surface); border:1px solid var(--line); border-radius:20px; padding:clamp(14px,4vw,30px); }
+.workday-tabs, .workday-history-controls, .workday-summary { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+.workday-tabs { border-bottom:1px solid var(--line); padding-bottom:12px; }
+.workday-shell button, .workday-admin button { min-height:44px; padding:8px 15px; border-radius:10px; border:1px solid var(--line); background:var(--surface); color:var(--text); font-weight:650; cursor:pointer; }
+.workday-shell button:disabled, .workday-admin button:disabled { opacity:.55; cursor:default; }
+.workday-shell button[aria-pressed=true] { background:var(--soft); color:var(--accent); }
+.workday-home { max-width:500px; margin:0 auto; text-align:center; padding:24px 0 12px; }
+.workday-home h2 { margin:18px 0 2px; }
+.workday-home p { margin:8px 0; overflow-wrap:anywhere; }
+.workday-avatar { margin:0 auto; width:116px; height:116px; position:relative; display:grid; place-items:center; }
+.workday-avatar img { width:100%; height:100%; object-fit:cover; border-radius:50%; }
+.workday-avatar img.workday-logo { object-fit:contain; border-radius:0; }
+.workday-avatar span { position:absolute; bottom:-4px; right:2px; border:1px solid #07583a; display:grid; place-items:center; width:32px; height:32px; border-radius:50%; background:#fff; color:#07583a; }
+.workday-animate span { animation:workday-confirmation .4s ease-out; }
+@keyframes workday-confirmation { from { transform:scale(.75); opacity:.6; } to { transform:scale(1); opacity:1; } }
+@media(prefers-reduced-motion:reduce){ .workday-animate span { animation:none; } }
+.workday-clock { display:grid; gap:5px; margin:22px auto; }.workday-clock strong { font-size:clamp(28px,6vw,42px); font-variant-numeric:tabular-nums; }
+.workday-shell .workday-primary { background:#fff; color:var(--text); border:2px solid var(--accent); min-height:52px; }.workday-home > .workday-primary { width:100%; }
+.workday-result,.workday-notice { display:block; padding:13px; background:var(--soft); color:var(--text); border-radius:12px; margin:12px 0; }.workday-notice button { margin:6px; }
+.workday-settings { text-align:left; margin-top:18px; }.workday-settings label { display:block; margin:9px 0; }
+.workday-overlay { position:fixed; inset:0; display:grid; place-items:center; padding:16px; z-index:200; background:#21212188; }.workday-overlay section { background:var(--surface); padding:22px; border-radius:16px; max-width:430px; }.workday-overlay button { margin:4px; }
+.workday-summary > div { flex:1 1 100px; padding:10px; border:1px solid var(--line); border-radius:10px; }.workday-summary dd { margin:5px 0 0; font-size:20px; font-weight:700; }
+.workday-calendar { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px; text-align:center; }.workday-calendar small { display:block; font-size:clamp(8px,1.1vw,12px); overflow-wrap:anywhere; }
+.workday-status { display:inline-block; border-radius:7px; padding:5px; background:var(--soft); }.workday-status[data-status=Present] { background:#d5f5e7; color:#07583a; }.workday-status[data-status=Late] { background:#ffedc7; color:#784a06; }.workday-status[data-status=Absent] { background:#ffe2e1; color:#8b2422; }
+.workday-table { overflow:auto; margin-bottom:18px; }.workday-table table { width:100%; border-collapse:collapse; white-space:nowrap; }.workday-table th,.workday-table td { padding:8px; text-align:left; border-bottom:1px solid var(--line); }.workday-correction { display:grid; gap:8px; max-width:430px; margin-top:12px; }
+.workday-admin { margin-top:16px; }.workday-admin form { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin:10px 0; }.workday-admin textarea { min-height:90px; }.workday-admin fieldset { grid-column:1 / -1; border:1px solid var(--line); border-radius:10px; }
+.workday-admin .office-wifi-toggle { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-height:44px; }
+.office-wifi-toggle input { margin:0; accent-color:var(--accent); }
+.office-wifi-toggle span { border-radius:7px; background:var(--soft); padding:3px 8px; }
+.workday-table small { display:block; white-space:normal; margin-top:3px; }
+.workday-shell .print-only { display:none; }
+
+@media print { body * { visibility:hidden; } .workday-print,.workday-print * { visibility:visible; } .workday-print { position:absolute; inset:0; color:#000; background:#fff; }.workday-shell .print-only { display:block; }.workday-calendar { display:none; } }
+.workday-avatar.workday-animate span { animation:workday-tick .2s .42s both; }
+@keyframes workday-tick { from { opacity:0; transform:scale(.75); } to { opacity:1; transform:scale(1); } }
+@media(prefers-reduced-motion:reduce){ .workday-avatar.workday-animate span { animation:none; } }
+.workday-status[data-status="Half Day"] { background:#ffedc7; color:#784a06; }

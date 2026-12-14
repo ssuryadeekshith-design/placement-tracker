@@ -1,6 +1,6 @@
 package `in`.shikshavertex.attendance
 
-enum class EmployeeApprovalState { REQUEST, PENDING, REJECTED, RECOVERY, APPROVED, UNAVAILABLE }
+enum class EmployeeApprovalState { REQUEST, NOT_LISTED, PENDING, REJECTED, RECOVERY, APPROVED, UNAVAILABLE }
 
 /** Presentation only; server approval and the authenticated session still control access. */
 object ApprovalPresentation {
@@ -9,6 +9,7 @@ object ApprovalPresentation {
         if (approved) return if (status == "approved") EmployeeApprovalState.APPROVED else EmployeeApprovalState.UNAVAILABLE
         return when (status) {
             "not-requested" -> EmployeeApprovalState.REQUEST
+            "not-listed" -> EmployeeApprovalState.NOT_LISTED
             "pending" -> EmployeeApprovalState.PENDING
             "rejected" -> EmployeeApprovalState.REJECTED
             "access-unavailable" -> EmployeeApprovalState.RECOVERY

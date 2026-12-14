@@ -11,6 +11,7 @@ class AttendanceApplication : Application() {
         firebaseConfigured = runCatching {
             FirebaseApp.getApps(this).firstOrNull() ?: FirebaseApp.initializeApp(this)
         }.getOrNull() != null
+        AttendanceUpdateWorker.schedule(this)
     }
     companion object {
         var firebaseConfigured: Boolean = false

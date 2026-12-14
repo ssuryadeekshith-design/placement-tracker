@@ -1,14 +1,19 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('node:crypto');
+const { amendAttendance, deleteAttendance } = require('./attendance-amendments');
 const { bootstrapHr } = require('./hr-bootstrap');
 const { viewerAccess, attendanceReport } = require('./attendance-viewers');
+const { attendanceHistoryDay, exportAttendanceHistory } = require('./attendance-history');
+const { registerGuidedTour } = require('./guided-tour');
 const { registerEmployeeRoutes } = require('./employee-registration');
 const { checkAttendanceWifi } = require('./wifi-attendance');
 const { createVenueAccess } = require('./venue-access');
+const { registerWorkdayRoutes } = require('./workday-attendance');
+const { registerHrAttendance, findListedEmployee, canViewLiveAttendance } = require('./hr-attendance');
 const { registerTrackingRoutes } = require('./tracking');
 const { registerBiometricRoutes, readAttendanceProof } = require('./biometrics');
-const { HttpError, digest, normalizeEmail, hmac, safeEqual, readDevice, checkLocation, checkEvent, indiaDate } = require('./security');
+const { HttpError, digest, normalizeEmail, hmac, safeEqual, readDevice, checkLocation, attendanceVenue, checkEvent, indiaDate } = require('./security');
 
 const asyncRoute = handler => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 const snapshotData = snapshot => snapshot.exists ? snapshot.data() : null;
@@ -16,7 +21,7 @@ const eventView = doc => {
     const event = doc.data();
     return { id: doc.id, title: event.title, date: event.date, isMandatory: event.isMandatory !== false, checkInOpen: event.checkInOpen === true };
 };
-const profile = (user, token, access = {}) => ({ uid: token.uid, email: normalizeEmail(token.email), fullName: user.fullName || '', role: access.viewerOnly ? 'attendance-viewer' : token.committee === true ? 'committee' : 'student', canViewAllAttendance: token.committee === true || access.viewer === true, employeeId: user.employeeId || null, designation: user.designation || '', department: user.department || '', team: user.team || '' });
+const profile = (user, token, access = {}) => ({ uid: token.uid, email: normalizeEmail(token.email), fullName: user.fullName || '', role: access.viewerOnly ? 'attendance-viewer' : token.committee === true ? 'committee' : 'student', canViewAllAttendance: token.committee === true || access.viewer === true, canViewLiveAttendance: !access.viewerOnly && canViewLiveAttendance(token, normalizeEmail(token.email)), employeeId: user.employeeId || null, designation: user.designation || '', department: user.department || '', team: user.team || '' });
 const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
 
 function createApp({ db, auth, config, now = Date.now }) {
@@ -28,7 +33,7 @@ function createApp({ db, auth, config, now = Date.now }) {
     }
     app.use(express.json({ limit: '16kb' }));
     app.use('/api', (req, res, next) => {
-        if (['POST', 'PUT', 'PATCH'].includes(req.method) && req.body !== undefined && (!req.body || typeof req.body !== 'object' || Array.isArray(req.body))) {
+        if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && req.body !== undefined && (!req.body || typeof req.body !== 'object' || Array.isArray(req.body))) {
             return next(new HttpError(400, 'A JSON object request body is required.'));
         }
         if (req.body === undefined) req.body = {};
@@ -51,7 +56,12 @@ function createApp({ db, auth, config, now = Date.now }) {
             if (hits.size > 10000) throw new HttpError(503, 'Check-in is busy. Please try again shortly.');
         }
     }
-    app.use('/api', asyncRoute(async (req, res, next) => { limit(`ip:${req.ip}`, 240); next(); }));
+    app.use('/api', asyncRoute(async (req, res, next) => {
+        // Do not let first-run guides use up the office connection's check-in allowance.
+        const scope = req.path === '/tour' || req.path.startsWith('/tour/') ? 'tour-ip' : 'ip';
+        limit(`${scope}:${req.ip}`, 240);
+        next();
+    }));
 
     const authenticate = asyncRoute(async (req, res, next) => {
         const match = /^Bearer ([^\s]+)$/.exec(req.headers.authorization || '');
@@ -102,13 +112,17 @@ function createApp({ db, auth, config, now = Date.now }) {
     app.get('/.well-known/apple-app-site-association', (req, res) => {
         res.json({ webcredentials: { apps: config.ios?.appIds || [] } });
     });
+    const register = config.workdayAttendance ? registerHrAttendance({ app, db, config, now, route: employeeRoute, committee, asyncRoute, limit }) : null;
+    if (register) app.locals.attendanceRegister = register;
+    const workdayScope = register && registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committee, asyncRoute, limit });
     registerTrackingRoutes({ app, db, config, now, protectedRoute: employeeRoute, committee, asyncRoute, limit, venueAccess: venueAccess.middleware });
-    registerBiometricRoutes({ app, db, config, now, protectedRoute: interactiveRoute, asyncRoute, limit });
+    registerBiometricRoutes({ app, db, config, now, protectedRoute: interactiveRoute, asyncRoute, limit, workdayScope });
 
     registerEmployeeRoutes({ app, db, auth, config, now, interactiveRoute, committee, asyncRoute, limit });
+    registerGuidedTour({ app, db, now, protectedRoute, employeeRoute, committee, asyncRoute, limit });
 
     app.get('/api/health', (req, res) => res.json({ status: 'ok', venueConfigured: config.venue.configured, deploymentCommit: config.deploymentCommit || null }));
-    app.get('/api/venue', (req, res) => res.json(config.venue));
+    app.get('/api/venue', (req, res) => res.json({ ...attendanceVenue(config.venue), workdayAttendance: config.workdayAttendance === true }));
     app.post('/api/session', authenticate, asyncRoute(async (req, res) => {
         limit(`session:${req.identity.uid}`, 30);
         const oldToken = readDevice(req, config.cookieSecret);
@@ -124,25 +138,43 @@ function createApp({ db, auth, config, now = Date.now }) {
             const approved = snapshotData(approvedSnap);
             const grant = snapshotData(viewerSnap);
             if (approved ? approved.enabled !== true || (approved.uid && approved.uid !== req.identity.uid) : !(req.viewer && grant?.enabled === true && grant.uid === req.identity.uid)) throw new HttpError(403, 'Email registration is unavailable. Contact the committee.');
+            const listed = register && approved && !approved.uid && req.identity.committee !== true ? await findListedEmployee(db, req.email, transaction) : null;
+            if (register && approved && !approved.uid && req.identity.committee !== true && (!listed || (listed.uid && listed.uid !== req.identity.uid))) {
+                throw new HttpError(403, 'Ask HR to add your email to the active employee directory before registering.');
+            }
             if (oldToken && !device) throw new HttpError(403, 'This browser binding was revoked. Contact the committee.');
             if (device && (device.email !== req.email || device.uid !== req.identity.uid)) throw new HttpError(403, 'This browser is already linked to a different email. Use its original email.');
             if (existing && existing.email !== req.email) throw new HttpError(403, 'Account email changes require committee help.');
-            user = existing || { uid: req.identity.uid, email: req.email, fullName: typeof req.identity.name === 'string' ? req.identity.name.slice(0, 120) : '', createdAt: new Date(now()).toISOString() };
+            const rosterProfile = listed ? { employeeId: listed.employeeId, fullName: listed.fullName, department: listed.department || '', designation: listed.designation || '', team: listed.team || '' } : {};
+            user = existing || { ...rosterProfile, uid: req.identity.uid, email: req.email, fullName: rosterProfile.fullName || (typeof req.identity.name === 'string' ? req.identity.name.slice(0, 120) : ''), createdAt: new Date(now()).toISOString() };
             if (!existing) transaction.create(userRef, user);
             if (!device) transaction.create(deviceRef, { uid: req.identity.uid, email: req.email, createdAt: new Date(now()).toISOString() });
-            if (approved) transaction.set(approvedRef, { uid: req.identity.uid }, { merge: true });
+            if (approved) transaction.set(approvedRef, { uid: req.identity.uid, ...(listed ? { employeeId: listed.employeeId } : {}) }, { merge: true });
+            if (listed) transaction.set(db.collection('Employees').doc(listed.employeeId), { uid: req.identity.uid, email: req.email }, { merge: true });
         });
         // Logout deliberately leaves this cookie in place. It is a browser binding, not an auth session.
         res.cookie('placement_device', `${deviceToken}.${hmac(deviceToken, config.cookieSecret)}`, {
             httpOnly: true, secure: config.production, sameSite: 'lax', maxAge: 365 * 24 * 60 * 60 * 1000, path: '/'
         });
-        res.json({ user: profile(user, req.identity, req), venue: config.venue });
+        register?.onOpen();
+        res.json({ user: profile(user, req.identity, req), venue: { ...attendanceVenue(config.venue), workdayAttendance: config.workdayAttendance === true } });
     }));
-    app.get('/api/me', ...protectedRoute, (req, res) => res.json({ user: req.user, venue: config.venue }));
+    app.get('/api/me', ...protectedRoute, (req, res) => res.json({ user: req.user, venue: attendanceVenue(config.venue) }));
     app.get('/api/attendance-report', ...protectedRoute, venueAccess.middleware, asyncRoute(async (req, res) => {
         if (!req.user.canViewAllAttendance) throw new HttpError(403, 'Attendance viewer access is required.');
         if (Object.keys(req.query).some(key => !['date', 'eventId'].includes(key))) throw new HttpError(400, 'Choose a date and optional attendance session.');
         res.json(await attendanceReport({ db, date: req.query.date ?? indiaDate(now()), eventId: req.query.eventId, now }));
+    }));
+    app.get('/api/attendance-history', ...employeeRoute, committee, asyncRoute(async (req, res) => {
+        if (!req.user.canViewLiveAttendance) throw new HttpError(403, 'HR attendance history access is required.');
+        res.json(await attendanceHistoryDay({ db, register, date: req.query.date ?? indiaDate(now()), now }));
+    }));
+    app.get('/api/attendance-history/export', ...employeeRoute, committee, asyncRoute(async (req, res) => {
+        if (!req.user.canViewLiveAttendance) throw new HttpError(403, 'HR attendance history access is required.');
+        limit(`attendance-history-export:${req.identity.uid}`, 12);
+        const book = await exportAttendanceHistory({ db, register, now });
+        res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            .attachment('Shikshavertex_Attendance_History.xlsx').send(book);
     }));
     app.get('/api/students', ...interactiveRoute, committee, asyncRoute(async (req, res) => {
         const [snapshot, approvals] = await Promise.all([db.collection('Users').get(), db.collection('AllowedEmails').get()]);
@@ -188,13 +220,14 @@ function createApp({ db, auth, config, now = Date.now }) {
         res.json({ code, expiresAt });
     }));
     app.post('/api/attendance', ...interactiveRoute, asyncRoute(async (req, res) => {
+        if (config.workdayAttendance) throw new HttpError(410, 'Update to the daily attendance app to check in.');
         limit(`checkin:${req.identity.uid}`, 15);
         const { eventId, location, roomCode } = req.body;
         if (!validId(eventId)) throw new HttpError(400, 'Select a valid event.');
         if ('email' in req.body || 'uid' in req.body || 'rollNumber' in req.body) throw new HttpError(400, 'You can only mark attendance for your signed-in account.');
         const wifi = checkAttendanceWifi(req.body.wifi, config.wifi, now(), req.ip);
         const locationRequired = config.venue.locationRequired !== false;
-        const savedLocation = locationRequired ? checkLocation(location, config.venue, now()) : null;
+        const savedLocation = locationRequired ? checkLocation(location, attendanceVenue(config.venue), now()) : null;
         const eventRef = db.collection('Events').doc(eventId);
         const logRef = db.collection('AttendanceLogs').doc(digest(`${eventId}:${req.identity.uid}`));
         let attendance;
@@ -216,7 +249,16 @@ function createApp({ db, auth, config, now = Date.now }) {
                 const activeCode = snapshotData(codeSnap);
                 if (typeof roomCode !== 'string' || !/^\d{6}$/.test(roomCode) || !activeCode || activeCode.expiresAt <= now() || !safeEqual(activeCode.hash, hmac(`${eventId}:${roomCode}`, config.cookieSecret))) throw new HttpError(403, 'Enter the current room code shown by the committee. Codes expire after 60 seconds.');
             }
-            const record = { eventId, uid: req.identity.uid, email: req.email, timestamp: new Date(now()).toISOString(), location: savedLocation, method: 'self', attendanceMode: locationRequired ? 'onsite' : 'setup', locationVerified: locationRequired, venueAddress: savedLocation ? config.venue.address : null, ...(wifi ? { wifi } : {}), ...(biometric ? { verification: biometric.evidence } : {}) };
+            // Firebase auth_time stays tied to sign-in when the ID token refreshes.
+            const { auth_time: authTime } = req.identity;
+            if (!Number.isSafeInteger(authTime) || authTime <= 0 || authTime > 253402300799) {
+                throw new HttpError(401, 'Sign in again so your sign-in time can be saved with attendance.');
+            }
+            const profileName = typeof req.user.fullName === 'string' ? req.user.fullName.trim() : '';
+            const accountName = typeof req.identity.name === 'string' ? req.identity.name.trim().slice(0, 120) : '';
+            const fullName = profileName || accountName || null;
+            const record = { eventId, uid: req.identity.uid, email: req.email, fullName,
+                signedInAt: new Date(authTime * 1000).toISOString(), timestamp: new Date(now()).toISOString(), location: savedLocation, method: 'self', attendanceMode: locationRequired ? 'onsite' : 'setup', locationVerified: locationRequired, venueAddress: savedLocation ? config.venue.address : null, ...(wifi ? { wifi } : {}), ...(biometric ? { verification: biometric.evidence } : {}) };
             if (biometric) transaction.set(biometric.ref, { used: true, usedAt: new Date(now()).toISOString() }, { merge: true });
             transaction.create(logRef, record);
             attendance = { id: logRef.id, ...record };
@@ -243,6 +285,15 @@ function createApp({ db, auth, config, now = Date.now }) {
             transaction.create(ref, { eventId, uid: approved.uid, email, method: 'committee', ...(operatorLocation ? { operatorLocation } : {}), attendanceMode: config.venue.locationRequired === false ? 'setup' : 'onsite', locationVerified: false, ...(wifi ? { wifi } : {}), markedBy: req.identity.uid, reason: reason.trim(), timestamp: new Date(now()).toISOString(), location: null });
         });
         res.json({ success: true, alreadyMarked });
+    }));
+    app.patch('/api/attendance/:id', ...interactiveRoute, committee, asyncRoute(async (req, res) => {
+        if (!validId(req.params.id)) throw new HttpError(400, 'Select a valid attendance record.');
+        res.json(await amendAttendance({ db, id: req.params.id, body: req.body, operator: { ...req.identity, fullName: req.user.fullName }, now }));
+    }));
+    app.delete('/api/attendance/:id', ...interactiveRoute, committee, asyncRoute(async (req, res) => {
+        if (!validId(req.params.id)) throw new HttpError(400, 'Select a valid attendance record.');
+        await deleteAttendance({ db, id: req.params.id, body: req.body, operator: { ...req.identity, fullName: req.user.fullName }, now });
+        res.status(204).end();
     }));
     app.get('/api/attendance-summary', ...interactiveRoute, asyncRoute(async (req, res) => {
         const query = req.identity.committee === true ? db.collection('AttendanceLogs') : db.collection('AttendanceLogs').where('uid', '==', req.identity.uid);

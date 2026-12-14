@@ -32,7 +32,7 @@ function credentialRef(db, id) { return db.collection('BiometricCredentials').do
 
 // This consumes no biometric templates. It verifies a platform passkey's signed
 // WebAuthn user-verification flag. The OS may use a fingerprint, face or device PIN.
-function registerBiometricRoutes({ app, db, config, now = Date.now, protectedRoute, asyncRoute, limit = () => {}, webauthn = webauthnDefault }) {
+function registerBiometricRoutes({ app, db, config, now = Date.now, protectedRoute, asyncRoute, limit = () => {}, webauthn = webauthnDefault, workdayScope }) {
     async function credentialsFor(req) {
         const currentDevice = deviceId(req, config);
         const snapshot = await db.collection('BiometricCredentials').where('uid', '==', req.identity.uid).get();
@@ -102,15 +102,15 @@ function registerBiometricRoutes({ app, db, config, now = Date.now, protectedRou
         });
         res.json({ verified: true });
     }));
-    app.post('/api/biometrics/authentication/options', ...protectedRoute, asyncRoute(async (req, res) => {
+    async function authenticationOptions(req, res, eventId) {
         const settings = settingsReady(config);
         limit(`biometric-options:${req.identity.uid}`, 15);
-        const { eventId } = req.body;
-        if (typeof eventId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(eventId)) throw new HttpError(400, 'Select an attendance event.');
-        const event = snapshotData(await db.collection('Events').doc(eventId).get());
-        checkEvent(event, now());
         const credentials = await credentialsFor(req);
-        if (!credentials.length) throw new HttpError(409, 'Set up phone verification in this browser or app first.');
+        if (!credentials.length) {
+            const error = new HttpError(409, 'Set up a passkey on this phone before marking attendance.');
+            error.publicCode = 'PASSKEY_REQUIRED';
+            throw error;
+        }
         const options = await webauthn.generateAuthenticationOptions({ rpID: settings.rpID, userVerification: 'required', timeout: 60000, allowCredentials: credentials.map(value => ({ id: value.id, transports: value.transports })) });
         const challengeId = crypto.randomBytes(24).toString('hex');
         await db.collection('BiometricChallenges').doc(challengeId).set({
@@ -118,8 +118,19 @@ function registerBiometricRoutes({ app, db, config, now = Date.now, protectedRou
             expiresAt: now() + CHALLENGE_MS, expiresAtDate: new Date(now() + CHALLENGE_MS), used: false,
         });
         res.json({ challengeId, options });
+    }
+    app.post('/api/biometrics/authentication/options', ...protectedRoute, asyncRoute(async (req, res) => {
+        const { eventId } = req.body;
+        if (typeof eventId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(eventId)) throw new HttpError(400, 'Select an attendance event.');
+        const event = snapshotData(await db.collection('Events').doc(eventId).get());
+        checkEvent(event, now());
+        await authenticationOptions(req, res, eventId);
     }));
-    app.post('/api/biometrics/authentication/verify', ...protectedRoute, asyncRoute(async (req, res) => {
+    if (workdayScope) app.post('/api/workday/passkey/options', ...protectedRoute, asyncRoute(async (req, res) => {
+        limit(`workday-passkey:${req.identity.uid}`, 15);
+        await authenticationOptions(req, res, await workdayScope(req));
+    }));
+    const verifyAuthentication = asyncRoute(async (req, res) => {
         const settings = settingsReady(config);
         limit(`biometric-verify:${req.identity.uid}`, 15);
         const { challengeId, response } = req.body;
@@ -152,7 +163,9 @@ function registerBiometricRoutes({ app, db, config, now = Date.now, protectedRou
             });
         });
         res.json({ verified: true, proof, expiresAt: now() + PROOF_MS });
-    }));
+    });
+    app.post('/api/biometrics/authentication/verify', ...protectedRoute, verifyAuthentication);
+    if (workdayScope) app.post('/api/workday/passkey/verify', ...protectedRoute, verifyAuthentication);
 }
 
 async function readAttendanceProof(transaction, req, eventId, db, config, now) {

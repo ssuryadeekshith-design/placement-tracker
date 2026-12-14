@@ -11,16 +11,20 @@ function compile(){return new Promise((resolve,reject)=>webpack({mode:'developme
 
 
 const {createApp}=require(root+'/server/app'),{loadConfig}=require(root+'/server/config'),{createFakeFirestore}=require(root+'/server/test/fake-firestore'),express=require(root+'/server/node_modules/express'),{indiaDate}=require(root+'/server/security');
-const date=indiaDate(Date.now()),past=indiaDate(Date.now()-86400000),config=loadConfig({HR_ADMIN_EMAIL:'',DEVICE_COOKIE_SECRET:'full-app-fixture-'.repeat(4)});
+const date=indiaDate(Date.now()),past=indiaDate(Date.now()-86400000),config=loadConfig({WORKDAY_ATTENDANCE_ENABLED:'false',HR_ADMIN_EMAIL:'',DEVICE_COOKIE_SECRET:'full-app-fixture-'.repeat(4)});
 // This test exercises setup-mode orchestration, not a phone's real passkey/GPS/SSID.
 config.biometrics.required=false;
 // Hardware is never simulated by product code: only this fixture submits synthetic native evidence.
 const emails={hr:'hr.fixture@shikshavertex.in',newbie:'new.employee@shikshavertex.in',viewer:'hr_pallavi@shikshavertex.in'};
 const db=createFakeFirestore({['AllowedEmails/'+emails.hr]:{enabled:true,uid:'hr'},'Users/hr':{email:emails.hr,fullName:'HR Fixture'},'Employees/SV001':{fullName:'New Employee',designation:'Operations Executive',department:'Operations',team:'Campus',active:true}});
 const tokens={hr:{uid:'hr',email:emails.hr,email_verified:true,committee:true},newbie:{uid:'newbie',email:emails.newbie,email_verified:true},viewer:{uid:'viewer',email:emails.viewer,email_verified:true}};
-const app=createApp({db,config,auth:{verifyIdToken:async(token,revoked)=>{if(!revoked||!tokens[token])throw Error('Bad fixture identity');return {...tokens[token]}},getUser:async uid=>({uid,email:emails[uid],emailVerified:true,customClaims:{}}),getUsers:async ids=>({users:ids.map(({uid})=>({uid,email:emails[uid],emailVerified:true})),notFound:[]})}});
-app.use(express.static(tmp+'/dist'));app.use(express.static(root+'/client/public',{index:false}));app.get('/fonts/inter.ttf',(_,res)=>res.sendFile(root+'/client/public/fonts/inter.ttf'));app.get('/',(_,res)=>res.send('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>@font-face{font-family:Inter;src:url(/fonts/inter.ttf);font-weight:100 900}body{padding-top:32px}#fixture{position:fixed;top:0;left:0;right:0;z-index:10000;background:#1e1b4b;color:white;font:12px Inter;padding:8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style></head><body><div id="fixture">Integration fixture · Sample data · Full React app + in-memory Express backend · Firebase provider simulated</div><div id="root"></div><script src="/app.js"></script></body></html>'));
-let server,chrome,ws,id=0, session;const pending=new Map();
+const fixtureAuth=now=>({verifyIdToken:async(token,revoked)=>{if(!revoked||!tokens[token])throw Error('Bad fixture identity');return {auth_time:Math.floor(now()/1000)-120,...tokens[token]}},getUser:async uid=>({uid,email:emails[uid],emailVerified:true,customClaims:{}}),getUsers:async ids=>({users:ids.map(({uid})=>({uid,email:emails[uid],emailVerified:true})),notFound:[]})});
+const app=createApp({db,config,auth:fixtureAuth(Date.now)});
+function mountFixture(app) {
+app.use(express.static(tmp+'/dist'));app.use(express.static(root+'/client/public',{index:false}));app.get('/fonts/inter.ttf',(_,res)=>res.sendFile(root+'/client/public/fonts/inter.ttf'));app.get(['/', '/hr-mobile'],(_,res)=>res.send('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>@font-face{font-family:Inter;src:url(/fonts/inter.ttf);font-weight:100 900}body{padding-top:32px}.tour-layout-docked{height:calc(100dvh - 32px)!important}#fixture{position:fixed;top:0;left:0;right:0;z-index:10000;background:#1e1b4b;color:white;font:12px Inter;padding:8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style></head><body><div id="fixture">Integration fixture · Sample data · Full React app + in-memory Express backend · Firebase provider simulated</div><div id="root"></div><script src="/app.js"></script></body></html>'));
+}
+mountFixture(app);
+let server,workdayServer,chrome,ws,id=0, session;const pending=new Map();
 const send=(method,params={},sess=session)=>new Promise((resolve,reject)=>{const request=++id;pending.set(request,{resolve,reject});ws.send(JSON.stringify({id:request,method,params,...(sess?{sessionId:sess}:{})}));});
 const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(result.exceptionDetails)throw Error(result.exceptionDetails.exception?.description||result.exceptionDetails.text);return result.result.value;};
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
@@ -40,7 +44,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  async function assert(expression,message){if(!await evaluate(`Boolean(${expression})`))throw Error(message)}
  async function value(selector,val){await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw Error('Missing field '+${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(e.tagName==='SELECT'?HTMLSelectElement.prototype:e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(val)});e.dispatchEvent(new Event(e.tagName==='SELECT'?'change':'input',{bubbles:true}));})()`)}
  async function click(text,scope='document'){await evaluate(`[...${scope}.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)}).click()`)}
- async function open(identity){const context=(await send('Target.createBrowserContext',{},null)).browserContextId;const target=await send('Target.createTarget',{url:'about:blank',browserContextId:context},null);session=(await send('Target.attachToTarget',{targetId:target.targetId,flatten:true},null)).sessionId;await send('Page.enable');await send('Runtime.enable');await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});await send('Page.navigate',{url:'http://127.0.0.1:'+server.address().port+'/?identity='+identity});return session}
+ async function open(identity, listener=server, startup){const context=(await send('Target.createBrowserContext',{},null)).browserContextId;const target=await send('Target.createTarget',{url:'about:blank',browserContextId:context},null);session=(await send('Target.attachToTarget',{targetId:target.targetId,flatten:true},null)).sessionId;await send('Page.enable');await send('Runtime.enable');await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});if(startup)await send('Page.addScriptToEvaluateOnNewDocument',{source:startup});await send('Page.navigate',{url:'http://127.0.0.1:'+listener.address().port+'/?identity='+identity});return session}
  async function shot(name){if(!process.env.INTEGRATION_SCREENSHOTS)return;const folder=path.resolve(root,process.env.INTEGRATION_SCREENSHOTS);fs.mkdirSync(folder,{recursive:true});const r=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(path.join(folder,'workspace-integration-'+name+'.png'),Buffer.from(r.data,'base64'))}
  async function mobile(name){for(const width of [320,360,768]){await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<768});await evaluate('window.scrollTo(0,0)');await assert('document.documentElement.scrollWidth<='+width,'Full '+name+' workspace overflows at '+width+'px');if(width===360)await shot(name+'-mobile');}await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});}
  const hr=await open('hr');await until(`document.querySelector('#hr-controls') && document.querySelector('#employee-search') && document.querySelector('#attendance-search')`);
@@ -65,7 +69,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await until(`document.querySelector('#attendance-event option[value]:not([value=""])')`);await assert(`document.querySelector('#attendance-search').value==='New Employee'`,'HR event refresh lost report filters');
  const eventId=Object.entries(db.dump()).find(([key])=>key.startsWith('Events/'))[0].split('/')[1];
  await evaluate(`document.querySelector('[aria-label="Open check-in for Daily employee attendance"]').click()`);await until(`!!document.querySelector('[aria-label="Close check-in for Daily employee attendance"]')`);
- const employee=await open('newbie');await until(`document.body.innerText.includes('Employee access approval')`);await value('#employee-name','New Employee');await click('Request HR approval');await until(`document.body.innerText.includes('Your request is with HR')`);
+ const employee=await open('newbie');await until(`document.querySelector('#employee-name')`);await value('#employee-name','New Employee');await click('Request HR approval');await until(`document.body.innerText.includes('Your request is with HR')`);
  session=hr;await click('Refresh directory & requests');await until(`!!document.querySelector('#employee-newbie')`);await value('#employee-newbie','SV001');await evaluate(`document.querySelector('#employee-newbie').closest('article').querySelector('input[type=checkbox]').click()`);await click('Approve employee');await until(`!document.querySelector('#employee-newbie') && document.querySelector('.attendance-dashboard .report-table tbody')?.innerText.includes('New Employee')`);
  await assert(`document.querySelector('#attendance-search').value==='New Employee' && [...document.querySelector('#report-member').options].some(o=>o.value==='newbie')`,'Approval did not refresh reporting cohort/HR movement member choices');
  session=employee;await click('Check approval status');await until(`document.querySelector('#my-check-in #event option[value="${eventId}"]')`);
@@ -80,23 +84,207 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  if(rejected.status!==403)throw Error('Offsite native fixture was not rejected');
  const marked=await nativeFixture('/attendance','newbie',{eventId});
  if(marked.status!==200||!marked.data.attendance?.locationVerified)throw Error('Matching native venue fixture failed: '+JSON.stringify(marked));
+ if(marked.data.attendance.fullName!=='New Employee'||!(Date.parse(marked.data.attendance.signedInAt)<Date.parse(marked.data.attendance.timestamp)))throw Error('Check-in did not capture the approved employee name and sign-in time');
  await click('Refresh my attendance');await until(`document.querySelector('#my-history tbody')?.innerText.includes('Daily employee attendance')`);
  await assert(`!document.querySelector('#event option[value="${eventId}"]')`,'Confirmed receipt did not prevent a duplicate');await shot('employee');await mobile('employee');
  session=hr;await click('Refresh attendance records');await until(`document.querySelector('.attendance-dashboard tbody')?.innerText.includes('Marked')`);
+ // Exercise the HR form through the real amendment endpoint and audit transaction.
+ await until(`document.querySelector('.attendance-dashboard details summary')`);
+ await evaluate(`[...document.querySelectorAll('.attendance-dashboard summary')].find(el=>el.textContent.includes('HR: update departure')).click()`);
+ await value('.attendance-dashboard details select','afternoon');
+ await value('.attendance-dashboard details input:not([type=time])','Approved afternoon leave');
+ await click('Save HR update');
+ await until(`document.querySelector('.attendance-dashboard tbody')?.innerText.includes('Half-day leave: afternoon')`);
+ const amendedRecord=db.dump()['AttendanceLogs/'+marked.data.attendance.id];
+ const amendmentAudits=Object.entries(db.dump()).filter(([key])=>key.startsWith('AttendanceAudit/'));
+ if(amendedRecord.timestamp!==marked.data.attendance.timestamp || amendmentAudits.length!==1 || amendmentAudits[0][1].operatorUid!=='hr')throw Error('HR update lost original time or audit identity');
+ await assert(`!document.querySelector('.help-chat')`,'The old help chat launcher is still visible');
  await assert(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Committee attendance override').disabled`,'Browser HR could bypass attendance requirements');
  const duplicate=await nativeFixture('/attendance/manual','hr',{eventId,email:emails.newbie,reason:'Duplicate must preserve original self check-in'});
  if(duplicate.status!==200||duplicate.data.alreadyMarked!==true)throw Error('Duplicate native fixture override changed the original');
- const firstLogs=Object.values(db.dump()).filter(row=>row.uid==='newbie'&&row.eventId===eventId);if(firstLogs.length!==1||firstLogs[0].method!=='self')throw Error('HR duplicate replaced the employee receipt');
+ const firstLogs=Object.entries(db.dump()).filter(([key,row])=>key.startsWith('AttendanceLogs/')&&row.uid==='newbie'&&row.eventId===eventId).map(([,row])=>row);if(firstLogs.length!==1||firstLogs[0].method!=='self')throw Error('HR duplicate replaced the employee receipt');
  const override=await nativeFixture('/attendance/manual','hr',{eventId,email:emails.hr,reason:'Identity confirmed for fixture manual attendance'});
  if(override.status!==200)throw Error('Native operator fixture could not record audited override');
  await evaluate(`document.querySelector('[aria-label="Refresh attendance sessions"]').click()`);await until(`document.querySelector('[aria-label="Manual attendance override audit"]')?.innerText.includes('Administrator UID: hr')`);
  await assert(`document.querySelector('#attendance-search').value==='New Employee'`,'Attendance refresh reset report filters');await shot('hr');await mobile('hr');
  await value('#report-date',past);await value('#report-member','newbie');await click('Load daily report');await until(`document.querySelector('.movement-panel .report-results')`);await assert(`document.querySelector('.movement-panel').innerText.includes('10h 0m') && document.querySelector('.movement-panel').innerText.includes('No confirmed movement observations')`,'Movement no-evidence snapshot invented time');
  const viewer=await open('viewer');await until(`document.querySelector('.attendance-dashboard tbody')?.innerText.includes('New Employee')`);await assert(`!document.querySelector('#my-check-in') && !document.querySelector('#hr-controls') && !document.querySelector('#hr-directory') && !document.querySelector('#movement-report') && document.body.innerText.includes('Attendance viewer')`,'Viewer-only scope leaked employee/HR/movement controls');await shot('viewer');await mobile('viewer');
+ await assert(`![...document.querySelectorAll('button')].some(b=>b.textContent==='Delete check-in')`,'Viewer can see delete controls');
+ session=hr;
+ await assert(`document.querySelector('.attendance-dashboard tbody').innerText.includes('Name at check-in: New Employee') && document.querySelector('.attendance-dashboard tbody').innerText.includes('Signed in:')`,'Report omitted saved name or sign-in time');
+ await click('Delete check-in');
+ await value('.attendance-delete input','HR approved deletion');
+ await click('Confirm deletion');
+ await until(`document.querySelector('.attendance-dashboard tbody')?.innerText.includes('Not marked yet')`);
+ if(db.dump()['AttendanceLogs/'+marked.data.attendance.id]||!Object.values(db.dump()).some(row=>row.action==='delete'&&row.attendanceId===marked.data.attendance.id&&row.operatorUid==='hr'))throw Error('Deletion did not remove the record and save an HR audit');
+ session=employee;await click('Refresh my attendance');
+ await until(`!document.querySelector('#my-history tbody')?.innerText.includes('Daily employee attendance')`);
+ session=viewer;
  await db.collection('AttendanceViewers').doc(emails.viewer).set({enabled:false},{merge:true});await click('Refresh attendance records');await until(`document.querySelector('.attendance-dashboard [role=alert]') && !document.querySelector('.attendance-dashboard tbody')`);await assert(`!document.querySelector('.range-export')`,'Viewer revocation kept CSV controls');
  session=employee;await click('Sign out');await until(`document.body.innerText.includes('Sign in to check in')`);await assert(`document.body.innerText.includes('This browser was first registered to') && !document.querySelector('#my-history')`,'Sign-out lost browser binding or retained personal history');
  await until(`[...document.querySelectorAll('.brand-logo,.onboarding-art img')].every(image=>image.complete&&image.naturalWidth>0)`);
  await shot('sign-in');await mobile('sign-in');
  await evaluate(`document.querySelectorAll('.tabs button')[1].click()`);await until(`document.querySelector('.auth-card h2')?.innerText==='Create your account'`);await shot('registration');await mobile('registration');
- console.log('Full-app integration passed: private HR file import with explicit confirmation and no login grant, workspace opens without a location gate, browser check-in blocked, offsite native fixture rejected, matching location/connection fixture accepted, real API/session cookies, unapproved request -> explicit HR profile approval -> employee check-in -> personal history, shared report/session/member-list refresh with filters preserved, immutable duplicate override, saved manual audit, empty movement evidence, viewer-only controls/revocation and sign-out binding. Firebase Auth is a local provider fixture; biometrics are disabled only in this in-memory test, and native location/connection evidence is synthetic. This does not validate physical phone sensors. No real emails, Firebase or employee records changed.');
-}catch(e){console.error(e.stack||e);if(ws&&session)try{console.error('Fixture page:',await evaluate('document.body.innerText.slice(0,5000)'))}catch{}process.exitCode=1}finally{if(ws)ws.close();if(chrome)chrome.kill('SIGTERM');if(server){server.close();server.closeAllConnections();}}})();
+ let workdayTime=Date.parse(date+'T12:00:00+05:30');
+ const workdayConfig={...config,workdayAttendance:true,wifi:{...config.wifi,allowedBssids:['24:89:c1:08:7a:41']}};
+ const workdayApp=createApp({db,config:workdayConfig,now:()=>workdayTime,auth:fixtureAuth(()=>workdayTime)});
+ mountFixture(workdayApp);
+ workdayServer=workdayApp.listen(0,'127.0.0.1');await new Promise(resolve=>workdayServer.once('listening',resolve));
+ // The current workday gets a first-run tour in this fixture independently
+ // of the earlier legacy workspace regression.
+ await db.collection('GuidedTourProgress').doc('hr').delete();
+ await db.collection('GuidedTourProgress').doc('newbie').delete();
+ const tourLayer = 'document.querySelector(".tour-layer")';
+ const guideStep = title => until(`document.querySelector('#guided-tour-title')?.innerText===${JSON.stringify(title)} && document.querySelector('.tour-highlight')`);
+ const waitProgress = async (uid, status, step) => {
+   for(let i=0;i<75;i++){
+     const progress=db.dump()['GuidedTourProgress/'+uid];
+     if(progress?.status===status && (!step || step===progress.step))return;
+     await delay(100);
+   }
+   throw Error('Tour state did not persist for '+uid);
+ };
+ const hrWorkday=await open('hr',workdayServer,`Object.defineProperty(document,'hidden',{get:()=>false})`);
+ await until(`document.querySelector('.hr-metrics')?.innerText.includes('Total employees')`);
+ await guideStep('Today’s attendance');
+ await assert(`document.activeElement?.id==='guided-tour-title'`,'The first tour step did not receive keyboard focus');
+ await assert(`document.querySelector('.tour-count').innerText==='1 of 7'`,'HR tour has the wrong initial step count');
+ for(const title of ['Attendance totals','Monthly register','Review a day','Select a month','Download Excel','Employee directory']){
+   await click('Next',tourLayer);await guideStep(title);
+   if(title==='Review a day'){
+     await assert(`document.querySelector('.hr-grid') && document.querySelector('.hr-tabs [aria-current=page]').innerText==='Register'`,'Tour did not navigate to the actual register');
+     await shot('hr-tour');await mobile('hr-tour');
+   }
+ }
+ await click('Next',tourLayer);
+ await until(`document.querySelector('#guided-tour-title')?.innerText.includes('all set')`);
+ await click('Finish',tourLayer);
+ await waitProgress('hr','completed');
+ await click('Register');
+ await until(`document.querySelector('.hr-grid')?.innerText.includes('New Employee')`);
+ await assert(`getComputedStyle(document.querySelector('.hr-grid thead th')).position==='sticky' && getComputedStyle(document.querySelector('.hr-grid tbody th')).position==='sticky'`,'Register headers and names should stay frozen');
+ await shot('hr-register');await mobile('hr-register');
+ await click('Settings');
+ await until(`document.querySelector('#workday-settings [role=switch]')?.checked`);
+ await evaluate(`document.querySelector('#workday-settings details summary').click()`);
+ await evaluate(`document.querySelector('#workday-settings [role=switch]').click()`);
+ await click('Save attendance policy');
+ await until(`document.querySelector('#workday-settings [role=status]')?.textContent.includes('Attendance policy saved')`);
+ if(db.dump()['System/workday-attendance'].offices[0].requireWifi!==false)throw Error('HR office toggle did not persist');
+ await evaluate(`document.querySelector('.tour-settings > summary').click()`);
+ await until(`document.querySelector('.tour-settings form')`);
+ await assert(`document.querySelector('.tour-settings').innerText.includes('Completed 1 · Skipped 0')`,'Tour counts do not reflect unique accounts');
+ await evaluate(`document.querySelector('.tour-settings form > details').open=true`);
+ await value('.tour-settings textarea','Confirm your name and work email.');
+ await evaluate(`document.querySelector('.tour-settings input[type=checkbox]').click()`);
+ await click('Save tour settings');
+ await until(`!document.querySelector('.tour-dock') && document.querySelector('.tour-settings [role=status]')?.innerText==='Tour settings saved.'`);
+ await assert(`document.querySelector('.tour-settings .tour-replay').textContent==='Replay tour'`,'Settings toggle removed Replay tour');
+ await evaluate(`document.querySelector('.tour-settings input[type=checkbox]').click()`);
+ await click('Save tour settings');await until(`document.querySelector('.tour-dock')`);
+ await click('Employees'); await until(`document.querySelector('.hr-directory')?.innerText.includes('New Employee')`);
+ await click('Add employee'); await until(`document.querySelector('dialog[open] input[name=employeeId]')`);
+ await value('dialog input[name=employeeId]','OPS-101'); await value('dialog input[name=fullName]','Test Operations');
+ await value('dialog input[name=email]','operations@shikshavertex.in'); await value('dialog input[name=department]','Operations');
+ await click('Save employee'); await until(`document.querySelector('.hr-directory')?.innerText.includes('Test Operations')`);
+ await click('Register');
+ await until(`document.querySelector('.hr-grid')?.innerText.includes('Test Operations')`);
+ await evaluate(`[...document.querySelectorAll('.hr-cell')].find(button=>button.getAttribute('aria-label').startsWith('Test Operations, ${date}')).click()`);
+ await click('Mark as Half Day'); await value('dialog textarea','Left early');
+ await click('Save attendance status'); await until(`[...document.querySelectorAll('.hr-cell')].some(button=>button.getAttribute('aria-label').startsWith('Test Operations, ${date}, Half Day, edited'))`);
+ await click('Today');
+ await until(`document.querySelector('.hr-today-lists')?.innerText.includes('Test Operations')`);
+
+ await open('newbie',workdayServer);
+ await until(`document.querySelector('.workday-home')?.innerText.includes('registered phone')`);
+ await guideStep('Your profile');
+ await assert(`document.querySelector('#guided-tour-copy').innerText==='Confirm your name and work email.' && document.querySelector('.tour-count').innerText==='1 of 5'`,'Employee tour did not receive the HR copy or the full main tour');
+ await click('Next',tourLayer);await guideStep('Mark attendance');
+ await assert(`document.querySelector('#guided-tour-copy').innerText.includes('registered phone') && !document.querySelector('.workday-primary')`,'Regular browser suggests it can mark attendance');
+ await click('Next',tourLayer);await guideStep('Attendance confirmation');
+ await assert(`document.querySelector('.tour-example')?.textContent.includes('Example') && !document.querySelector('.workday-result')`,'Confirmation is not a clearly marked example');
+ await waitProgress('newbie','in-progress','confirmation');
+ await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))`);
+ await until(`!document.querySelector('.tour-layer') && document.querySelector('.tour-dock').innerText.includes('Resume tour')`);
+ const fixtureBridge=`
+   window.fixtureClock=${workdayTime};window.fixtureOffsite=true;
+   async function workdayFixture(path,token,body){
+     const response=await fetch('/api/workday/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,'X-Attendance-Phone':'a'.repeat(64)},body:JSON.stringify(body)});
+     return {status:response.status,data:await response.json()};
+   }
+   window.webkit={messageHandlers:{attendance:{postMessage:async input=>{
+     if(input.action==='checkoutAlert'){window.checkoutAlerted=true;return {status:200};}
+     if(input.action!=='markWorkday')return {status:200,data:{pending:false}};
+     const bound=await workdayFixture('phone',input.idToken,{});if(bound.status!==200)return bound;
+     return workdayFixture('mark',input.idToken,{date:input.date,kind:input.kind,attemptId:crypto.randomUUID(),confirmedEarly:input.confirmedEarly,
+       wifi:input.kind==='out' ? {transport:'wifi',bssid:'24:89:c1:08:7a:41',observedAt:window.fixtureClock} : undefined,
+       location:{latitude:${config.venue.latitude}+(window.fixtureOffsite ? 0.5 : 0),longitude:${config.venue.longitude},accuracyMeters:5,capturedAt:window.fixtureClock}});
+   }}}};`;
+ const employeeWorkday=await open('newbie',workdayServer,fixtureBridge);
+ await until(`document.querySelector('.workday-primary')`);
+ await mobile('daily-attendance-ready');
+ await click('Got it');
+ await until(`document.querySelector('.tour-dock')?.innerText.includes('Resume tour') && !document.querySelector('.tour-layer')`);
+ await click('Resume tour');await guideStep('Attendance confirmation');
+ await click('Back',tourLayer);await guideStep('Mark attendance');
+ await assert(`!document.querySelector('#guided-tour-copy').innerText.includes('Wi-Fi')`,'Location-only office showed a Wi-Fi prerequisite');
+ await shot('employee-tour');await mobile('employee-tour');
+ await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'dark'},{name:'prefers-reduced-motion',value:'reduce'}]});
+ await until(`getComputedStyle(document.querySelector('.tour-dialog')).backgroundColor==='rgb(23, 38, 65)' && getComputedStyle(document.querySelector('.tour-dialog')).animationName==='none'`);
+ await assert(`document.activeElement?.id==='guided-tour-title'`,'Moving back did not focus the current tour step');
+ await mobile('employee-tour-dark');
+ await send('Emulation.setEmulatedMedia',{features:[]});
+ const markPoint=await evaluate(`(()=>{const button=document.querySelector('.workday-primary'), r=button.getBoundingClientRect();
+   const point={x:r.x+r.width/2,y:r.y+r.height/2};return document.elementFromPoint(point.x,point.y)?.closest('button')===button ? point : null;})()`);
+ if(!markPoint)throw Error('The tour blocks the real attendance control');
+ await send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...markPoint});
+ await send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...markPoint});
+ await until(`!document.querySelector('.tour-layer') && document.querySelector('.workday-home [role=alert]')?.innerText.includes('m away')`);
+ await waitProgress('newbie','in-progress','check-in');
+ await evaluate('window.fixtureOffsite=false');
+ await click('Tap here to mark your attendance today');
+ await until(`document.querySelector('.workday-result')?.innerText.includes('Check-in: Verified via Location')`);
+ await assert(`!document.querySelector('.workday-result')?.innerText.includes('Location + Wi-Fi')`,'No Wi-Fi proof was captured at check-in');
+ await mobile('daily-attendance-saved');
+ session=hrWorkday;
+ await until(`document.querySelector('.hr-today-lists section:first-child ul')?.innerText.includes('New Employee')`);
+ session=employeeWorkday;
+ workdayTime+=60000;await evaluate(`window.fixtureClock=${workdayTime}`);
+ await click('Mark check-out');await until(`window.checkoutAlerted && document.querySelector('[role=alertdialog]')`);
+ await click('Cancel');
+ await assert(`document.querySelector('.workday-primary').innerText==='Mark check-out'`,'Cancelling check-out modified the saved check-in');
+ await click('Mark check-out');await click('Yes, Check Out');
+ await until(`document.querySelector('.workday-result')?.innerText.includes('0h 1m worked')`);
+ await assert(`document.querySelector('.workday-result')?.innerText.includes('Check-out: Verified via Location + Wi-Fi')`,'Approved optional Wi-Fi proof was not shown at check-out');
+ await click('History');await until(`document.querySelector('.workday-table tbody')?.innerText.includes('0h 1m')`);
+ await click('Calendar');await mobile('daily-attendance-calendar');
+ await evaluate(`document.querySelector('.tour-dock [aria-label="Hide for today"]').click()`);
+ await until(`document.querySelector('.tour-dock [aria-label="Open guided tour"]')`);
+ await evaluate(`document.querySelector('.tour-dock [aria-label="Open guided tour"]').click()`);
+ await guideStep('Attendance confirmation');
+ await assert(`document.querySelector('.tour-count').innerText==='2 of 4' && !document.querySelector('.tour-example')`,'Completed day should omit check-in and show the real receipt');
+ await click('Skip tour',tourLayer);
+ await waitProgress('newbie','skipped');
+ const androidUrl='http://127.0.0.1:'+workdayServer.address().port+'/hr-mobile';
+ async function openAndroidHr(embeddedSession, token) {
+   session=embeddedSession;
+   await send('Page.addScriptToEvaluateOnNewDocument',{source:`
+     if(location.pathname==='/hr-mobile') addEventListener('load',()=>{
+       const channel=new MessageChannel();
+       channel.port1.onmessage=({data})=>{
+         const request=JSON.parse(data);
+         channel.port1.postMessage(JSON.stringify({id:request.id,value:${JSON.stringify(token)}}));
+       };
+       window.postMessage('shikshavertex-hr',location.origin,[channel.port2]);
+     });
+   `});
+   await send('Page.navigate',{url:androidUrl});
+ }
+ await openAndroidHr(hrWorkday,'hr');
+ await until(`document.querySelector('.hr-mobile-header') && document.querySelector('.hr-today-lists')?.innerText.includes('New Employee')`);
+ await mobile('hr-embedded');
+ await openAndroidHr(employeeWorkday,'newbie');
+ await until(`document.querySelector('[role=alert]')?.innerText.includes('HR access is required')`);
+ await assert(`!document.querySelector('.hr-tabs')`,'Embedded employee session displayed the HR workspace');
+ console.log('Full-app integration passed: private HR file import with explicit confirmation and no login grant, workspace opens without a location gate, browser check-in blocked, offsite native fixture rejected, matching location/connection fixture accepted, real API/session cookies, unapproved request -> explicit HR profile approval -> employee check-in -> personal history, shared report/session/member-list refresh with filters preserved, immutable duplicate override, saved manual audit, HR half-day amendment with immutable timestamp and operator audit, role-specific guided tours, editable step text, account-level resume, and a real check-in click through the tour, verified sign-in metadata and HR-only audited deletion, empty movement evidence, viewer-only controls/revocation, sign-out binding, and the daily workday’s per-office Wi-Fi toggle, location-only check-in, optional Wi-Fi proof at check-out, early check-out confirmation, worked hours, responsive history, and the HR grid, roster edits, audited cell changes, and live arrival updates. Firebase Auth is a local provider fixture; biometrics are disabled only in this in-memory test, and native location/connection evidence is synthetic. This does not validate physical phone sensors. No real emails, Firebase or employee records changed.');
+}catch(e){console.error(e.stack||e);if(ws&&session)try{console.error('Fixture page:',await evaluate('document.body.innerText.slice(0,5000)'))}catch{}process.exitCode=1}finally{if(ws)ws.close();if(chrome)chrome.kill('SIGTERM');for(const listener of [server,workdayServer])if(listener){listener.close();listener.closeAllConnections();}}})();

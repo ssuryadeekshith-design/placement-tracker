@@ -141,6 +141,7 @@ function registerTrackingRoutes({ app, db, config, now = Date.now, protectedRout
     }
     app.get('/api/tracking/status', ...protectedRoute, asyncRoute(async (req, res) => res.json(await status(req))));
     app.post('/api/tracking/start', ...protectedRoute, venueAccess, asyncRoute(async (req, res) => {
+        if (config.workdayAttendance) throw new HttpError(410, 'Location is collected only when marking attendance.');
         assertOwnBody(req);
         if (req.body.consent !== true) throw new HttpError(400, 'Explicit consent is required to record locations for today.');
         limit(`tracking-start:${req.identity.uid}`, 20);
@@ -182,6 +183,7 @@ function registerTrackingRoutes({ app, db, config, now = Date.now, protectedRout
         res.json(await status(req));
     }));
     app.post('/api/tracking/points', ...protectedRoute, asyncRoute(async (req, res) => {
+        if (config.workdayAttendance) throw new HttpError(410, 'Location is collected only when marking attendance.');
         assertOwnBody(req);
         limit(`tracking-points:${req.identity.uid}`, 30);
         const time = now();

@@ -12,7 +12,7 @@ const BOB = 'cbhavitha@shikshavertex.in';
 const COMMITTEE = 'committee@example.org';
 const employeeRoster = require('../employees.json');
 
-async function fixture(t, extra = {}, venueOverrides = {}, access = { required: false }) {
+async function fixture(t, extra = {}, venueOverrides = {}, access = { required: false }, configOverrides = {}) {
   let clock = START;
   const db = createFakeFirestore({
     [`AllowedEmails/${ALICE}`]: { enabled: true, email: ALICE },
@@ -21,11 +21,16 @@ async function fixture(t, extra = {}, venueOverrides = {}, access = { required: 
     'Events/current': { title: 'Placement preparation', date: '2026-11-04', isMandatory: true, checkInOpen: true },
     'Events/closed': { title: 'Closed event', date: '2026-11-04', isMandatory: false, checkInOpen: false },
     'Events/old': { title: 'Past event', date: '2026-11-03', isMandatory: true, checkInOpen: true },
+    ...(configOverrides.workdayAttendance ? {
+      'Employees/SV997': { active: true, fullName: 'Supriti', registrationEmail: ALICE },
+      'Employees/SV998': { active: true, fullName: 'Bavitha', registrationEmail: BOB },
+    } : {}),
     ...extra,
   });
   const tokens = {
     alice: { uid: 'alice', email: ALICE, email_verified: true, name: 'Supriti' },
     hr: { uid: 'hr', email: 'hr@shikshavertex.in', email_verified: true },
+    abhimanyu: { uid: 'abhimanyu', email: 'hr_abhimanyu@shikshavertex.in', email_verified: true },
     kowshik: { uid: 'kowshik', email: 'hr_kowshik@shikshavertex.in', email_verified: true },
     hire: { uid: 'hire', email: 'new.employee@shikshavertex.in', email_verified: true },
     hire2: { uid: 'hire2', email: 'second.employee@shikshavertex.in', email_verified: true },
@@ -41,7 +46,7 @@ async function fixture(t, extra = {}, venueOverrides = {}, access = { required: 
   const auth = { verifyIdToken: async (token, checkRevoked) => {
     assert.equal(checkRevoked, true, 'revoked authentication tokens must be checked');
     if (!tokens[token]) throw new Error('Invalid authentication token');
-    return structuredClone(tokens[token]);
+    return structuredClone({ auth_time: START / 1000 - 120, ...tokens[token] });
   }, getUser: async uid => ({ uid, email: tokens[uid]?.email, emailVerified: true, customClaims: {} }), setCustomUserClaims: async (uid, claims) => { Object.assign(tokens[uid], claims); } };
   const config = {
     cookieSecret: 'a'.repeat(64), production: false, allowedOrigins: [],
@@ -51,15 +56,16 @@ async function fixture(t, extra = {}, venueOverrides = {}, access = { required: 
     // Wi-Fi enforcement is exercised below; existing tests isolate other gates.
     wifi: { required: false },
     venue: { address: '2nd floor, Srivari Arcade, Bengaluru', mapsUrl: 'https://maps.app.goo.gl/1t5uN5hefMxJEWKdA', configured: true, latitude: 12.9, longitude: 77.6, radiusMeters: 100, maxAccuracyMeters: 50, requiresRoomCode: true, ...venueOverrides },
+    ...configOverrides,
   };
   const server = createApp({ db, auth, config, now: () => clock }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
   const url = `http://127.0.0.1:${server.address().port}/api`;
-  async function request(path, { token = 'alice', cookie, venueToken, forwardedFor, body, raw, method = body === undefined && raw === undefined ? 'GET' : 'POST' } = {}) {
+  async function request(path, { token = 'alice', cookie, venueToken, forwardedFor, phone, body, raw, method = body === undefined && raw === undefined ? 'GET' : 'POST' } = {}) {
     const response = await fetch(`${url}${path}`, {
       method,
-      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(cookie ? { Cookie: cookie } : {}), ...(venueToken ? { 'X-Venue-Access': venueToken } : {}), ...(forwardedFor ? { 'X-Forwarded-For': forwardedFor } : {}), ...(body !== undefined || raw !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(cookie ? { Cookie: cookie } : {}), ...(phone ? { 'X-Attendance-Phone': phone } : {}), ...(venueToken ? { 'X-Venue-Access': venueToken } : {}), ...(forwardedFor ? { 'X-Forwarded-For': forwardedFor } : {}), ...(body !== undefined || raw !== undefined ? { 'Content-Type': 'application/json' } : {}) },
       ...(raw !== undefined ? { body: raw } : body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     const text = await response.text();
@@ -135,6 +141,7 @@ test('Surya gains the same HR role while existing employee, device and viewer bi
   assert.equal(refresh.status, 401); assert.equal(refresh.data.code, 'TOKEN_REFRESH_REQUIRED');
   const administrator = await f.session('surya', previous.cookie);
   assert.equal(administrator.data.user.role, 'committee');
+  assert.equal(administrator.data.user.canViewLiveAttendance, true);
   assert.equal(administrator.data.user.employeeId, 'SV064');
   assert.equal((await f.request('/employees', { token: 'surya', cookie: previous.cookie })).status, 200);
   assert.equal((await f.request('/registration-requests', { token: 'surya', cookie: previous.cookie })).status, 200);
@@ -351,6 +358,9 @@ test('successful attendance stores the authenticated person and location exactly
   const { cookie } = await f.session();
   const roomCode = await f.code();
   const body = { eventId: 'current', roomCode, location: f.location() };
+  const outside = await f.request('/attendance', { cookie, body: { ...body, location: f.location({ latitude: 12.90025 }) } });
+  assert.equal(outside.status, 403);
+  assert.equal(Object.keys(f.db.dump()).some(key => key.startsWith('AttendanceLogs/')), false);
   const first = await f.request('/attendance', { cookie, body });
   assert.equal(first.status, 200, JSON.stringify(first.data));
   assert.equal(first.data.alreadyMarked, false);
@@ -739,4 +749,437 @@ test('HR manual-target metadata distinguishes approved employees from viewer-onl
   const updated = await f.request('/students', { token: 'committee', cookie: admin.cookie });
   assert.equal(updated.data.find(user => user.uid === 'alice').attendanceEligible, false);
   assert.equal(updated.data.some(user => user.uid === 'pallavi'), true);
+});
+
+test('HR attendance amendment endpoint denies employees and viewers and preserves check-in', async t => {
+  const f = await fixture(t, { 'AttendanceLogs/record': { uid: 'alice', email: ALICE, eventId: 'current', timestamp: new Date(START - 3600000).toISOString(), method: 'self' } });
+  const employee = await f.session();
+  const body = { halfDayLeave: 'morning', departureTime: new Date(START).toISOString(), reason: 'Approved by HR' };
+  assert.equal((await f.request('/attendance/record', { method: 'PATCH', cookie: employee.cookie, body })).status, 403);
+  const admin = await f.session('committee');
+  const saved = await f.request('/attendance/record', { method: 'PATCH', token: 'committee', cookie: admin.cookie, body });
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.equal(saved.data.attendance.timestamp, new Date(START - 3600000).toISOString());
+  f.config.attendanceViewerEmails = ['hr_pallavi@shikshavertex.in'];
+  const viewer = await f.session('pallavi');
+  assert.equal((await f.request('/attendance/record', { method: 'PATCH', token: 'pallavi', cookie: viewer.cookie, body })).status, 403);
+  assert.equal((await f.db.collection('AttendanceAudit').get()).docs.length, 1);
+});
+
+
+test('Abhimanyu is configured as HR and receives the verified one-time administrator grant', async t => {
+  const f = await fixture(t);
+  f.config.additionalHrAdminEmails = loadConfig({}).additionalHrAdminEmails;
+  const first = await f.request('/session', { token: 'abhimanyu', body: {} });
+  assert.equal(first.status, 401); assert.equal(first.data.code, 'TOKEN_REFRESH_REQUIRED');
+  const admin = await f.session('abhimanyu');
+  assert.equal(admin.data.user.role, 'committee');
+  assert.equal((await f.request('/employees', { token: 'abhimanyu', cookie: admin.cookie })).status, 200);
+});
+
+test('employee check-in saves the trusted name and sign-in timestamp, and only HR can delete the record', async t => {
+  const f = await fixture(t, { 'Users/alice': { uid: 'alice', email: ALICE, fullName: 'Official Employee Name' } });
+  const employee = await f.session();
+  const code = await f.code();
+  const mark = () => f.request('/attendance', { cookie: employee.cookie, body: {
+    eventId: 'current', roomCode: code, location: f.location(), fullName: 'Submitted Name', signedInAt: '2020-01-01T00:00:00Z',
+  } });
+  const marked = await mark();
+  assert.equal(marked.status, 200, JSON.stringify(marked.data));
+  const { id, fullName, timestamp, signedInAt } = marked.data.attendance;
+  assert.equal(fullName, 'Official Employee Name');
+  assert.equal(signedInAt, new Date(START - 120000).toISOString());
+  assert.equal(timestamp, new Date(START).toISOString());
+  const report = await f.session('committee');
+  const reportOptions = { token: 'committee', cookie: report.cookie };
+  const originalReport = await f.request('/attendance-report?date=2026-11-04', reportOptions);
+  const checkIn = originalReport.data.rows.find(row => row.email === ALICE).checkIns[0];
+  assert.equal(checkIn.fullName, fullName);
+  assert.equal(checkIn.signedInAt, signedInAt);
+  const body = { expectedTimestamp: timestamp, reason: 'Duplicate employee entry' };
+  const remove = options => f.request(`/attendance/${id}`, { method: 'DELETE', body, ...options });
+  assert.equal((await remove({ cookie: employee.cookie })).status, 403);
+  f.config.attendanceViewerEmails = ['hr_pallavi@shikshavertex.in'];
+  const viewer = await f.session('pallavi');
+  assert.equal((await remove({ token: 'pallavi', cookie: viewer.cookie })).status, 403);
+  assert.equal((await remove(reportOptions)).status, 204);
+  assert.equal((await f.request('/attendance-summary', { cookie: employee.cookie })).data.logs.length, 0);
+  assert.equal((await f.request('/attendance-report?date=2026-11-04', reportOptions)).data.totals.marked, 0);
+  const audits = (await f.db.collection('AttendanceAudit').get()).docs.map(doc => doc.data());
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].action, 'delete');
+  assert.equal(audits[0].operatorUid, 'committee');
+  f.advance(1000);
+  assert.equal((await mark()).status, 200);
+  assert.equal((await remove(reportOptions)).status, 409, 'stale deletion cannot remove a new check-in');
+  assert.equal((await f.request('/attendance-summary', { cookie: employee.cookie })).data.logs.length, 1);
+});
+
+test('daily attendance binds one phone, checks the same office for Wi-Fi and GPS, and records an idempotent early check-out', async t => {
+  const f = await fixture(t, {}, {}, { required: false }, { workdayAttendance: true, wifi: { allowedBssids: ['ab:12:34:56:78:9f'] } });
+  const employee = await f.session();
+  const hr = await f.session('committee');
+  const original = { cookie: employee.cookie, phone: 'a'.repeat(64) };
+  const other = { cookie: (await f.session()).cookie, phone: 'b'.repeat(64) };
+  const admin = { token: 'committee', cookie: hr.cookie };
+  const request = (path, body, options = original, method = 'POST') => f.request(`/workday${path}`, { ...options, body, method });
+  assert.equal((await request('/phone', {}, {})).status, 403);
+  assert.equal((await request('/phone', {})).status, 200);
+  assert.equal((await request('/phone', {}, other)).status, 403);
+  assert.equal((await f.request('/attendance', { ...original, body: {} })).status, 410);
+  assert.equal((await f.request('/tracking/start', { ...original, body: { consent: true } })).status, 410);
+  const date = '2026-11-04';
+  const evidence = () => ({ location: f.location(), wifi: { transport: 'wifi', bssid: 'ab:12:34:56:78:9f', observedAt: f.location().capturedAt } });
+  const initial = { date, kind: 'in', attemptId: 'check-in-first', ...evidence() };
+  assert.equal((await request('/mark', { ...initial, wifi: { ...initial.wifi, ssid: 'Shikshavertex_5G', bssid: 'aa:bb:cc:dd:ee:ff' } })).status, 403);
+  assert.match((await request('/mark', { ...initial, location: { ...initial.location, latitude: 14 } })).data.error, /m away/);
+  assert.equal((await request('/mark', { ...initial, location: { ...initial.location, mocked: true } })).status, 403);
+  assert.equal((await request('/mark', initial, other)).status, 403);
+  f.advance(60 * 1000);
+  const saved = await request('/mark', initial);
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.equal(saved.data.record.checkInVerification, 'Verified via Location + Wi-Fi');
+  assert.equal(saved.data.record.checkIn, new Date(START + 60000).toISOString(), 'queued check-in gets the server timestamp on acceptance');
+  assert.equal(saved.data.record.status, 'Late');
+  const duplicate = await request('/mark', { ...initial, attemptId: 'another-check-in' });
+  assert.equal(duplicate.data.record.checkIn, saved.data.record.checkIn);
+  const checkout = { date, kind: 'out', attemptId: 'first-check-out', ...evidence() };
+  assert.equal((await request('/mark', checkout)).data.code, 'EARLY_CHECK_OUT');
+  f.advance(60 * 1000);
+  const done = await request('/mark', { ...checkout, confirmedEarly: true });
+  assert.equal(done.status, 200, JSON.stringify(done.data));
+  assert.equal(done.data.record.checkOutVerification, 'Verified via Location + Wi-Fi');
+  assert.equal(done.data.record.workedSeconds, 60);
+  assert.equal(f.db.dump()[`AttendanceLogs/${digest('workday-2026-11-04:alice')}`].workedSeconds, 60);
+  assert.equal((await request('/mark', checkout)).data.record.checkOut, done.data.record.checkOut);
+  assert.equal((await request('/admin/reset-phone', { uid: 'alice' })).status, 403);
+  assert.equal((await request('/admin/reset-phone', { uid: 'alice' }, admin)).status, 200);
+  assert.equal((await request('/phone', {})).status, 403);
+  assert.equal((await request('/phone', {}, other)).status, 200);
+  assert.equal((await request('/mark', checkout)).status, 403);
+  const history = (await f.request('/workday/history?month=2026-11', original)).data;
+  assert.equal(history.summary.late, 1);
+  assert.ok(history.days.some(day => day.date === date && day.checkOut === done.data.record.checkOut));
+  const report = (await f.request(`/attendance-report?date=${date}`, admin)).data;
+  assert.equal(report.rows.find(row => row.email === ALICE).checkIns[0].workedSeconds, 60);
+});
+
+test('workday check-in needs no open HR session, verifies the office, and consumes the proof once', async t => {
+  const config = { workdayAttendance: true, wifi: { allowedBssids: ['ab:12:34:56:78:9f'] },
+    biometrics: { required: true, configured: true, rpID: 'localhost', expectedOrigins: ['http://localhost:3000'] } };
+  const f = await fixture(t, { 'Events/current': { date: '2026-11-04', checkInOpen: false } }, {}, { required: false }, config);
+  const signed = await f.session();
+  const phone = { cookie: signed.cookie, phone: 'a'.repeat(64) };
+  const options = body => f.request('/workday/passkey/options', { ...phone, body });
+  const mark = body => f.request('/workday/mark', { ...phone, body });
+  const attempt = { kind: 'in', date: '2026-11-04', attemptId: 'first', location: f.location(),
+    wifi: { transport: 'wifi', bssid: 'ab:12:34:56:78:9f', observedAt: START } };
+  const dailyEvent = `Events/workday-${attempt.date}`;
+  assert.equal(f.db.dump()[dailyEvent], undefined, 'HR has not created or opened the daily session');
+  assert.equal(Object.entries(f.db.dump()).some(([key, value]) => key.startsWith('Events/') && value.date === attempt.date && value.checkInOpen), false);
+  await f.request('/workday/phone', { ...phone, body: {} });
+  assert.equal((await f.request('/workday/today', phone)).data.offices[0].radiusMeters, 20);
+  const outside = { ...attempt, location: f.location({ latitude: 12.90025 }) };
+  assert.equal((await options(outside)).status, 403);
+  assert.equal((await mark(outside)).status, 403);
+  assert.equal((await options({ ...attempt, location: f.location({ latitude: 12.90015 }) })).status, 403, 'GPS uncertainty crosses the boundary');
+  assert.match((await options({ ...attempt, location: f.location({ latitude: 13 }) })).data.error, /away from the office/);
+  assert.equal((await options(attempt)).data.code, 'PASSKEY_REQUIRED');
+  assert.equal((await mark(attempt)).status, 403);
+  assert.equal(Object.keys(f.db.dump()).some(key => key.startsWith('AttendanceLogs/')), false);
+  const deviceId = digest(readDevice({ headers: { cookie: signed.cookie } }, f.config.cookieSecret));
+  const credentialId = 'test-credential';
+  await f.db.collection('BiometricCredentials').doc(digest(credentialId)).set({ id: credentialId, uid: 'alice', deviceId, active: true });
+  const challenge = await options(attempt);
+  assert.equal(challenge.status, 200);
+  const scope = f.db.dump()[`BiometricChallenges/${challenge.data.challengeId}`].eventId;
+  const proof = 'b'.repeat(64);
+  const proofPath = `BiometricProofs/${digest(proof)}`;
+  await f.db.collection('BiometricProofs').doc(digest(proof)).set({ uid: 'alice', deviceId, credentialId, eventId: scope,
+    expiresAt: START + 60000, verifiedAt: new Date(START).toISOString(), used: false });
+  assert.equal((await mark({ ...attempt, attemptId: 'another', biometricProof: proof })).status, 403);
+  assert.equal((await mark({ ...attempt, location: f.location({ accuracyMeters: 6 }), biometricProof: proof })).status, 403);
+  assert.equal(f.db.dump()[proofPath].used, false);
+  f.advance(2000);
+  const saved = await mark({ ...attempt, biometricProof: proof });
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.equal(saved.data.record.checkIn, new Date(START + 2000).toISOString());
+  assert.equal(f.db.dump()[dailyEvent].checkInOpen, false, 'check-in creates the report event without opening a session');
+  assert.equal(f.db.dump()[proofPath].used, true);
+  assert.equal((await mark({ ...attempt, biometricProof: proof })).data.record.checkIn, saved.data.record.checkIn);
+});
+
+test('office GPS selects the policy and optional Wi-Fi adds proof without blocking attendance', async t => {
+  const f = await fixture(t, {}, {}, { required: false }, { workdayAttendance: true });
+  const alice = { cookie: (await f.session()).cookie, phone: 'a'.repeat(64) };
+  const bob = { token: 'bob', cookie: (await f.session('bob')).cookie, phone: 'b'.repeat(64) };
+  const admin = { token: 'committee', cookie: (await f.session('committee')).cookie };
+  const north = { id: 'north', name: 'North', latitude: 12.9, longitude: 77.6, radiusMeters: 100, maxAccuracyMeters: 50, bssids: ['00:60:ac:b9:aa:10'] };
+  const south = { ...north, id: 'south', name: 'South', latitude: 12.9005, requireWifi: false, bssids: ['24:89:c1:08:7a:41'], allowedIps: ['203.0.113.10'] };
+  const policy = { shiftStart: '11:00', shiftEnd: '20:00', workDays: [1, 2, 3, 4, 5], holidays: [] };
+  const save = offices => f.request('/workday/admin/policy', { ...admin, method: 'PUT', body: { ...policy, offices } });
+  assert.equal((await save([{ ...north, bssids: [] }, south])).status, 400, 'an office requiring Wi-Fi needs an approved BSSID');
+  assert.equal((await save([north, { ...south, bssids: [] }])).status, 200, 'a location-only office can have no BSSID');
+  assert.equal((await save([north, south])).status, 200);
+  const today = (await f.request('/workday/today', alice)).data;
+  assert.deepEqual(today.offices.map(office => office.requireWifi), [true, false]);
+  assert.equal((await f.request('/workday/phone', { ...alice, body: {} })).status, 200);
+  assert.equal((await f.request('/workday/phone', { ...bob, body: {} })).status, 200);
+
+  const date = '2026-11-04';
+  const mark = (employee, attempt) => f.request('/workday/mark', { ...employee, body: { date, kind: 'in', attemptId: 'mark-in', ...attempt } });
+  const observed = bssid => ({ transport: 'wifi', bssid, observedAt: f.location().capturedAt });
+  const northFix = f.location();
+  const southFix = f.location({ latitude: south.latitude });
+  assert.equal((await mark(alice, { location: northFix, requireWifi: false })).status, 403, 'a client flag or nearby optional office cannot bypass North’s policy');
+  assert.equal((await mark(alice, { location: northFix, wifi: observed(south.bssids[0]) })).status, 403, 'Wi-Fi must match the office chosen by GPS');
+  assert.equal((await mark(alice, { wifi: observed(south.bssids[0]) })).status, 400, 'Wi-Fi alone cannot mark attendance');
+  assert.equal((await mark(alice, { location: { ...southFix, mocked: true } })).status, 403);
+  assert.match((await mark(alice, { location: { ...southFix, latitude: 13 }, wifi: observed(south.bssids[0]) })).data.error, /away from the office/);
+  assert.equal((await mark(alice, { location: { ...southFix, capturedAt: START - 300001 } })).status, 409);
+  assert.equal(Object.values(f.db.dump()).filter(row => row.action === 'device-integrity' && row.signal === 'mock-location').length, 1);
+
+  f.advance(60000);
+  const locationOnly = await mark(alice, { location: southFix, timestamp: '2026-11-04T01:00:00Z' });
+  assert.equal(locationOnly.status, 200, JSON.stringify(locationOnly.data));
+  assert.equal(locationOnly.data.record.office, 'South');
+  assert.equal(locationOnly.data.record.checkIn, new Date(START + 60000).toISOString());
+  assert.equal(locationOnly.data.record.checkInVerification, 'Verified via Location');
+
+  const nowSouth = f.location({ latitude: south.latitude });
+  const stale = await mark(bob, { location: nowSouth, wifi: { ...observed(south.bssids[0]), observedAt: START } });
+  assert.equal(stale.status, 200, JSON.stringify(stale.data));
+  assert.equal(stale.data.record.checkInVerification, 'Verified via Location', 'stale optional Wi-Fi cannot block attendance or count as extra proof');
+  const checkout = await mark(alice, { kind: 'out', attemptId: 'mark-out', confirmedEarly: true, location: nowSouth, wifi: observed(south.bssids[0]) });
+  assert.equal(checkout.status, 200, JSON.stringify(checkout.data));
+  assert.equal(checkout.data.record.checkOutVerification, 'Verified via Location + Wi-Fi');
+  assert.equal(checkout.data.record.checkInVerification, 'Verified via Location', 'check-out proof must not change check-in proof');
+
+  const history = (await f.request('/workday/history?month=2026-11', alice)).data.days.find(day => day.date === date);
+  assert.equal(history.checkOutVerification, 'Verified via Location + Wi-Fi');
+  const report = (await f.request(`/attendance-report?date=${date}`, admin)).data;
+  const checkIn = report.rows.find(row => row.email === ALICE).checkIns[0];
+  assert.equal(checkIn.checkInVerification, 'Verified via Location');
+  assert.equal(checkIn.checkOutVerification, 'Verified via Location + Wi-Fi');
+  assert.equal(JSON.stringify(report).includes(south.bssids[0]), false, 'reports include proof labels, not raw BSSIDs');
+});
+
+test('HR manages office policy and applies a correction without granting the employee HR privileges', async t => {
+  const f = await fixture(t, {}, {}, { required: false }, { workdayAttendance: true, wifi: { allowedBssids: [] } });
+  const alice = { cookie: (await f.session()).cookie };
+  const admin = { cookie: (await f.session('committee')).cookie, token: 'committee' };
+  const policy = { shiftStart: '11:00', shiftEnd: '20:00', workDays: [1, 2, 3, 4, 5], holidays: ['2026-11-03'], offices: [
+    { id: 'south', name: 'South', latitude: 12.9, longitude: 77.6, radiusMeters: 100, maxAccuracyMeters: 50, bssids: ['24:89:C1:08:7A:41'] },
+    { id: 'north', name: 'North', latitude: 13, longitude: 77.6, radiusMeters: 80, maxAccuracyMeters: 45, bssids: ['00:60:AC:B9:AA:10'] },
+  ] };
+  assert.equal((await f.request('/workday/admin/policy', { ...alice, method: 'PUT', body: policy })).status, 403);
+  assert.equal((await f.request('/workday/admin/policy', { ...admin, method: 'PUT', body: policy })).status, 200);
+  const { data } = await f.request('/workday/today', alice);
+  assert.equal(data.offices[1].bssids[0], '00:60:ac:b9:aa:10');
+  assert.equal(data.offices[1].allowedIps, undefined);
+  assert.equal((await f.request('/workday/corrections', { ...alice, body: { date: '2026-11-04', reason: 'Pending confirmation from supervisor' } })).status, 201);
+  const { data: review } = await f.request('/workday/admin', admin);
+  const id = review.corrections[0].id;
+  const correction = { resolution: 'approve', checkIn: '09:00', checkOut: '11:00' };
+  assert.equal((await f.request(`/workday/admin/corrections/${id}`, { ...alice, method: 'PATCH', body: correction })).status, 403);
+  assert.equal((await f.request(`/workday/admin/corrections/${id}`, { ...admin, method: 'PATCH', body: correction })).status, 200);
+  const history = (await f.request('/workday/history?month=2026-11', alice)).data;
+  assert.equal(history.days.find(day => day.date === '2026-11-03').status, 'Holiday');
+  assert.equal(history.days.find(day => day.date === '2026-11-04').workedSeconds, 7200);
+});
+
+test('daily registration checks the roster ID and moves the photo into the employee’s private profile on approval', async t => {
+  const f = await fixture(t, { 'Employees/SV001': { ...employeeRoster[0], active: true, registrationEmail: 'new.employee@shikshavertex.in' }, 'Employees/SV002': { ...employeeRoster[1], active: true } }, {}, { required: false }, { workdayAttendance: true });
+  const body = { fullName: employeeRoster[0].fullName, employeeId: 'SV001', photo: 'data:image/jpeg;base64,/9j/2Q==' };
+  assert.equal((await f.request('/registration/request', { token: 'hire', body: { ...body, employeeId: '' } })).status, 400);
+  assert.equal((await f.request('/registration/request', { token: 'hire2', body })).status, 403);
+  assert.equal((await f.request('/registration/request', { token: 'hire', body: { ...body, employeeId: 'SV002' } })).status, 403);
+  assert.equal((await f.request('/registration/request', { token: 'hire', body })).status, 200);
+  const cookie = (await f.session('committee')).cookie;
+  const admins = { token: 'committee', cookie };
+  const pending = await f.request('/registration-requests', admins);
+  assert.equal(pending.data[0].claimedEmployeeId, 'SV001');
+  assert.equal(pending.data[0].attendancePhoto, undefined);
+  const approve = employeeId => f.request('/registration-requests/hire/approve', { ...admins, body: { employeeId } });
+  assert.equal((await approve('SV002')).status, 409);
+  assert.equal((await approve('SV001')).status, 200);
+  const employeeCookie = (await f.session('hire')).cookie;
+  const today = await f.request('/workday/today', { token: 'hire', cookie: employeeCookie });
+  assert.equal(today.data.photo, body.photo);
+  const other = await f.request('/workday/today', admins);
+  assert.equal(other.data.photo, null);
+});
+
+test('the shared HR register preserves evidence and employee data across month rollover and exports styled workbooks', async t => {
+  const ExcelJS = require('exceljs');
+  const f = await fixture(t, {}, {}, { required: false }, { workdayAttendance: true, wifi: { allowedBssids: [] } });
+  const admin = { token: 'committee', cookie: (await f.session('committee')).cookie };
+  const alice = { cookie: (await f.session()).cookie };
+  const hr = '/hr/attendance';
+  const update = (path, body) => f.request(hr + path, { ...admin, body, method: 'PATCH' });
+  f.config.bootstrapHrEmail = 'hr@shikshavertex.in';
+  f.config.additionalHrAdminEmails = loadConfig({}).additionalHrAdminEmails;
+  const liveAccess = {};
+  for (const token of ['hr', 'abhimanyu', 'kowshik', 'surya']) {
+    assert.equal((await f.request('/session', { token, body: {} })).status, 401);
+    const authorized = await f.session(token);
+    assert.equal(authorized.data.user.canViewLiveAttendance, true);
+    liveAccess[token] = { token, cookie: authorized.cookie };
+    assert.equal((await f.request(hr + '/today', liveAccess[token])).status, 200);
+  }
+  assert.equal((await f.request(hr + '/today', admin)).status, 403);
+  assert.equal((await f.request(hr + '/today', alice)).status, 403);
+  assert.equal((await f.request(hr + '/export?month=2026-11', alice)).status, 403);
+  assert.equal((await f.request(hr + '/register/2026-12', admin)).status, 400);
+  const upload = async (mode, content, filename = 'employees.csv') => {
+    const form = new FormData();
+    form.set('file', new Blob([content]), filename);
+    return fetch(f.url + hr + '/import/' + mode, { method: 'POST', body: form,
+      headers: { Authorization: 'Bearer committee', Cookie: admin.cookie } });
+  };
+  const headers = 'Employee ID,Name,Email,Department,Designation,Shift Start\n';
+  const duplicates = headers + 'OPS-001,New Operator,ops@shikshavertex.in,Operations,Associate,11:25\nOPS-002,Second Operator,ops@shikshavertex.in,Operations,Associate,11:30';
+  const failedPreview = await upload('preview', duplicates);
+  assert.equal(failedPreview.status, 200);
+  assert.equal((await failedPreview.json()).valid, false);
+  assert.equal((await upload('commit', duplicates)).status, 409);
+  assert.equal(f.db.dump()['Employees/OPS-001'], undefined);
+  const rows = headers + 'OPS-001,New Operator,ops@shikshavertex.in,Operations,Associate,11:25';
+  const preview = await upload('preview', rows);
+  assert.equal((await preview.json()).valid, true);
+  assert.equal(f.db.dump()['Employees/OPS-001'], undefined);
+  assert.equal((await upload('commit', rows)).status, 200);
+  const uploadBook = new ExcelJS.Workbook();
+  const uploadSheet = uploadBook.addWorksheet('Employees');
+  uploadSheet.addRow(headers.trim().split(','));
+  uploadSheet.addRow(['OPS-002', 'Second Operator', 'second.ops@shikshavertex.in', 'Operations', 'Associate', 11.5 / 24]);
+  const excelPreview = await upload('preview', await uploadBook.xlsx.writeBuffer(), 'employees.xlsx');
+  const previewData = await excelPreview.json();
+  assert.equal(previewData.valid, true);
+  assert.equal(previewData.rows[0].shiftStart, '11:30');
+
+  const date = '2026-11-04', attendanceId = digest(`workday-${date}:alice`);
+  await f.db.collection('AttendanceLogs').doc(attendanceId).set({ uid: 'alice', employeeId: 'SV997', eventId: `workday-${date}`, email: ALICE, workDate: date,
+    timestamp: '2026-11-04T05:25:00.000Z', departureTime: '2026-11-04T13:30:00.000Z', dayStatus: 'Present', locationVerified: true, wifi: { verification: 'approved-bssid' } });
+  let today = (await f.request(hr + '/today', liveAccess.hr)).data;
+  assert.equal(today.employees.find(employee => employee.employeeId === 'OPS-001').shiftStart, '11:25');
+  assert.equal(today.employees[0].code, 'P');
+  assert.equal((await update('/cell/SV997/' + date, { status: 'Half Day', note: 'Medical appointment' })).status, 200);
+  assert.equal((await f.request('/workday/history?month=2026-11', alice)).data.days.find(day => day.date === date).status, 'Half Day');
+  const snapshot = (await f.request(hr + '/register/2026-11', admin)).data;
+  assert.equal(snapshot.dates.length, 30);
+  const worked = snapshot.rows.find(employee => employee.employeeId === 'SV997').cells.find(cell => cell.date === date);
+  assert.deepEqual([worked.code, worked.checkIn, worked.verification, worked.note], ['HD', '2026-11-04T05:25:00.000Z', 'Location + Wi-Fi', 'Medical appointment']);
+  assert.equal(f.db.dump()['AttendanceLogs/' + attendanceId].timestamp, worked.checkIn);
+  const edit = Object.values(f.db.dump()).find(row => row.action === 'register-status');
+  assert.deepEqual([edit.before.code, edit.after.code, edit.operatorUid, edit.note], ['P', 'HD', 'committee', 'Medical appointment']);
+  const roster = (await f.request(hr + '/employees', admin)).data;
+  assert.equal((await update('/employees/OPS-001', { ...roster.find(employee => employee.employeeId === 'OPS-001'), active: false })).status, 200);
+
+  // Pass the first midnight in India without invoking the scheduled job.
+  f.advance(Date.parse('2026-11-30T18:30:00.000Z') - START);
+  const current = (await f.request(hr + '/register/2026-12', admin)).data;
+  assert.equal(current.dates.length, 31);
+  assert.equal(current.rows.some(row => row.employeeId === 'OPS-001'), false);
+  assert.ok(current.rows[0].cells.some(cell => cell.code === 'WO'));
+  assert.equal(current.rows[0].cells[0].code, '');
+  await f.session('committee', admin.cookie);
+  assert.equal((await update('/cell/SV997/' + date, { status: 'Leave' })).status, 409);
+  const response = await fetch(f.url + hr + '/export?month=2026-11', { headers: { Authorization: 'Bearer committee', Cookie: admin.cookie } });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-disposition'), /Attendance_November_2026.xlsx/);
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(Buffer.from(await response.arrayBuffer()));
+  assert.deepEqual(book.worksheets.map(sheet => sheet.name), ['Register', 'Details', 'Summary']);
+  let cell;
+  book.getWorksheet('Register').eachRow(row => { if (row.getCell(1).value === 'SV997') cell = row.getCell(8); });
+  assert.equal(cell.value, 'HD');
+  assert.equal(cell.fill.fgColor.argb, 'FFFEF3C7');
+  assert.ok(book.getWorksheet('Summary').getColumn(1).values.includes('OPS-001'));
+  today = (await f.request(hr + '/today', liveAccess.hr)).data;
+  assert.ok(today.notices.some(notice => notice.message.includes('December 2026 table has started')));
+  assert.equal((await update('/cell/SV997/' + date, { status: 'Leave', editClosed: true })).status, 200);
+  const single = await fetch(f.url + hr + '/export?from=2026-11-04&to=2026-12-01&employeeId=SV997', { headers: { Authorization: 'Bearer committee', Cookie: admin.cookie } });
+  assert.equal(single.status, 200);
+  await book.xlsx.load(Buffer.from(await single.arrayBuffer()));
+  assert.equal(book.getWorksheet('Summary').getColumn(1).values.filter(Boolean).length, 2);
+  assert.equal(book.getWorksheet('Register').getCell('E2').value, 'LV');
+  f.advance(Date.parse('2026-12-31T18:30:00.000Z') - Date.parse('2026-11-30T18:30:00.000Z'));
+  assert.equal((await f.request(hr + '/register/2027-01', admin)).data.title, 'January 2027');
+});
+
+test('guided tours are claimed once per account and settings and totals are restricted to HR', async t => {
+  const f = await fixture(t);
+  const alice = await f.session('alice');
+  const secondDevice = await f.session('alice');
+  const hr = { token: 'committee', cookie: (await f.session('committee')).cookie };
+  const getTour = options => f.request('/tour', options);
+  const progress = (cookie, action, step, account = 'alice') => f.request('/tour/progress', {
+    cookie, body: { account, action, step },
+  });
+
+  assert.equal((await f.request('/tour')).status, 403);
+  assert.equal((await f.request('/tour', { token: 'hire' })).status, 403);
+  const initial = await getTour({ cookie: alice.cookie });
+  assert.equal(initial.data.role, 'employee');
+  assert.equal(initial.data.bottomTab, true);
+  assert.equal(initial.data.steps.register, undefined);
+  assert.equal(initial.data.progress.status, 'new');
+  assert.equal((await getTour(hr)).data.role, 'hr');
+
+  const claims = await Promise.all([progress(alice.cookie, 'start', 'profile'), progress(secondDevice.cookie, 'start', 'profile')]);
+  assert.equal(claims.filter(result => result.data.started).length, 1);
+  assert.equal((await progress(alice.cookie, 'progress', 'cell')).status, 400);
+  assert.equal((await progress(alice.cookie, 'progress', 'history', 'bob')).status, 400);
+  await progress(alice.cookie, 'progress', 'history');
+  assert.deepEqual((await getTour({ cookie: secondDevice.cookie })).data.progress, { status: 'in-progress', step: 'history' });
+  await progress(secondDevice.cookie, 'completed', 'history');
+  await progress(alice.cookie, 'skipped', 'profile');
+  assert.deepEqual((await getTour({ cookie: alice.cookie })).data.progress, { status: 'completed', step: 'history' });
+
+  const bob = await f.session('bob');
+  await f.request('/tour/progress', { token: 'bob', cookie: bob.cookie, body: { account: 'bob', action: 'skipped', step: 'profile' } });
+  assert.equal((await f.request('/tour/admin', { cookie: alice.cookie })).status, 403);
+  const settings = { bottomTab: false, text: { employee: { profile: 'Review your name and work email.' } } };
+  const update = options => f.request('/tour/admin', { ...options, method: 'PUT', body: settings });
+  assert.equal((await update({ cookie: alice.cookie })).status, 403);
+  assert.equal((await update(hr)).status, 200);
+  const next = await getTour({ cookie: alice.cookie });
+  assert.equal(next.data.bottomTab, false);
+  assert.equal(next.data.steps.profile.text, settings.text.employee.profile);
+  assert.equal(next.data.progress.status, 'completed');
+  assert.deepEqual((await f.request('/tour/admin', hr)).data.stats, { completed: 1, skipped: 1 });
+  assert.equal((await f.request('/tour/admin', { ...hr, method: 'PUT', body: { ...settings, text: { hr: { invented: 'Unsupported' } } } })).status, 400);
+  assert.equal(Object.keys(f.db.dump()).some(key => key.startsWith('AttendanceLogs/')), false);
+});
+
+test('tour traffic has its own limit and cannot exhaust attendance requests for the office connection', async t => {
+  const f = await fixture(t);
+  for (let index = 0; index < 240; index++) {
+    assert.equal((await f.request('/tour', { token: null })).status, 401);
+  }
+  assert.equal((await f.request('/tour', { token: null })).status, 429);
+  const { cookie } = await f.session();
+  assert.equal((await f.request('/events', { cookie })).status, 200);
+});
+
+test('only designated HR can read everyone’s history or download the workbook', async t => {
+  const f = await fixture(t, {
+    'Users/alice': { fullName: 'Supriti', email: ALICE },
+    [`AllowedEmails/${ALICE}`]: { email: ALICE, enabled: true, uid: 'alice' },
+    'AttendanceLogs/history': { uid: 'alice', email: ALICE, eventId: 'current', method: 'self', timestamp: '2026-11-04T05:30:00Z' },
+  });
+  f.config.bootstrapHrEmail = 'hr@shikshavertex.in';
+  assert.equal((await f.request('/session', { token: 'hr', body: {} })).data.code, 'TOKEN_REFRESH_REQUIRED');
+  const employee = await f.session('alice');
+  const otherCommittee = await f.session('committee');
+  const hr = await f.session('hr');
+  for (const path of ['/attendance-history', '/attendance-history/export']) {
+    assert.equal((await f.request(path, { token: 'alice', cookie: employee.cookie })).status, 403);
+    assert.equal((await f.request(path, { token: 'committee', cookie: otherCommittee.cookie })).status, 403);
+  }
+  const history = await f.request('/attendance-history', { token: 'hr', cookie: hr.cookie });
+  assert.equal(history.status, 200);
+  assert.equal(history.data.rows.find(row => row.email === ALICE).arrivedAt, '2026-11-04T05:30:00Z');
+  assert.equal((await f.request('/attendance-history/export', { token: 'hr', cookie: hr.cookie })).status, 200);
 });

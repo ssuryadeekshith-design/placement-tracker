@@ -57,7 +57,9 @@ class AttendanceViewerScreen(
         ViewerEmployee(row.optString("name"), row.optString("email"), row.optString("department"), row.optString("team"), row.optString("status") == "marked",
             if (checks == null) emptyList() else (0 until checks.length()).map { n -> checks.getJSONObject(n).let { check ->
                 ViewerCheckIn(check.optString("eventTitle"), check.optString("timestamp"), check.optString("method"), check.optString("attendanceMode", "legacy"), check.opt("locationChecked") == true,
-                    check.opt("phoneVerified") == true, check.opt("venueWifiObserved") == true)
+                    check.opt("phoneVerified") == true, check.opt("venueWifiObserved") == true, check.opt("departureTime") as? String ?: "", check.opt("halfDayLeave") as? String ?: "",
+                    check.opt("fullName") as? String ?: "", check.opt("signedInAt") as? String ?: "",
+                    check.opt("checkInVerification") as? String ?: "", check.opt("checkOutVerification") as? String ?: "")
             } })
     } } ?: emptyList()
     private val message = ui.text("", 14f, AttendanceUi.RED).apply {
@@ -93,7 +95,7 @@ class AttendanceViewerScreen(
         val brand = ui.text("TEAM ATTENDANCE", 11f, AttendanceUi.MUTED, true).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.END }
         toolbar.addView(brand, LinearLayout.LayoutParams(0, -1, 1f))
         ui.space(content, 16)
-        content.addView(ui.text("Everyone’s attendance", 26f, AttendanceUi.INDIGO, true))
+        content.addView(ui.text("Everyone’s attendance", 26f, AttendanceUi.HEADING, true))
         content.addView(ui.text("A clear view of your team's check-ins.", 14f, AttendanceUi.MUTED))
         ui.chip(content, "Read-only attendance access", Tone.NEUTRAL)
         content.addView(ui.text("Last refreshed: ${ViewerPresentation.refreshed(report.optString("generatedAt"))}. Refresh for new records.", 12f, AttendanceUi.MUTED))
@@ -102,7 +104,7 @@ class AttendanceViewerScreen(
         metrics = ui.row()
         content.addView(metrics)
         val totals = report.optJSONObject("totals")
-        metric(metrics, "Registered / recorded", totals?.optInt("accounts") ?: employees.size, AttendanceUi.INDIGO)
+        metric(metrics, "Registered / recorded", totals?.optInt("accounts") ?: employees.size, AttendanceUi.HEADING)
         metric(metrics, "Checked in", totals?.optInt("marked") ?: employees.count { it.marked }, AttendanceUi.GREEN)
         metric(metrics, "Not marked yet", totals?.optInt("notMarked") ?: employees.count { !it.marked }, AttendanceUi.AMBER)
         ui.space(content, 8)
@@ -250,7 +252,7 @@ class AttendanceViewerScreen(
             val active = value == status
             button.isSelected = active
             button.setTextColor(if (active) 0xFFFFFFFF.toInt() else AttendanceUi.INK)
-            button.background = rounded(if (active) AttendanceUi.BLUE else AttendanceUi.CANVAS, if (active) AttendanceUi.BLUE else AttendanceUi.BORDER)
+            button.background = rounded(if (active) AttendanceUi.ACCENT else AttendanceUi.CANVAS, if (active) AttendanceUi.ACCENT else AttendanceUi.BORDER)
         }
     }
 
@@ -272,13 +274,13 @@ class AttendanceViewerScreen(
         val identity = ui.row()
         identity.gravity = Gravity.CENTER_VERTICAL
         card.addView(identity)
-        identity.addView(ui.text(ViewerPresentation.initials(employee), 15f, AttendanceUi.BLUE, true).apply {
+        identity.addView(ui.text(ViewerPresentation.initials(employee), 15f, AttendanceUi.ACCENT, true).apply {
             gravity = Gravity.CENTER; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            background = rounded(0xFFEFF6FF.toInt(), 0xFFEFF6FF.toInt())
+            background = rounded(0xFFF7F7F7.toInt(), 0xFFF7F7F7.toInt())
         }, LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)).apply { marginEnd = ui.dp(12) })
         val labels = ui.column()
         identity.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
-        labels.addView(ui.text(employee.name.ifBlank { "Name not linked" }, 16f, AttendanceUi.INDIGO, true))
+        labels.addView(ui.text(employee.name.ifBlank { "Name not linked" }, 16f, AttendanceUi.HEADING, true))
         labels.addView(ui.text(employee.email, 12f, AttendanceUi.MUTED).apply { setTextIsSelectable(true) })
         val organization = listOf(employee.department, employee.team).filter { it.isNotBlank() }.joinToString(" · ")
         if (organization.isNotEmpty()) card.addView(ui.text(organization, 12f, AttendanceUi.MUTED))
@@ -288,10 +290,15 @@ class AttendanceViewerScreen(
         for (check in checks) {
             ui.space(card, 8)
             card.addView(ui.text(check.session.ifBlank { "Attendance session" }, 13f, AttendanceUi.INK, true))
-            card.addView(ui.text(ViewerPresentation.checkInTime(check.timestamp), 19f, AttendanceUi.INDIGO, true).apply { fontFeatureSettings = "tnum" })
+            card.addView(ui.text(ViewerPresentation.checkInTime(check.timestamp), 19f, AttendanceUi.HEADING, true).apply { fontFeatureSettings = "tnum" })
+            if (check.fullName.isNotBlank()) card.addView(ui.text("Name at check-in: ${check.fullName}"))
+            if (check.signedInAt.isNotBlank()) card.addView(ui.text("Signed in: ${ViewerPresentation.signInTime(check.signedInAt)}"))
+            if (check.departureTime.isNotBlank()) card.addView(ui.text("Departure: ${ViewerPresentation.checkInTime(check.departureTime)}"))
+            if (check.halfDayLeave.isNotBlank()) card.addView(ui.text("Half-day leave: ${check.halfDayLeave}"))
             card.addView(ui.text(ViewerPresentation.evidence(check), 12f, if (check.locationChecked && check.method !in listOf("committee", "manual") && check.mode == "onsite") AttendanceUi.GREEN else AttendanceUi.MUTED))
+            if (check.checkOutVerification.isNotBlank()) card.addView(ui.text("Check-out: ${check.checkOutVerification}", 12f, AttendanceUi.GREEN))
             if (check.phoneVerified) ui.chip(card, "Phone verified", Tone.SUCCESS)
-            if (check.venueWifiObserved) ui.chip(card, "Office connection observed", Tone.NEUTRAL)
+            if (check.venueWifiObserved && check.checkInVerification.isBlank()) ui.chip(card, "Office connection observed", Tone.NEUTRAL)
         }
     }
 

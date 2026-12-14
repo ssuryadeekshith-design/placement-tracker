@@ -1,11 +1,21 @@
 name: Build attendance APK
 on:
   workflow_dispatch:
+    inputs:
+      publish_preview:
+        description: Publish a signed preview APK without making it the employee update
+        type: boolean
+        default: false
+      preview_run_id:
+        description: Optional successful signing run to reuse for a preview
+        type: string
+        default: ''
   push:
     branches: [main]
     paths:
       - '.github/workflows/build-attendance-apk.yml'
       - 'mobile/android/**'
+      - 'client/src/guide-content/**'
       - 'scripts/android/**'
 
 concurrency:
@@ -16,6 +26,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ !inputs.publish_preview || inputs.preview_run_id == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -43,11 +54,12 @@ jobs:
                   raise SystemExit('Hosted API configuration missing from the APK.')
           tools = pathlib.Path(os.environ['ANDROID_HOME']) / 'build-tools/35.0.0'
           package = subprocess.check_output([str(tools / 'aapt'), 'dump', 'badging', str(apk)], text=True).splitlines()[0]
-          if not all(text in package for text in ["name='in.shikshavertex.attendance'", "versionName='1.13'", "versionCode='14'"]):
-              raise SystemExit('Unexpected package/version. Setup bundle will not be published.')
+          import re
+          if not re.match(r"package: name='in[.]shikshavertex[.]attendance' versionCode='[1-9][0-9]*' versionName='[0-9]+(?:[.][0-9]+){1,2}'(?: |$)", package):
+              raise SystemExit('Unexpected package or version. Setup bundle will not be published.')
           target = pathlib.Path('attendance-new-install-setup')
           target.mkdir()
-          shutil.copyfile(apk, target / 'attendance-1.13-unsigned.apk')
+          shutil.copyfile(apk, target / 'attendance-unsigned.apk')
           shutil.copyfile('scripts/android/sign-fresh-attendance.sh', target / 'sign-fresh-attendance.sh')
           shutil.copyfile('scripts/android/SETUP-README.txt', target / 'READ-ME-FIRST.txt')
           shutil.copyfile('mobile/android/signing-certificate.sha256', target / 'signing-certificate.sha256')
@@ -110,8 +122,8 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$RUNNER_TEMP/attendance-signing.keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out attendance-1.13.apk attendance-new-install-setup/attendance-1.13-unsigned.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs attendance-1.13.apk > certificate.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$RUNNER_TEMP/attendance-signing.keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out attendance.apk attendance-new-install-setup/attendance-unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs attendance.apk > certificate.txt
           python3 - <<'PY'
           import pathlib, re
           expected = pathlib.Path('mobile/android/signing-certificate.sha256').read_text().strip().replace(':', '').upper()
@@ -126,12 +138,17 @@ jobs:
           info = Path('build-info.txt')
           info.write_text(info.read_text().replace('UNSIGNED SETUP CANDIDATE: not installable; run the local signing script with the existing pinned release key.', 'SIGNED INSTALLER: verified against the pinned owner certificate. Update an existing installation only when it uses the same signing key.'))
           PY
+          python3 scripts/android/prepare-attendance-release.py --folder . \
+            --tools "$ANDROID_HOME/build-tools/35.0.0" --pin mobile/android/signing-certificate.sha256 \
+            --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.ready == 'true'
         with:
           name: attendance-android
           path: |
-            attendance-1.13.apk
+            attendance.apk
+            attendance-update.json
+            SHA256SUMS
             certificate.txt
             render-passkeys.env
             build-info.txt
@@ -143,7 +160,11 @@ jobs:
   publish:
     name: Publish verified APK download
     needs: build
-    if: needs.build.result == 'success' && needs.build.outputs.signed == 'true' && github.ref == 'refs/heads/main'
+    if: >-
+      ${{ !cancelled() &&
+          ((needs.build.result == 'success' && needs.build.outputs.signed == 'true' &&
+            (github.ref == 'refs/heads/main' || inputs.publish_preview)) ||
+           (inputs.publish_preview && inputs.preview_run_id != '')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -153,6 +174,25 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Select the signed build
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_RUN_ID: ${{ inputs.publish_preview && inputs.preview_run_id || '' }}
+        run: |
+          set -euo pipefail
+          source_commit="$GITHUB_SHA"
+          source_run="$GITHUB_RUN_ID"
+          if [ -n "$PREVIEW_RUN_ID" ]; then
+            [[ "$PREVIEW_RUN_ID" =~ ^[0-9]+$ ]]
+            source_run="$PREVIEW_RUN_ID"
+            source_commit="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$source_run" \
+              --jq 'select(.conclusion == "success" and .path == ".github/workflows/build-attendance-apk.yml") | .head_sha')"
+            [[ "$source_commit" =~ ^[a-f0-9]{40}$ ]]
+            git diff --quiet "$source_commit" HEAD -- mobile/android
+          fi
+          printf 'commit=%s\nrun=%s\n' "$source_commit" "$source_run" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -163,49 +203,82 @@ jobs:
         with:
           name: attendance-android
           path: release
+          run-id: ${{ steps.source.outputs.run }}
+          github-token: ${{ github.token }}
       - name: Verify and prepare the public installer
+        env:
+          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
         run: |
-          python3 - <<'PY'
-          import hashlib, os, pathlib, re, subprocess
-          folder = pathlib.Path('release')
-          apk = folder / 'attendance-1.13.apk'
-          tools = pathlib.Path(os.environ['ANDROID_HOME']) / 'build-tools/35.0.0'
-          certificate = subprocess.check_output([str(tools / 'apksigner'), 'verify', '--print-certs', str(apk)], text=True)
-          expected = pathlib.Path('mobile/android/signing-certificate.sha256').read_text().strip().replace(':', '').upper()
-          actual = re.search(r'Signer #1 certificate SHA-256 digest: ([0-9a-fA-F]+)', certificate)
-          if not actual or actual.group(1).upper() != expected:
-              raise SystemExit('Downloaded APK does not match the pinned release key. Publication stopped.')
-          package = subprocess.check_output([str(tools / 'aapt'), 'dump', 'badging', str(apk)], text=True).splitlines()[0]
-          if not all(value in package for value in ["name='in.shikshavertex.attendance'", "versionName='1.13'", "versionCode='14'"]):
-              raise SystemExit('Unexpected Android package or version. Publication stopped.')
-          target = folder / 'attendance.apk'
-          target.write_bytes(apk.read_bytes())
-          (folder / 'SHA256SUMS').write_text(hashlib.sha256(target.read_bytes()).hexdigest() + '  attendance.apk\n')
-          (folder / 'certificate.txt').write_text(certificate)
-          (folder / 'release-notes.md').write_text(
-              'Install **attendance.apk** directly on Android 9 or later. Share this installer or its download link as a WhatsApp document/link; no ZIP extraction is needed.\n\n'
-              'Version 1.13 refreshes the Android employee and HR interface with consistent Shiksha Vertex branding, improved typography, rounded cards, clearer actions, actual loaded check-in/session counts and compact readiness explanations. Authentication, access roles, office verification, saved receipts and movement-sharing consent remain unchanged. The app opens anywhere; self check-in requires venue presence, the approved office connection and phone verification. Room codes remain removed.\n\n'
-              'Updates use the existing pinned signing identity. Existing server attendance records are retained.\n\n'
-              f"Source commit: `{os.environ['GITHUB_SHA']}`\n\n"
-              f'Signing certificate SHA-256: `{expected}`\n')
-          PY
+          grep -Fx "Commit: $SOURCE_COMMIT" release/build-info.txt
+          python3 scripts/android/prepare-attendance-release.py --folder release \
+            --tools "$ANDROID_HOME/build-tools/35.0.0" --pin mobile/android/signing-certificate.sha256 \
+            --repo "$GITHUB_REPOSITORY" --commit "$SOURCE_COMMIT"
       - name: Publish the signed installer
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PUBLISH_PREVIEW: ${{ inputs.publish_preview }}
+          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
         run: |
           set -euo pipefail
-          release_tag="attendance-v1.13-${GITHUB_SHA:0:7}"
-          if gh release view "$release_tag" >/dev/null 2>&1; then
-            if [ "$(gh release view "$release_tag" --json isDraft --jq .isDraft)" = 'true' ]; then
-              gh release upload "$release_tag" release/attendance.apk release/SHA256SUMS release/certificate.txt release/build-info.txt --clobber
-              gh release edit "$release_tag" --draft=false --latest
+          release_command() {
+            local output
+            if output="$(gh release "$@" 2>&1)"; then
+              printf '%s\n' "$output"
             else
-              echo 'This signed release already exists; its files are preserved.'
+              output="$(printf '%s' "$output" | sed -E 's#(https?://[^ ?]+)\?[^ ]+#\1?[redacted]#g' | tr '\r\n' ' ')"
+              printf '::error::GitHub release %s failed. %s\n' "$1" "${output:0:500}" >&2
+              return 1
             fi
-          else
-            gh release create "$release_tag" release/attendance.apk release/SHA256SUMS release/certificate.txt release/build-info.txt \
-              --target "$GITHUB_SHA" --title 'Shikshavertex Attendance 1.13' --notes-file release/release-notes.md --draft
-            gh release edit "$release_tag" --draft=false --latest
+          }
+          version="$(jq -er '.versionName' release/attendance-update.json)"
+          code="$(jq -er '.versionCode' release/attendance-update.json)"
+          branded_apk=release/Shikshavertex-Attendance.apk
+          cp release/attendance.apk "$branded_apk"
+          (cd release && sha256sum Shikshavertex-Attendance.apk >> SHA256SUMS)
+          if [ "${PUBLISH_PREVIEW,,}" = 'true' ]; then
+            preview_tag="attendance-preview-v${version}-${SOURCE_COMMIT:0:7}"
+            preview_state="$(gh release view "$preview_tag" --json isDraft --jq .isDraft 2>/dev/null || true)"
+            preview_assets=("$branded_apk" release/attendance.apk release/SHA256SUMS release/certificate.txt release/build-info.txt)
+            if [ "$preview_state" = 'true' ]; then
+              release_command upload "$preview_tag" "${preview_assets[@]}" --clobber
+            elif [ "$preview_state" != 'false' ]; then
+              release_command create "$preview_tag" "${preview_assets[@]}" --target "$SOURCE_COMMIT" \
+                --title "Shikshavertex Attendance $version test build" \
+                --notes "Signed Android installer for testing. This preview connects to the current hosted service and does not change the employee update channel." \
+                --draft --prerelease
+            fi
+            if [ "$preview_state" != 'false' ]; then
+              release_command edit "$preview_tag" --draft=false --prerelease
+            fi
+            printf '[Shikshavertex Attendance](https://github.com/%s/releases/download/%s/Shikshavertex-Attendance.apk)\n' "$GITHUB_REPOSITORY" "$preview_tag" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
-          printf 'Direct Android installer: https://github.com/%s/releases/latest/download/attendance.apk\n' "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$GITHUB_REF" != 'refs/heads/main' ]; then
+            echo '::error::A non-main build can only publish an explicitly requested preview.' >&2
+            exit 1
+          fi
+          release_tag="attendance-v${version}-${SOURCE_COMMIT:0:7}"
+          existing="$(gh release view "$release_tag" --json isDraft --jq .isDraft 2>/dev/null || true)"
+          if [ "$existing" = 'false' ]; then
+            echo 'This signed release already exists; its files are preserved.'
+            exit 0
+          fi
+          stable="$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json isLatest,tagName --jq '.[] | select(.isLatest) | .tagName')"
+          if [ -n "$stable" ]; then
+            release_command download "$stable" --pattern build-info.txt --output "$RUNNER_TEMP/latest-build-info.txt"
+            published_code="$(sed -n "1s/.* versionCode='\([0-9][0-9]*\)'.*/\1/p" "$RUNNER_TEMP/latest-build-info.txt")"
+            if [[ ! "$published_code" =~ ^[1-9][0-9]*$ ]] || [ "$code" -le "$published_code" ]; then
+              echo 'Raise the Android versionCode before publishing a new update.' >&2
+              exit 1
+            fi
+          fi
+          assets=("$branded_apk" release/attendance.apk release/attendance-update.json release/SHA256SUMS release/certificate.txt release/build-info.txt)
+          if [ "$existing" = 'true' ]; then
+            release_command upload "$release_tag" "${assets[@]}" --clobber
+          else
+            release_command create "$release_tag" "${assets[@]}" --target "$SOURCE_COMMIT" \
+              --title "Shikshavertex Attendance $version" --notes-file release/release-notes.md --draft
+          fi
+          release_command edit "$release_tag" --draft=false --latest
+          printf '[Shikshavertex Attendance](https://github.com/%s/releases/latest/download/Shikshavertex-Attendance.apk)\n' "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"

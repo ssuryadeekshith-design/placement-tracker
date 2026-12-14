@@ -1,10 +1,9 @@
 package `in`.shikshavertex.attendance
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
@@ -15,7 +14,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.content.ContextCompat
 import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.CreatePublicKeyCredentialResponse
 import androidx.credentials.CredentialManager
@@ -38,6 +36,7 @@ class MainActivity : FragmentActivity() {
     private lateinit var message: TextView
     private lateinit var auth: FirebaseAuth
     private lateinit var api: ApiClient
+    private val updates = AndroidUpdates(this)
     private var busy = false
     private var appAvailable = false
     private var ceremonyInProgress = false
@@ -47,8 +46,6 @@ class MainActivity : FragmentActivity() {
     private var policyJob: Job? = null
     private var connectingToServer = false
     private var connectionBanner: TextView? = null
-    private var readinessJob: Job? = null
-    private var readinessScreen: EmployeeDashboardScreen? = null
     private var session: JSONObject? = null
     private var registeredPasskey = false
     private var biometricConfigured = false
@@ -68,22 +65,77 @@ class MainActivity : FragmentActivity() {
     private var designedMessage: ((String) -> Unit)? = null
     private var designedNotice: ((String) -> Unit)? = null
     private var preferredAttendanceSession = ""
+    private var dailyScreen: DailyAttendanceScreen? = null
+    private var approvalPhoto: String? = null
+    private var approvalScreen: EmployeeApprovalScreen? = null
+    private var hrWorkspace: HrWorkspace? = null
+    private var hrFileCallback: android.webkit.ValueCallback<Array<Uri>>? = null
+    private var pendingExcel: ApiClient.ExcelDownload? = null
+    private val hrFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        hrFileCallback?.onReceiveValue(android.webkit.WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+        hrFileCallback = null
+    }
+    private val hrExcel = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri ->
+        val download = pendingExcel
+        pendingExcel = null
+        if (download != null) lifecycleScope.launch {
+            try {
+                if (uri != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val output = contentResolver.openOutputStream(uri) ?: error("The report destination is unavailable.")
+                    download.file.inputStream().use { input -> output.use { input.copyTo(it) } }
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { showMessage("The attendance report could not be saved.") }
+            finally { download.file.delete() }
+        }
+    }
+    private val approvalPhotoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) runCatching { AttendancePhoto.jpeg(contentResolver, uri) }
+            .onSuccess { approvalPhoto = it; approvalScreen?.setPhotoReady() }
+            .onFailure { showMessage("Could not load that photo. Choose another image.") }
+    }
+    private var exportRows: List<List<String>> = emptyList()
+    private val photoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { dailyScreen?.profilePhoto(it) } }
+    private val csvDownload = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) runCatching { contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { out ->
+            exportRows.forEach { row -> out.write(row.joinToString(",") { "\"" + it.replace("\"", "\"\"") + "\"" } + "\r\n") }
+        } }.onFailure { android.widget.Toast.makeText(this, "Could not write the CSV. Try again.", android.widget.Toast.LENGTH_LONG).show() }
+    }
+    private val pdfDownload = registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) runCatching { contentResolver.openOutputStream(uri)?.use { out ->
+            val document = android.graphics.pdf.PdfDocument()
+            try {
+                val paint = android.graphics.Paint().apply { textSize = 13f; isAntiAlias = true }
+                exportRows.drop(1).chunked(29).forEachIndexed { index, rows ->
+                    val page = document.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, index + 1).create())
+                    page.canvas.drawText("Shikshavertex · Monthly attendance (IST)", 42f, 54f, paint)
+                    (exportRows.take(1) + rows).forEachIndexed { rowIndex, row ->
+                        row.forEachIndexed { column, value -> page.canvas.drawText(value, 42f + 104f * column, 90f + 22f * rowIndex, paint) }
+                    }
+                    document.finishPage(page)
+                }
+                document.writeTo(out)
+            } finally { document.close() }
+        } }.onFailure { android.widget.Toast.makeText(this, "Could not write the PDF. Try again.", android.widget.Toast.LENGTH_LONG).show() }
+    }
     private val savedReceipts = mutableMapOf<String, JSONObject>()
     private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         val action = pendingPermissions
         val sharingToken = pendingSharingPermission
         pendingPermissions = null; pendingSharingPermission = null
-        if (grants.values.all { it }) {
+        if (LocationAccess.precisePermission(this) && grants.values.all { it }) {
             if (sharingToken == null || TrackingService.status.isCurrent(sharingToken)) action?.invoke()
         } else if (sharingToken != null) {
             TrackingService.status.failed(sharingToken, "Sharing did not start. Allow precise location and notifications, then give consent again when ready.")
             sharingStartToken = null
-        } else showMessage("Permission was not granted. No tracking or check-in has started. Enable precise location and notifications in Android settings as needed.")
+        } else if (dailyScreen?.root?.isAttachedToWindow == true) dailyScreen?.locationPermissionDenied()
+        else showMessage("Permission was not granted. Enable precise location in Android settings, then retry.")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         layout()
+        updates.openNotification(intent)
         if (!AttendanceApplication.configured) {
             if (AttendanceApplication.firebaseConfigured) {
                 heading("Firebase connected — attendance service needed")
@@ -100,27 +152,34 @@ class MainActivity : FragmentActivity() {
         catch (_: Exception) { text("The app configuration is invalid. Ask the administrator for a configured build. No tracking is running."); return }
         lifecycleScope.launch { TrackingService.status.flow.collect {
             trackingLabel?.text = it.forUser(auth.currentUser?.uid.orEmpty()).message
-            dashboardScreen?.updateSharing(it)
         } }
         appAvailable = true
         openAccount()
     }
     override fun onResume() {
         super.onResume()
+        updates.onResume()
+        dailyScreen?.resumeFromWifiSettings()
+        dailyScreen?.refreshGuide()
+        dashboardScreen?.guidedTour?.refresh()
         if (::api.isInitialized) {
-            AttendanceWifi.startObserving(this)
             refreshAccessPolicy()
-            dashboardScreen?.let { resumeReadiness(it) }
         }
+    }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        updates.openNotification(intent)
     }
     override fun onPause() {
         authScreen?.clearPassword()
         policyJob?.cancel()
-        stopReadiness()
+        if (!ceremonyInProgress) dailyScreen?.pauseCapture()
         AttendanceWifi.stopObserving()
         super.onPause()
     }
     override fun onDestroy() {
+        hrWorkspace?.close(); hrWorkspace = null
+        pendingExcel?.file?.delete()
         if (pendingSharingPermission != null || sharingStartJob?.isActive == true) stopDailySharing()
         super.onDestroy()
     }
@@ -144,14 +203,14 @@ class MainActivity : FragmentActivity() {
         buttons.clear(); trackingLabel = null
         val ui = AttendanceUi(this)
         val body = ui.canvas()
-        body.addView(ui.text("SHIKSHAVERTEX", 12f, AttendanceUi.INDIGO, true))
+        body.addView(ui.text("SHIKSHAVERTEX", 12f, AttendanceUi.HEADING, true))
         ui.space(body, 18)
         content = ui.card(body)
         mountWithConnectionBanner(ScrollView(this).apply { isFillViewport = true; fitsSystemWindows = true; addView(body) }, false)
         heading("Employee workspace")
         message = text("").apply { setTextColor(AttendanceUi.RED); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
     }
-    private fun heading(value: String) = AttendanceUi(this).text(value, 24f, AttendanceUi.INDIGO, true).apply { setPadding(0, dp(10), 0, dp(12)); content.addView(this) }
+    private fun heading(value: String) = AttendanceUi(this).text(value, 24f, AttendanceUi.HEADING, true).apply { setPadding(0, dp(10), 0, dp(12)); content.addView(this) }
     private fun text(value: String, size: Float = 15f): TextView = AttendanceUi(this).text(value, size).apply {
         setPadding(0, dp(6), 0, dp(8)); content.addView(this)
     }
@@ -167,8 +226,9 @@ class MainActivity : FragmentActivity() {
         val display = designedNotice
         if (display != null) display(value) else { message.setTextColor(AttendanceUi.GREEN); message.text = value }
     }
-    private fun mountDesigned(view: View, setBusy: (Boolean) -> Unit, displayMessage: (String) -> Unit, displayNotice: (String) -> Unit = displayMessage) {
+    private fun mountDesigned(view: View, setBusy: (Boolean) -> Unit, displayMessage: (String) -> Unit, displayNotice: (String) -> Unit = displayMessage, keepHrWorkspace: Boolean = false) {
         restoreAfterPrompt = false
+        if (!keepHrWorkspace) { hrWorkspace?.close(); hrWorkspace = null }
         if (verificationScreen?.root !== view) { verificationJob?.cancel(); verificationScreen = null }
         if (authScreen?.root !== view) authScreen = null
         buttons.clear(); trackingLabel = null
@@ -196,10 +256,11 @@ class MainActivity : FragmentActivity() {
             accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         host.addView(banner,LinearLayout.LayoutParams(-1,-2))
+        host.addView(updates.view(), LinearLayout.LayoutParams(-1, -2))
         host.addView(view,LinearLayout.LayoutParams(-1,0,1f))
         if(edgeToEdge) ViewCompat.setOnApplyWindowInsetsListener(host) { _,insets ->
             val bars=insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            banner.setPadding(dp(16),dp(12)+bars.top,dp(16),dp(12)); insets
+            banner.setPadding(dp(16),dp(12)+bars.top,dp(16),dp(12)); host.setPadding(bars.left,0,bars.right,bars.bottom); insets
         }
         connectionBanner=banner; setContentView(host)
     }
@@ -214,13 +275,13 @@ class MainActivity : FragmentActivity() {
                     if (restoreAfterPrompt) { restoreAfterPrompt = false; runCatching { renderDashboard() } }
                     showMessage(friendlyError(error))
                 }
-            } finally { if (generation == actionGeneration) { busy = false; buttons.forEach { it.isEnabled = true }; designedBusy?.invoke(false); dashboardScreen?.let { resumeReadiness(it) } } }
+            } finally { if (generation == actionGeneration) { busy = false; buttons.forEach { it.isEnabled = true }; designedBusy?.invoke(false) } }
         }
     }
     private fun showDesignLoading(title: String) {
         val ui = AttendanceUi(this)
         val root = ui.canvas()
-        root.addView(ui.text("SHIKSHAVERTEX", 12f, AttendanceUi.INDIGO, true))
+        root.addView(ui.text("SHIKSHAVERTEX", 12f, AttendanceUi.HEADING, true))
         ui.space(root); ui.section(root, title, "Retrieving your authorized attendance data.")
         ui.space(root)
         val card = ui.card(root)
@@ -323,16 +384,20 @@ class MainActivity : FragmentActivity() {
     private suspend fun establishSession() {
         if (!appAvailable) return
         // reload() updates the profile; force-refresh the signed email_verified claim as well.
-        auth.currentUser?.getIdToken(true)?.await()
         try {
             session = api.json("/session", "POST", JSONObject())
         } catch (error: ApiException) {
+            if (error.status >= 500 && openCachedWorkday()) return
             if (error.code != "HR_APPROVAL_REQUIRED") throw error
             val status = api.json("/registration/status")
             if (!status.optBoolean("approved")) { renderEmployeeApproval(status); return }
             // HR bootstrap/approval changes signed claims, so refresh before use.
             auth.currentUser?.getIdToken(true)?.await()
             session = api.json("/session", "POST", JSONObject())
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            if ((error is java.io.IOException || error is com.google.firebase.FirebaseNetworkException) && openCachedWorkday()) return
+            throw error
         }
         val email = session?.optJSONObject("user")?.optString("email") ?: ""
         getSharedPreferences("browser_binding", MODE_PRIVATE).edit().putString("bound_email", email).apply()
@@ -343,10 +408,13 @@ class MainActivity : FragmentActivity() {
         verificationJob?.cancel(); verificationScreen = null; authScreen = null; dashboardScreen = null; viewerScreen = null
         lateinit var screen: EmployeeApprovalScreen
         screen = EmployeeApprovalScreen(this, auth.currentUser?.email.orEmpty(), status, ApprovalActions(
-            onRequest = { name -> runAction {
+            onRequest = { name, employeeId -> runAction {
                 screen.setOperation(ApprovalOperation.REQUESTING)
                 try {
-                    api.json("/registration/request", "POST", JSONObject().put("fullName", name))
+                    val request = JSONObject().put("fullName", name)
+                    if (status.optBoolean("requireWorkdayProfile")) request.put("employeeId", employeeId).put("photo", approvalPhoto)
+                    api.json("/registration/request", "POST", request)
+                    approvalPhoto = null
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) {
                     if (error is ApiException && error.status == 400) throw error
@@ -375,31 +443,137 @@ class MainActivity : FragmentActivity() {
                 renderEmployeeApproval(latest)
                 if (ApprovalPresentation.state(latest.opt("status") as? String, latest.opt("approved") as? Boolean) == EmployeeApprovalState.APPROVED) establishSession()
             } },
-            onSignOut = { auth.signOut(); session = null; renderLogin() }
+            onSignOut = { approvalPhoto = null; auth.signOut(); session = null; renderLogin() },
+            onPhoto = { approvalPhotoPicker.launch("image/*") }
         ), emailVerified = auth.currentUser?.isEmailVerified == true)
+        approvalScreen = screen
+        if (approvalPhoto != null) screen.setPhotoReady()
         mountDesigned(screen.root, screen::setBusy, screen::showMessage, screen::showNotice)
     }
-    private suspend fun renderDashboard(celebrateEventId: String = "") {
+    private fun openCachedWorkday(): Boolean {
+        val uid = auth.currentUser?.uid ?: return false
+        val store = SecureWorkdayStore(this)
+        val profile = store.get("profile-$uid")?.let(::JSONObject) ?: return false
+        val cached = store.get("today-$uid")?.let(::JSONObject) ?: return false
+        val legacy = store.get("legacy-venue-$uid")?.let { LegacyDailyAttendance(api, uid, JSONObject(it), ::verifyPasskey) }
+        mountWorkday(profile, cached, legacy)
+        return true
+    }
+    private fun canOpenLiveAttendance(employee: JSONObject): Boolean {
+        if (employee.optString("role") != "committee") return false
+        val allowedEmail = employee.optString("email").lowercase(java.util.Locale.ROOT) in setOf(
+            "hr@shikshavertex.in", "hr_abhimanyu@shikshavertex.in", "hr_kowshik@shikshavertex.in", "surya_deekshith@shikshavertex.in")
+        return allowedEmail && employee.optBoolean("canViewLiveAttendance", true)
+    }
+
+    private fun mountWorkday(employee: JSONObject, today: JSONObject, legacy: LegacyDailyAttendance? = null) {
+        dashboardScreen = null; viewerScreen = null
+        val screen = DailyAttendanceScreen(this, api, employee, today,
+            requestLocation = ::requestAttendanceLocation,
+            choosePhoto = { photoPicker.launch("image/*") },
+            export = { month, rows, pdf ->
+                exportRows = rows
+                if (pdf) pdfDownload.launch("attendance-$month.pdf") else csvDownload.launch("attendance-$month.csv")
+            },
+            onSignOut = { WorkdayReminder.cancel(this); signOutAccount() },
+            onReports = if (session != null && canOpenLiveAttendance(employee)) ({
+                runAction { if (legacy == null) openHrWorkspace(employee) else renderDashboard(legacyControls = true) }
+            }) else null,
+            hrGuideAvailable = canOpenLiveAttendance(employee),
+            verifyCheckIn = { request, network ->
+                val options = api.workday("/passkey/options", "POST", request, network)
+                completePasskey(options)
+            },
+            setUpPasskey = ::enrollPasskey,
+            legacy = legacy)
+        dailyScreen = screen
+        mountDesigned(screen.root, {}, { message -> if (message.isNotBlank()) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show() })
+    }
+    private suspend fun renderWorkday(employee: JSONObject) {
+        val store = SecureWorkdayStore(this)
+        val uid = employee.getString("uid")
+        try {
+            api.workday("/phone", "POST", JSONObject())
+            val today = api.workday("/today").put("receivedAt", System.currentTimeMillis())
+            store.put("profile-$uid", employee.toString())
+            store.put("today-$uid", today.toString())
+            store.put("legacy-venue-$uid", null)
+            if (today.optJSONObject("record")?.opt("checkIn") is String) {
+                getSharedPreferences("workday_settings", MODE_PRIVATE).edit().putString("marked_date", today.getString("date")).apply()
+            }
+            mountWorkday(employee, today)
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            if ((error is java.io.IOException || error is com.google.firebase.FirebaseNetworkException || error is ApiException && error.status >= 500) && openCachedWorkday()) return
+            throw error
+        }
+    }
+    private fun openHrWorkspace(employee: JSONObject) {
+        if (hrWorkspace != null) return
+        check(canOpenLiveAttendance(employee)) { "Live attendance access is required." }
+        dailyScreen = null; dashboardScreen = null; viewerScreen = null
+        val workspace = HrWorkspace(this, api, employee.getString("uid"),
+            chooseFile = { intent, callback ->
+                hrFileCallback?.onReceiveValue(null)
+                hrFileCallback = callback
+                try { hrFile.launch(intent); true }
+                catch (_: android.content.ActivityNotFoundException) { hrFileCallback = null; false }
+            },
+            saveExport = ::saveExcel,
+            personal = { runAction { renderWorkday(employee) } },
+            signOut = ::signOutAccount)
+        hrWorkspace = workspace
+        val ui = AttendanceUi(this)
+        val body = ui.column().apply { setBackgroundColor(AttendanceUi.CANVAS) }
+        val host = android.widget.FrameLayout(this).apply { addView(body, android.widget.FrameLayout.LayoutParams(-1, -1)) }
+        val guide = GuidedTour(this, api, employee.getString("uid"), host, findAnchor = { null }, navigate = {},
+            wifiRequired = { false }, hasReceipt = { false }, canStart = { false }, role = "hr", showDock = false, standalone = true)
+        ui.button(body, "Replay HR tour") { guide.open(replay = true) }
+        body.addView(workspace.view, LinearLayout.LayoutParams(-1, 0, 1f))
+        mountDesigned(host, {}, { value ->
+            if (value.isNotBlank()) android.widget.Toast.makeText(this, value, android.widget.Toast.LENGTH_LONG).show()
+        }, keepHrWorkspace = true)
+    }
+
+    private suspend fun renderDashboard(celebrateEventId: String = "", legacyControls: Boolean = false) {
         if (!appAvailable) return
         val employee = session?.optJSONObject("user") ?: return
         if (dashboardScreen == null && viewerScreen == null) showDesignLoading(if (employee.optString("role") == "attendance-viewer") "Loading attendance records" else "Loading my attendance")
         if (employee.optString("role") == "attendance-viewer") { renderAttendanceReport(); return }
+        if (session?.optJSONObject("venue")?.optBoolean("workdayAttendance") == true) {
+            if (canOpenLiveAttendance(employee)) openHrWorkspace(employee) else renderWorkday(employee)
+            return
+        }
+        if (!canOpenLiveAttendance(employee) || !legacyControls && celebrateEventId.isBlank()) {
+            val venue = session?.optJSONObject("venue") ?: error("Office location settings are unavailable.")
+            val uid = employee.getString("uid")
+            val legacy = LegacyDailyAttendance(api, uid, venue, ::verifyPasskey)
+            val today = legacy.today()
+            SecureWorkdayStore(this).apply {
+                put("profile-$uid", employee.toString())
+                put("today-$uid", today.toString())
+                put("legacy-venue-$uid", venue.toString())
+            }
+            mountWorkday(employee, today, legacy)
+            return
+        }
         val eventResponse = api.array("/events")
         val biometric = api.json("/biometrics")
-        val history = api.json("/attendance-summary").optJSONArray("logs")
+        val history = api.json("/attendance-summary").getJSONArray("logs")
         registeredPasskey = biometric.optBoolean("registered")
         biometricConfigured = biometric.optBoolean("configured")
         val allEvents = (0 until eventResponse.length()).map { eventResponse.getJSONObject(it) }
         val today = allEvents.filter { it.optString("date") == Workday.date() }
         val uid = employee.optString("uid")
-        if (history != null) for (i in 0 until history.length()) {
-            val record = history.getJSONObject(i)
-            if (record.optString("uid") == uid) savedReceipts["$uid:${record.optString("eventId")}"] = record
-        }
+        val currentReceipts = (0 until history.length()).map(history::getJSONObject)
+            .filter { it.optString("uid") == uid }
+        savedReceipts.keys.removeAll { it.startsWith("$uid:") }
+        for (record in currentReceipts) savedReceipts["$uid:${record.optString("eventId")}"] = record
         val receipts = savedReceipts.values.filter { it.optString("uid") == uid }.map { record ->
             ReceiptRecord(uid, record.optString("eventId"), record.optString("timestamp"), record.optString("attendanceMode", "legacy"),
                 record.optJSONObject("verification")?.optString("method") == "passkey-user-verification",
-                officeConnectionObserved(record), record.opt("locationVerified") == true)
+                officeConnectionObserved(record), record.opt("locationVerified") == true, record.opt("departureTime") as? String ?: "", record.opt("halfDayLeave") as? String ?: "",
+                record.opt("fullName") as? String ?: "", record.opt("signedInAt") as? String ?: "")
         }
         val todayReceipts = EmployeePresentation.receipts(uid, today.map { it.optString("id") }.toSet(), receipts)
         val sessions = today.filter { it.optBoolean("checkInOpen") || todayReceipts.containsKey(it.optString("id")) }
@@ -417,37 +591,38 @@ class MainActivity : FragmentActivity() {
     }
     private suspend fun refreshDashboard() {
         preferredAttendanceSession = dashboardScreen?.currentSessionId() ?: preferredAttendanceSession
-        try { renderDashboard() }
+        try { renderDashboard(legacyControls = true) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) { dashboardScreen?.invalidateCheckIn(); throw error }
     }
     private fun mountDashboard(model: EmployeeDashboardModel) {
-        stopReadiness()
         lastDashboardModel = model
         val screen = EmployeeDashboardScreen(this, model, EmployeeDashboardActions(
             onRefresh = { runAction { refreshDashboard() } },
-            onEnroll = { runAction { enrollPasskey(); renderDashboard(); showNotice("Phone passkey enrolled.") } },
+            onEnroll = { runAction { enrollPasskey(); renderDashboard(legacyControls = true); showNotice("Phone passkey enrolled.") } },
             onSubmit = { eventId, consent -> submitAttendance(eventId, consent) },
-            onViewAttendance = { runAction { renderAttendanceReport() } },
+            onViewAttendance = { openEveryoneAttendance { runAction { renderDashboard(legacyControls = true) } } },
             onHrControls = { runAction { renderHrControls() } },
-            onStartSharing = { consent -> startDailySharing(consent) },
+            onStartSharing = { showNotice("Location is checked only when marking attendance.") },
             onStopSharing = { stopDailySharing() },
             onMovementReport = { runAction { renderMovementReport() } },
             onSignOut = { signOutAccount() },
             onMaps = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://maps.app.goo.gl/1t5uN5hefMxJEWKdA"))) },
-            onCheckReadiness = { screen ->
-                if(!busy && pendingPermissions==null) requestPermissionsThen(false) {
-                    if(dashboardScreen===screen && screen.root.isAttachedToWindow) { stopReadiness(); screen.enableReadiness(); startReadiness(screen) }
-                }
-            },
-            onReadinessVisibility = { screen, visible ->
-                if(visible && dashboardScreen===screen) resumeReadiness(screen)
-                else if(!visible && readinessScreen===screen) stopReadiness()
-            }
+            onCheckReadiness = { screen -> screen.showNotice("Location and office Wi-Fi are checked when you mark attendance.") },
+            onReadinessVisibility = { _, _ -> }
+
         ))
         dashboardScreen = screen; viewerScreen = null
-        if (LocationAccess.precisePermission(this)) screen.enableReadiness()
-        mountDesigned(screen.root, screen::setBusy, screen::showMessage, screen::showNotice)
+        val host = android.widget.FrameLayout(this)
+        val content = AttendanceUi(this).column()
+        host.addView(content, android.widget.FrameLayout.LayoutParams(-1, -1))
+        content.addView(screen.root, LinearLayout.LayoutParams(-1, 0, 1f))
+        val tour = GuidedTour(this, api, model.employeeUid, host, screen::tourAnchor, navigate = {},
+            wifiRequired = { true }, hasReceipt = { model.receipts.isNotEmpty() }, canStart = { true },
+            workday = false, role = if (model.isHr) "hr" else "employee")
+        screen.guidedTour = tour
+        content.addView(tour.dock, LinearLayout.LayoutParams(-1, -2))
+        mountDesigned(host, screen::setBusy, screen::showMessage, screen::showNotice)
     }
     private fun officeConnectionObserved(record: JSONObject): Boolean = record.optJSONObject("wifi")?.let {
         it.optString("ssid") == WifiRule.REQUIRED_SSID && it.optString("verification") in setOf("native-client-observation", "native-observation-and-request-ip")
@@ -462,59 +637,7 @@ class MainActivity : FragmentActivity() {
     private fun locationDecision(point: android.location.Location): VenueGate.Decision {
         @Suppress("DEPRECATION") val mocked = point.isFromMockProvider
         val age = (android.os.SystemClock.elapsedRealtimeNanos()-point.elapsedRealtimeNanos)/1000000
-        return VenueGate.evaluate(VenueGate.Fix(point.latitude,point.longitude,point.accuracy.toDouble(),point.time,age,mocked),attendanceVenue())
-    }
-    private fun stopReadiness() {
-        readinessJob?.cancel(); readinessJob=null
-        readinessScreen?.resetReadiness(); readinessScreen=null
-    }
-    private fun resumeReadiness(screen: EmployeeDashboardScreen) {
-        if (dashboardScreen !== screen) return
-        if (!LocationAccess.precisePermission(this)) {
-            stopReadiness(); screen.requireLocationPermission(); return
-        }
-        screen.enableReadiness()
-        startReadiness(screen)
-    }
-    private fun startReadiness(screen: EmployeeDashboardScreen) {
-        if(!screen.readinessEnabled || dashboardScreen!==screen || !OfficeReadinessPolicy.canMonitor(
-                LocationAccess.precisePermission(this), screen.root.isAttachedToWindow,
-                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED), screen.employeeUid == auth.currentUser?.uid)) return
-        if(readinessJob?.isActive == true) return
-        readinessScreen=screen
-        readinessJob=lifecycleScope.launch {
-            kotlinx.coroutines.coroutineScope {
-                fun visible() = dashboardScreen===screen && OfficeReadinessPolicy.canMonitor(
-                    LocationAccess.precisePermission(this@MainActivity), screen.root.isAttachedToWindow,
-                    lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED), screen.employeeUid==auth.currentUser?.uid)
-                launch {
-                    while(visible()) {
-                        if(!busy) {
-                            AttendanceWifi.startObserving(this@MainActivity)
-                            val connection = try { Result.success(AttendanceWifi.awaitConnected(this@MainActivity)) }
-                                catch (cancelled: CancellationException) { throw cancelled }
-                                catch (error: Exception) { Result.failure(error) }
-                            screen.updateConnection(ReadinessSignal(if(connection.isSuccess) ReadinessState.READY else ReadinessState.UNKNOWN,
-                                if(connection.isSuccess) "Connected" else connection.exceptionOrNull()?.message ?: "Connection unavailable", System.currentTimeMillis()))
-                        }
-                        kotlinx.coroutines.delay(2000)
-                    }
-                }
-                while(visible()) {
-                    if(!busy) {
-                        screen.checkingGps()
-                        try {
-                            val point=LocationAccess.current(this@MainActivity)
-                            if(!visible()) break
-                            val decision=locationDecision(point)
-                            screen.updateGps(ReadinessSignal(if(decision.allowed) ReadinessState.READY else if(decision.outside) ReadinessState.FAILED else ReadinessState.UNKNOWN,decision.reason,point.time))
-                        } catch(cancelled: CancellationException) { throw cancelled }
-                        catch(error: Exception) { if(visible()) screen.updateGps(ReadinessSignal(detail=error.message ?: "Location unavailable")) }
-                    }
-                    kotlinx.coroutines.delay(5000)
-                }
-            }
-        }
+        return VenueGate.evaluateAttendance(VenueGate.Fix(point.latitude,point.longitude,point.accuracy.toDouble(),point.time,age,mocked),attendanceVenue())
     }
     private class CheckInFailure(val feedback: AttendanceFailure): Exception(feedback.primary)
     private fun submitAttendance(eventId: String, consent: Boolean) {
@@ -523,7 +646,7 @@ class MainActivity : FragmentActivity() {
         val expectedUid=auth.currentUser?.uid ?: return
         val screen=dashboardScreen ?: return
         val submit: () -> Unit = { runAction {
-            stopReadiness(); screen.clearVerification()
+            screen.clearVerification()
             var started=0L; var submitted=false
             var gpsDetail="Not checked"; var connectionDetail="Not checked"
             suspend fun transition() {
@@ -531,13 +654,11 @@ class MainActivity : FragmentActivity() {
                     android.os.SystemClock.elapsedRealtime()-started,android.animation.ValueAnimator.areAnimatorsEnabled()))
             }
             try {
-                val proof = verifyPasskey(eventId) {
-                    started=android.os.SystemClock.elapsedRealtime()
-                    screen.showVerifyingOffice()
-                }
+                started=android.os.SystemClock.elapsedRealtime()
+                screen.showVerifyingOffice()
                 AttendanceWifi.startObserving(this@MainActivity)
                 connectionDetail="Refreshing the current office connection…"
-                val location = try { LocationAccess.current(this@MainActivity) }
+                val location = try { LocationAccess.current(this@MainActivity, reportMock = true, gpsOnly = true, maxAccuracyMeters = VenueGate.ATTENDANCE_RADIUS_METERS) }
                 catch(cancelled: CancellationException) { throw cancelled }
                 catch(error: Exception) { throw CheckInFailure(AttendanceFailure(AttendanceFailureKind.LOCATION_UNAVAILABLE,
                     error.message ?: "Fresh precise location unavailable",connectionDetail,"Enable precise location, move inside the office and retry. No check-in was submitted.")) }
@@ -554,7 +675,13 @@ class MainActivity : FragmentActivity() {
                     gpsDetail,connectionDetail,"Move inside the office and obtain a fresh, accurate reading before retrying."))
                 if(connection.isFailure) throw CheckInFailure(AttendanceFailure(AttendanceFailureKind.CONNECTION,gpsDetail,connectionDetail,"Connect this phone to Shikshavertex_5G in Android network settings, then retry."))
                 check(auth.currentUser?.uid==expectedUid) { "Your account changed. Sign in and refresh attendance." }
-                val body = JSONObject().put("eventId", eventId).put("biometricProof", proof).put("location",LocationAccess.point(location))
+                val proof = verifyPasskey(eventId)
+                val fresh = LocationAccess.current(this@MainActivity, reportMock = true, gpsOnly = true, maxAccuracyMeters = VenueGate.ATTENDANCE_RADIUS_METERS)
+                val freshDecision = locationDecision(fresh)
+                if (!freshDecision.allowed) throw CheckInFailure(AttendanceFailure(
+                    if (freshDecision.outside) AttendanceFailureKind.OUTSIDE else AttendanceFailureKind.LOCATION_UNAVAILABLE,
+                    freshDecision.reason, connectionDetail, "Move inside the office and retry."))
+                val body = JSONObject().put("eventId", eventId).put("biometricProof", proof).put("location",LocationAccess.point(fresh))
                 submitted=true
                 val response = api.json("/attendance", "POST", body)
                 val record = response.getJSONObject("attendance")
@@ -563,7 +690,7 @@ class MainActivity : FragmentActivity() {
                 savedReceipts["$expectedUid:$eventId"] = record
                 preferredAttendanceSession = eventId
                 transition()
-                try { renderDashboard(if(response.opt("alreadyMarked")==false) eventId else "") }
+                try { renderDashboard(if(response.opt("alreadyMarked")==false) eventId else "", legacyControls = true) }
                 catch(cancelled: CancellationException) { throw cancelled }
                 catch(_: Exception) { showRecordedReceipt(record,eventId,response.opt("alreadyMarked")==false) }
             } catch(cancelled: CancellationException) { throw cancelled }
@@ -580,7 +707,7 @@ class MainActivity : FragmentActivity() {
                 } else throw error // A cancelled phone prompt never claims an outside-office failure.
             }
         } }
-        requestPermissionsThen(false, submit)
+        requestAttendanceLocation(submit)
     }
     private fun showRecordedReceipt(record: JSONObject, eventId: String, celebrate: Boolean = false) {
         check(record.optString("uid") == auth.currentUser?.uid) { "Refresh attendance to load your own receipt." }
@@ -588,7 +715,8 @@ class MainActivity : FragmentActivity() {
         if (model != null && model.employeeUid == record.optString("uid") && model.events.any { it.id == eventId }) {
             val receipt = DashboardReceipt(record.optString("timestamp"), record.optString("attendanceMode", "legacy"),
                 phoneVerified = record.optJSONObject("verification")?.optString("method") == "passkey-user-verification",
-                venueWifiObserved = officeConnectionObserved(record), venueLocationVerified = record.opt("locationVerified")==true)
+                venueWifiObserved = officeConnectionObserved(record), venueLocationVerified = record.opt("locationVerified")==true,
+                fullName = record.opt("fullName") as? String ?: "", signedInAt = record.opt("signedInAt") as? String ?: "")
             mountDashboard(model.copy(receipts = model.receipts + (eventId to receipt), preferredSessionId = eventId,
                 refreshRequired = true, trackingStatus = TrackingService.status.current.message, sharingSnapshot = TrackingService.status.current,
                 celebrateEventId = if(celebrate) eventId else ""))
@@ -602,61 +730,6 @@ class MainActivity : FragmentActivity() {
         text("Your check-in succeeded. The dashboard could not refresh; retry when connected.")
         button("Refresh attendance") { runAction { renderDashboard() } }
     }
-    private fun startDailySharing(consent: Boolean) {
-        if (!consent) { showMessage("Read and agree to workday location sharing first."); return }
-        if (!Workday.contains()) { showMessage("Sharing can start only from 10:30 AM to 8:30 PM, India time."); return }
-        if (busy || !appAvailable || pendingPermissions != null) { showMessage("Finish the current request before starting location sharing."); return }
-        val user = auth.currentUser
-        if (user?.isEmailVerified != true) { showMessage("Sign in and verify your email before starting sharing."); return }
-        val date = Workday.date()
-        val token = TrackingService.status.begin(user.uid, date)
-        if (token == null) { showMessage("A sharing operation is already running or its stop still needs confirmation."); return }
-        sharingStartToken = token; pendingSharingPermission = token
-        try {
-            requestPermissionsThen(true) {
-                if (TrackingService.status.isCurrent(token)) sharingStartJob = lifecycleScope.launch {
-                    try {
-                        awaitSharingStartReady(token, user.uid, date)
-                        TrackingService.status.starting(token, "Saving today's explicit location-sharing consent.")
-                        val response = api.json("/tracking/start", "POST", JSONObject().put("consent", true))
-                        val saved = response.optJSONObject("session")
-                        check(response.opt("withinWindow") == true && saved != null && saved.optString("date") == date && saved.has("stoppedAt") && saved.isNull("stoppedAt")) {
-                            "Today's location-sharing consent was not confirmed."
-                        }
-                        awaitSharingStartReady(token, user.uid, date)
-                        TrackingService.status.starting(token, "Consent confirmed. Starting the visible location service.")
-                        ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, TrackingService::class.java)
-                            .setAction(TrackingService.ACTION_START).putExtra(TrackingService.EXTRA_RUN_TOKEN, token))
-                    } catch (cancelled: CancellationException) { throw cancelled }
-                    catch (error: Exception) {
-                        if (TrackingService.status.isCurrent(token)) {
-                            val stop = TrackingService.stopOnPhone(this@MainActivity, "Sharing did not start. ${friendlyError(error)}", true)
-                            TrackingService.confirmServerStop(this@MainActivity, stop, sharingStartJob)
-                        }
-                    } finally {
-                        if (sharingStartToken == token) { sharingStartToken = null; sharingStartJob = null }
-                    }
-                }
-            }
-        } catch (error: Exception) {
-            pendingSharingPermission = null; sharingStartToken = null
-            TrackingService.status.failed(token, "Sharing did not start. ${friendlyError(error)}")
-        }
-    }
-    private suspend fun awaitSharingStartReady(token: Long, uid: String, date: String) {
-        val ready = kotlinx.coroutines.withTimeoutOrNull(30000) {
-            while (true) {
-                check(TrackingService.status.isCurrent(token)) { "The location-sharing start was cancelled." }
-                check(auth.currentUser?.uid == uid && auth.currentUser?.isEmailVerified == true) { "Your sign-in changed. Give consent again after signing in." }
-                check(Workday.contains() && Workday.date() == date) { "The location-sharing window ended. Give consent again during the next workday." }
-                if (appAvailable && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) break
-                kotlinx.coroutines.delay(100)
-            }
-            true
-        }
-        check(ready == true) { "Return to the app and allow venue access before starting location sharing." }
-        check(TrackingService.permissionsReady(this)) { "Allow precise location and notifications, including the sharing notification channel, before starting." }
-    }
     private fun stopDailySharing(): Job? {
         val starting = sharingStartJob
         sharingStartJob = null; sharingStartToken = null
@@ -666,9 +739,11 @@ class MainActivity : FragmentActivity() {
         return TrackingService.confirmServerStop(this, token, starting)
     }
     private fun signOutAccount() { runAction {
-        if (session?.optJSONObject("user")?.optString("role") != "attendance-viewer" || TrackingService.status.current.collecting)
+        if (TrackingService.status.current.collecting) {
             stopDailySharing()?.join()
-        auth.signOut(); session = null; savedReceipts.clear(); lastDashboardModel = null; preferredAttendanceSession = ""; renderLogin()
+        }
+        auth.currentUser?.uid?.let { SecureWorkdayStore(this).put("pending-$it", null); PendingWorkdaySync.cancel(this, it) }
+        auth.signOut(); session = null; dailyScreen = null; savedReceipts.clear(); lastDashboardModel = null; preferredAttendanceSession = ""; renderLogin()
     } }
     private suspend fun renderHrControls() {
         if (!appAvailable || session?.optJSONObject("user")?.optString("role") != "committee") return
@@ -711,7 +786,7 @@ class MainActivity : FragmentActivity() {
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) { screen.markUnavailable(); throw error }
             } },
-            onBack = { runAction { renderDashboard() } }, onViewAttendance = { runAction { renderAttendanceReport() } }
+            onBack = { runAction { renderDashboard() } }, onViewAttendance = { openEveryoneAttendance { runAction { renderHrControls() } } }
         ))
         dashboardScreen = null; viewerScreen = null
         mountDesigned(screen.root, screen::setBusy, screen::showMessage, screen::showNotice)
@@ -728,14 +803,31 @@ class MainActivity : FragmentActivity() {
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { showNotice("$savedMessage The change succeeded, but current HR data could not refresh. Use Refresh HR controls to continue.") }
     }
-    private suspend fun renderAttendanceReport(date: String = Workday.date(), eventId: String = "") {
+    private fun saveExcel(download: ApiClient.ExcelDownload) {
+        if (pendingExcel != null) { download.file.delete(); return }
+        pendingExcel = download
+        try { hrExcel.launch(download.filename) }
+        catch (error: Exception) { pendingExcel = null; download.file.delete(); throw error }
+    }
+
+    private fun openEveryoneAttendance(onBack: () -> Unit) {
+        if (busy || session?.optJSONObject("user")?.let(::canOpenLiveAttendance) != true) return
+        val history = AttendanceHistory(api, cacheDir)
+        val screen = AttendanceHistoryScreen(this, history, onBack,
+            onDailyReport = { date -> runAction { renderAttendanceReport(date, onBack = { openEveryoneAttendance(onBack) }) } },
+            onDownload = { runAction { saveExcel(history.excel()) } })
+        dashboardScreen = null; viewerScreen = null; dailyScreen = null
+        mountDesigned(screen.root, screen::setBusy, screen::showMessage)
+    }
+
+    private suspend fun renderAttendanceReport(date: String = Workday.date(), eventId: String = "", onBack: (() -> Unit)? = null) {
         val filters = viewerScreen?.currentFilters() ?: ViewerFilters()
         val report = api.json("/attendance-report?date=${Uri.encode(date)}${if (eventId.isNotBlank()) "&eventId=${Uri.encode(eventId)}" else ""}")
         ViewerReportValidator.validate(report, date, eventId)
         if (!appAvailable) return
         val screen = AttendanceViewerScreen(this, report, date, eventId, AttendanceViewerActions(
-            onLoad = { day, event -> runAction { renderAttendanceReport(day, event) } },
-            onBack = { if (session?.optJSONObject("user")?.optString("role") == "attendance-viewer") finish() else runAction { renderDashboard() } },
+            onLoad = { day, event -> runAction { renderAttendanceReport(day, event, onBack) } },
+            onBack = onBack ?: { if (session?.optJSONObject("user")?.optString("role") == "attendance-viewer") finish() else runAction { renderDashboard() } },
             onSignOut = { signOutAccount() }
         ), filters)
         viewerScreen = screen; dashboardScreen = null
@@ -754,8 +846,11 @@ class MainActivity : FragmentActivity() {
         try { awaitVenueAfterSystemPrompt() } finally { ceremonyInProgress = false }
         api.json("/biometrics/registration/verify", "POST", JSONObject().put("challengeId", options.getString("challengeId")).put("response", JSONObject(response.registrationResponseJson)))
     }
-    private suspend fun verifyPasskey(eventId: String, onPromptComplete: () -> Unit = {}): String {
-        val options = api.json("/biometrics/authentication/options", "POST", JSONObject().put("eventId", eventId))
+    private suspend fun verifyPasskey(eventId: String): String =
+        completePasskey(api.json("/biometrics/authentication/options", "POST", JSONObject().put("eventId", eventId)))
+
+    private suspend fun completePasskey(options: JSONObject): String {
+        confirmAttendanceFingerprint(this)
         restoreAfterPrompt = dashboardScreen != null
         ceremonyInProgress = true
         val result = try {
@@ -764,7 +859,6 @@ class MainActivity : FragmentActivity() {
         } catch (error: Exception) { ceremonyInProgress = false; throw error }
         try { awaitVenueAfterSystemPrompt() } finally { ceremonyInProgress = false }
         val credential = result.credential as? PublicKeyCredential ?: throw IllegalStateException("A phone passkey is required.")
-        onPromptComplete()
         val verified = api.json("/biometrics/authentication/verify", "POST", JSONObject().put("challengeId", options.getString("challengeId")).put("response", JSONObject(credential.authenticationResponseJson)))
         return verified.getString("proof")
     }
@@ -774,12 +868,17 @@ class MainActivity : FragmentActivity() {
             while (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) kotlinx.coroutines.delay(100)
         }
     }
-    private fun requestPermissionsThen(tracking: Boolean, action: () -> Unit) {
-        val needed = mutableListOf<String>()
-        if (!LocationAccess.precisePermission(this)) needed.addAll(listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-        if (tracking && Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) needed.add(Manifest.permission.POST_NOTIFICATIONS)
-        if (needed.isEmpty()) { pendingSharingPermission = null; action() }
-        else { pendingPermissions = action; permissionRequest.launch(needed.toTypedArray()) }
+    private fun requestAttendanceLocation(action: () -> Unit) {
+        if (LocationAccess.precisePermission(this)) { action(); return }
+        AlertDialog.Builder(this)
+            .setTitle("Allow precise location for attendance")
+            .setMessage("Shikshavertex Attendance uses your precise location when you mark attendance to check whether you’re at the office.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Continue") { _, _ ->
+                pendingSharingPermission = null
+                pendingPermissions = action
+                permissionRequest.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            }.show()
     }
     private suspend fun renderMovementReport(date: String = Workday.date()) {
         val uid = auth.currentUser?.uid ?: error("Sign in before opening movement history.")

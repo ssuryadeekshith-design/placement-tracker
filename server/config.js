@@ -53,14 +53,15 @@ function loadConfig(env = process.env) {
         if (!normalized) throw new Error('Invalid WIFI_ATTENDANCE_ALLOWED_IPS');
         return normalized;
     });
-    const bootstrapHrEmail = (env.HR_ADMIN_EMAIL ?? 'hr@shikshavertex.in,hr_abhimanyu@shikshavertex.in,hr_kowshik@shikshavertex.in').trim().toLowerCase();
+    const bootstrapHrEmail = (env.HR_ADMIN_EMAIL ?? 'hr@shikshavertex.in').trim().toLowerCase();
     if (bootstrapHrEmail && !/^[^\s/@]+@shikshavertex\.in$/.test(bootstrapHrEmail)) throw new Error('Invalid HR_ADMIN_EMAIL');
     // Additional administrator explicitly authorized by the application owner.
     // These mailboxes get the same role, after verified ownership, once per UID.
-    const additionalHrAdminEmails = (env.HR_ADDITIONAL_ADMIN_EMAILS ?? 'hr_kowshik@shikshavertex.in,hr@shikshavertex.in,hr_abhimanyu@shikshavertex.in').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
+    const additionalHrAdminEmails = (env.HR_ADDITIONAL_ADMIN_EMAILS ?? 'hr_kowshik@shikshavertex.in,hr@shikshavertex.in,hr_abhimanyu@shikshavertex.in,surya_deekshith@shikshavertex.in').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
     if (additionalHrAdminEmails.some(value => !/^[^\s/@]+@shikshavertex\.in$/.test(value))) throw new Error('Invalid HR_ADDITIONAL_ADMIN_EMAILS');
     return {
         production,
+        workdayAttendance: env.WORKDAY_ATTENDANCE_ENABLED !== 'false',
         deploymentCommit: /^[0-9a-f]{7,40}$/i.test(env.RENDER_GIT_COMMIT || '') ? env.RENDER_GIT_COMMIT : null,
         attendanceViewerEmails: [...new Set(attendanceViewerEmails)],
         bootstrapHrEmail,

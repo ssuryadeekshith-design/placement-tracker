@@ -81,7 +81,7 @@ test('device cookie parser accepts only a complete valid signed token and reject
 });
 
 test('attendance viewers are exactly owner-configured verified work mailboxes and can be disabled', () => {
-  assert.deepEqual(loadConfig({}).attendanceViewerEmails, ['hr@shikshavertex.in', 'surya_deekshith@shikshavertex.in', 'hr_pallavi@shikshavertex.in']);
+  assert.deepEqual(loadConfig({}).attendanceViewerEmails, ['hr@shikshavertex.in', 'surya_deekshith@shikshavertex.in', 'hr_pallavi@shikshavertex.in', 'hr_abhimanyu@shikshavertex.in', 'hr_kowshik@shikshavertex.in']);
   assert.deepEqual(loadConfig({ ATTENDANCE_VIEWER_EMAILS: '' }).attendanceViewerEmails, []);
   assert.throws(() => loadConfig({ ATTENDANCE_VIEWER_EMAILS: 'someone@example.com' }), /ATTENDANCE_VIEWER_EMAILS/);
 });

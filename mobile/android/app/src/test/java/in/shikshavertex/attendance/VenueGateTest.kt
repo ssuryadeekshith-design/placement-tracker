@@ -29,4 +29,13 @@ class VenueGateTest {
         assertFalse(VenueGate.evaluate(fix(capturedAt = now - 16000, age = 16000), venue, now).allowed)
         assertTrue(VenueGate.evaluate(fix(), venue, now).allowed)
     }
+
+    @Test fun attendanceCapsOldOfficeRadiiAndRequiresAccuracyWithinTheBoundary() {
+        assertTrue(VenueGate.evaluateAttendance(fix(latitude = venue.latitude + .00009), venue, now).allowed)
+        assertTrue(VenueGate.evaluateAttendance(fix(accuracy = 20.0), venue, now).allowed)
+        assertFalse(VenueGate.evaluateAttendance(fix(accuracy = 20.01), venue, now).allowed)
+        assertFalse(VenueGate.evaluateAttendance(fix(latitude = venue.latitude + .00015), venue, now).allowed)
+        assertTrue(VenueGate.evaluateAttendance(fix(latitude = venue.latitude + .00025), venue, now).outside)
+        assertFalse(VenueGate.evaluateAttendance(fix(accuracy = 15.0), venue.copy(radiusMeters = 10.0), now).allowed)
+    }
 }

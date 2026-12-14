@@ -11,7 +11,7 @@ class AttendanceFeedbackPanel(context: Context, parent: LinearLayout, retry: () 
     private val ui = AttendanceUi(context)
     val root = ui.column().apply { visibility = View.GONE; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
     private val icon = AttendanceOutcomeView(context)
-    private val title = ui.text("", 20f, AttendanceUi.INDIGO, true).apply { gravity = android.view.Gravity.CENTER }
+    private val title = ui.text("", 20f, AttendanceUi.HEADING, true).apply { gravity = android.view.Gravity.CENTER }
     private val detail = ui.text("", 13f, AttendanceUi.MUTED).apply { gravity = android.view.Gravity.CENTER }
     private val diagnostics = ui.column().apply { background = ui.rounded(AttendanceUi.CANVAS); setPadding(ui.dp(12),ui.dp(12),ui.dp(12),ui.dp(12)) }
     private val gps = ui.text("", 13f)
@@ -26,7 +26,7 @@ class AttendanceFeedbackPanel(context: Context, parent: LinearLayout, retry: () 
     }
     fun verifying() {
         root.visibility=View.VISIBLE; title.text="Verifying Office Location…"
-        title.setTextColor(AttendanceUi.BLUE); detail.text="Checking a fresh venue position and the office connection. No attendance is confirmed yet."
+        title.setTextColor(AttendanceUi.ACCENT); detail.text="Checking a fresh venue position and the office connection. No attendance is confirmed yet."
         diagnostics.visibility=View.GONE; retryButton.visibility=View.GONE
         icon.show(AttendanceOutcome.VERIFYING,true)
     }
@@ -43,6 +43,10 @@ class AttendanceFeedbackPanel(context: Context, parent: LinearLayout, retry: () 
         val verified=AttendanceFeedback.officeVerified(value)
         detail.text="Checked in at $time\n${if(verified) "Verified at Office" else "Office presence is not fully verified in this saved record."}\nYour first check-in timestamp is locked in. Checking again preserves this original time."
         if (value.venueWifiObserved) detail.append("\nOffice connection was observed at check-in. The live readiness card shows the connection now.")
+        if (value.fullName.isNotBlank()) detail.append("\nEmployee: ${value.fullName}")
+        if (value.signedInAt.isNotBlank()) detail.append("\nSigned in: ${ViewerPresentation.signInTime(value.signedInAt)}")
+        if (value.departureTime.isNotBlank()) detail.append("\nHR recorded departure: ${ViewerPresentation.checkInTime(value.departureTime)}")
+        if (value.halfDayLeave.isNotBlank()) detail.append("\nHR half-day leave: ${value.halfDayLeave}")
         diagnostics.visibility=View.GONE; retryButton.visibility=View.GONE
         icon.show(AttendanceOutcome.SUCCESS,celebrate)
     }
