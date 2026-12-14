@@ -80,8 +80,9 @@ class HrWorkspace(
                     ?: error("Sign in to continue.")
                 when (request.optString("action")) {
                     "token" -> result.put("value", user.getIdToken(false).await().token ?: error("The account session expired."))
-                    "export" -> {
-                        val file = api.excel(request.getString("path"))
+                    "export", "historyExport" -> {
+                        val file = if (request.optString("action") == "historyExport") api.attendanceHistoryExcel()
+                            else api.excel(request.getString("path"))
                         if (!closed && view.url == address && FirebaseAuth.getInstance().currentUser?.uid == uid) saveExport(file)
                         else file.file.delete()
                     }

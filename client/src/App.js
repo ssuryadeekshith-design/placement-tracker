@@ -1,4 +1,5 @@
 import HrAttendance from './HrAttendance';
+import HrAttendanceHistory from './HrAttendanceHistory';
 import { hrNative, isAndroidHr } from './hrNative';
 import WorkdayAttendance from './WorkdayAttendance';
 import WorkdayAdmin from './WorkdayAdmin';
@@ -285,7 +286,10 @@ function AccountApp() {
                 <details className="hr-panel hr-import"><summary>My attendance</summary><WorkdayAttendance user={session.user} onRecorded={accountsChanged} /></details>
               </HrAttendance>
               : <div className={`workspace-layout${personalWorkday ? ' workday-personal' : ''}`}>{!personalWorkday && <WorkspaceNavigation user={session.user} committee={committee} workday={workday} />}<div className="workspace-content">
-                {(session.user.role === 'attendance-viewer' || committee) && <div id="all-attendance" className="workspace-section"><AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit={committee} onRecordDeleted={removeRecord} /></div>}
+                {(session.user.role === 'attendance-viewer' || committee) && <div id="all-attendance" className="workspace-section">
+                  {session.user.canViewLiveAttendance === true && <HrAttendanceHistory revision={reportRevision} />}
+                  <AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit={committee} onRecordDeleted={removeRecord} />
+                </div>}
                 {committee && <><div id="hr-directory" className="workspace-section"><EmployeeAdministration onChanged={accountsChanged} /></div><div id="hr-controls" className="workspace-section">{workday && <WorkdayAdmin onChanged={accountsChanged} />}<GuidedTourSettings /><Committee venue={session.venue} events={events} logs={summary.logs} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></div></>}
                 {session.user.role !== 'attendance-viewer' && (workday ? <WorkdayAttendance key={session.user.uid} user={session.user} onRecorded={accountsChanged} /> : <><section id="my-check-in" className="workspace-section"><Venue venue={session.venue} /><CheckIn key={session.user.uid} employeeUid={session.user.uid} onRecorded={recorded} events={events} logs={ownLogs} venue={session.venue} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></section>
                   <section id="my-history" className="card workspace-section"><div className="section-heading"><div className="icon-box"><CalendarDays aria-hidden="true" /></div><div><h2>Your attendance</h2><p>Your original recorded session check-ins.</p></div></div><History logs={ownLogs} events={events} /></section></>)}

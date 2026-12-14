@@ -1162,3 +1162,24 @@ test('tour traffic has its own limit and cannot exhaust attendance requests for 
   const { cookie } = await f.session();
   assert.equal((await f.request('/events', { cookie })).status, 200);
 });
+
+test('only designated HR can read everyone’s history or download the workbook', async t => {
+  const f = await fixture(t, {
+    'Users/alice': { fullName: 'Supriti', email: ALICE },
+    [`AllowedEmails/${ALICE}`]: { email: ALICE, enabled: true, uid: 'alice' },
+    'AttendanceLogs/history': { uid: 'alice', email: ALICE, eventId: 'current', method: 'self', timestamp: '2026-11-04T05:30:00Z' },
+  });
+  f.config.bootstrapHrEmail = 'hr@shikshavertex.in';
+  assert.equal((await f.request('/session', { token: 'hr', body: {} })).data.code, 'TOKEN_REFRESH_REQUIRED');
+  const employee = await f.session('alice');
+  const otherCommittee = await f.session('committee');
+  const hr = await f.session('hr');
+  for (const path of ['/attendance-history', '/attendance-history/export']) {
+    assert.equal((await f.request(path, { token: 'alice', cookie: employee.cookie })).status, 403);
+    assert.equal((await f.request(path, { token: 'committee', cookie: otherCommittee.cookie })).status, 403);
+  }
+  const history = await f.request('/attendance-history', { token: 'hr', cookie: hr.cookie });
+  assert.equal(history.status, 200);
+  assert.equal(history.data.rows.find(row => row.email === ALICE).arrivedAt, '2026-11-04T05:30:00Z');
+  assert.equal((await f.request('/attendance-history/export', { token: 'hr', cookie: hr.cookie })).status, 200);
+});

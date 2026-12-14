@@ -139,11 +139,11 @@ function createAttendanceRegister({ db, now }) {
         });
     }
 
-    async function register(month) {
+    async function register(month, day) {
         const today = indiaDate(now());
         if (!dateValid(`${month}-01`) || month > monthOf(today)) throw new HttpError(400, 'Choose a month up through the current month.');
         const meta = await initialize(month);
-        const dates = datesOf(month), ref = monthRef(db, month);
+        const monthDates = datesOf(month), dates = day ? [day] : monthDates, ref = monthRef(db, month);
         const [roster, employees, logs, overrides, settings] = await Promise.all([
             ref.collection('Roster').get(), directory.get(), logQuery(db, dates[0], dates.at(-1)).get(),
             ref.collection('Overrides').get(), policies.get(),
@@ -153,7 +153,7 @@ function createAttendanceRegister({ db, now }) {
         const closed = month < monthOf(today);
         if (!closed) {
             for (const employee of currentDirectory.values()) {
-                if (monthMember(employee, dates)) memberList.set(employee.employeeId, { ...employee, photo: employee.photo ?? memberList.get(employee.employeeId)?.photo ?? null });
+                if (monthMember(employee, monthDates)) memberList.set(employee.employeeId, { ...employee, photo: employee.photo ?? memberList.get(employee.employeeId)?.photo ?? null });
             }
         }
         const attendance = indexLogs(logs, [...memberList.values(), ...currentDirectory.values()]);

@@ -6,6 +6,7 @@ import api from './api';
 import { auth } from './firebase';
 import { hrNative, isAndroidHr } from './hrNative';
 import { workdayPhoto } from './workdayPhoto';
+import HrAttendanceHistory from './HrAttendanceHistory';
 import './HrAttendance.css';
 
 const base = '/hr/attendance';
@@ -76,7 +77,7 @@ function useLiveRegister(month, refresh) {
   }, [month, refresh]);
 }
 
-function Today({ data, onCell, onRead, onReports }) {
+function Today({ data, onCell, onRead, onReports, onHistory }) {
   const [search, setSearch] = useState(''), [department, setDepartment] = useState('');
   const scores = data.employees;
   const arrived = row => Boolean(row.checkIn) || ['P', 'L', 'HD'].includes(row.code);
@@ -93,7 +94,9 @@ function Today({ data, onCell, onRead, onReports }) {
     ['Yet to arrive', filtered.filter(awaiting), false, 'No employees are waiting to check in.'],
   ];
   return <>
-    <div className="hr-section-title"><div><h2 data-tour="hr-today">Today’s attendance</h2><p>{dayLabel.format(new Date(data.date))} · India time</p></div></div>
+    <div className="hr-section-title"><div><h2 data-tour="hr-today">Today’s attendance</h2><p>{dayLabel.format(new Date(data.date))} · India time</p></div>
+      <button type="button" onClick={onHistory}>View everyone’s attendance</button>
+    </div>
     {data.notices.map(notice => <aside className="hr-notice" key={notice.month}>
       <Bell size={18} aria-hidden="true" /><span>{notice.message}</span><button type="button" onClick={onReports}>View reports</button>
       <button type="button" className="hr-icon" aria-label="Dismiss notification" onClick={() => onRead(notice.month)}><X size={17} /></button>
@@ -316,6 +319,7 @@ export default function HrAttendance({ children }) {
   const refresh = useCallback(() => setRevision(value => value + 1), []);
   useLiveRegister(month, refresh);
   useEffect(() => {
+    if (tab === 'history') return;
     let active = true;
     async function load() {
       if (tab === 'today') return get('/today');
@@ -361,10 +365,11 @@ export default function HrAttendance({ children }) {
   return <section className="hr-workspace" aria-label="HR attendance workspace" data-tour-screen="hr" data-tour-view={tab} data-tour-ready={Boolean(data || error)}>
     <nav className="hr-tabs" aria-label="HR workspace tabs">{tabs.map(([key, label, Icon]) => <button type="button" key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => { setTab(key); setError(''); }}><Icon size={17} aria-hidden="true" />{label}</button>)}</nav>
     {error && <div className="hr-error" role="alert">{error} <button type="button" onClick={refresh}>Retry</button></div>}
-    {!data && !error && <p className="hr-empty" role="status">Loading attendance…</p>}
+    {!data && !error && tab !== 'history' && <p className="hr-empty" role="status">Loading attendance…</p>}
+    {tab === 'history' && <HrAttendanceHistory revision={revision} onBack={() => setTab('today')} />}
     {data && tab === 'today' && <Today data={data} onCell={showCell} onRead={async id => {
       try { await api.post(`${base}/notices/${id}/read`, {}); refresh(); } catch (failure) { setError(problem(failure)); }
-    }} onReports={() => setTab('reports')} />}
+    }} onReports={() => setTab('reports')} onHistory={() => setTab('history')} />}
     {data && tab === 'register' && <>
       <div className="hr-section-title"><div><h2>{data.sheet.title}</h2><p>Attendance register · {data.sheet.status}</p></div><div className="hr-actions">
         <MonthControl selected={data.sheet.month} months={data.months} onSelect={setMonth} /><button type="button" className="hr-primary" data-tour="hr-export" disabled={busy} onClick={() => exportExcel({ month: data.sheet.month })}><Download size={17} /> Download Excel</button>

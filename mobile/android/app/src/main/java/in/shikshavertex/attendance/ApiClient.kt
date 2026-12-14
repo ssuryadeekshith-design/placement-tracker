@@ -52,11 +52,17 @@ class ApiClient(context: Context, onConnecting: (Boolean) -> Unit = {}) {
 
     suspend fun excel(query: String): ExcelDownload {
         require(query.length <= 180 && query.matches(Regex("[A-Za-z0-9_&=.%\\-]+")))
+        return downloadExcel("/hr/attendance/export?$query")
+    }
+
+    suspend fun attendanceHistoryExcel(): ExcelDownload = downloadExcel("/attendance-history/export")
+
+    private suspend fun downloadExcel(path: String): ExcelDownload {
         val user = FirebaseAuth.getInstance().currentUser ?: throw ApiException(401, "Sign in first.")
         val token = user.getIdToken(false).await().token ?: throw ApiException(401, "Sign in first.")
         val binding = secureStore.get("placement_device") ?: throw ApiException(401, "Open your signed-in workspace again.")
         return withContext(Dispatchers.IO) {
-            val connection = URL("$base/hr/attendance/export?$query").openConnection() as HttpURLConnection
+            val connection = URL("$base$path").openConnection() as HttpURLConnection
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 15000; connection.readTimeout = 30000
             connection.setRequestProperty("Authorization", "Bearer $token")
@@ -68,7 +74,7 @@ class ApiClient(context: Context, onConnecting: (Boolean) -> Unit = {}) {
                     }
                     throw ApiException(connection.responseCode, message ?: "The attendance report could not be downloaded.")
                 }
-                val filename = Regex("filename=\"(Attendance_[A-Za-z0-9_-]+[.]xlsx)\"")
+                val filename = Regex("filename=\"((?:Attendance_|Shikshavertex_Attendance_)[A-Za-z0-9_-]+[.]xlsx)\"")
                     .find(connection.getHeaderField("Content-Disposition").orEmpty())?.groupValues?.get(1) ?: "Attendance.xlsx"
                 val file = File.createTempFile("attendance-", ".xlsx", applicationContext.cacheDir)
                 try {

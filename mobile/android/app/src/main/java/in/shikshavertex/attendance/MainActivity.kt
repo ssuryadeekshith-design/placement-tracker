@@ -519,14 +519,7 @@ class MainActivity : FragmentActivity() {
                 try { hrFile.launch(intent); true }
                 catch (_: android.content.ActivityNotFoundException) { hrFileCallback = null; false }
             },
-            saveExport = { download ->
-                if (pendingExcel != null) download.file.delete()
-                else {
-                    pendingExcel = download
-                    try { hrExcel.launch(download.filename) }
-                    catch (error: Exception) { pendingExcel = null; download.file.delete(); throw error }
-                }
-            },
+            saveExport = ::saveExcel,
             personal = { runAction { renderWorkday(employee) } },
             signOut = ::signOutAccount)
         hrWorkspace = workspace
@@ -608,7 +601,7 @@ class MainActivity : FragmentActivity() {
             onRefresh = { runAction { refreshDashboard() } },
             onEnroll = { runAction { enrollPasskey(); renderDashboard(legacyControls = true); showNotice("Phone passkey enrolled.") } },
             onSubmit = { eventId, consent -> submitAttendance(eventId, consent) },
-            onViewAttendance = { runAction { renderAttendanceReport() } },
+            onViewAttendance = { openEveryoneAttendance { runAction { renderDashboard(legacyControls = true) } } },
             onHrControls = { runAction { renderHrControls() } },
             onStartSharing = { showNotice("Location is checked only when marking attendance.") },
             onStopSharing = { stopDailySharing() },
@@ -793,7 +786,7 @@ class MainActivity : FragmentActivity() {
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) { screen.markUnavailable(); throw error }
             } },
-            onBack = { runAction { renderDashboard() } }, onViewAttendance = { runAction { renderAttendanceReport() } }
+            onBack = { runAction { renderDashboard() } }, onViewAttendance = { openEveryoneAttendance { runAction { renderHrControls() } } }
         ))
         dashboardScreen = null; viewerScreen = null
         mountDesigned(screen.root, screen::setBusy, screen::showMessage, screen::showNotice)
@@ -810,14 +803,31 @@ class MainActivity : FragmentActivity() {
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { showNotice("$savedMessage The change succeeded, but current HR data could not refresh. Use Refresh HR controls to continue.") }
     }
-    private suspend fun renderAttendanceReport(date: String = Workday.date(), eventId: String = "") {
+    private fun saveExcel(download: ApiClient.ExcelDownload) {
+        if (pendingExcel != null) { download.file.delete(); return }
+        pendingExcel = download
+        try { hrExcel.launch(download.filename) }
+        catch (error: Exception) { pendingExcel = null; download.file.delete(); throw error }
+    }
+
+    private fun openEveryoneAttendance(onBack: () -> Unit) {
+        if (busy || session?.optJSONObject("user")?.let(::canOpenLiveAttendance) != true) return
+        val history = AttendanceHistory(api, cacheDir)
+        val screen = AttendanceHistoryScreen(this, history, onBack,
+            onDailyReport = { date -> runAction { renderAttendanceReport(date, onBack = { openEveryoneAttendance(onBack) }) } },
+            onDownload = { runAction { saveExcel(history.excel()) } })
+        dashboardScreen = null; viewerScreen = null; dailyScreen = null
+        mountDesigned(screen.root, screen::setBusy, screen::showMessage)
+    }
+
+    private suspend fun renderAttendanceReport(date: String = Workday.date(), eventId: String = "", onBack: (() -> Unit)? = null) {
         val filters = viewerScreen?.currentFilters() ?: ViewerFilters()
         val report = api.json("/attendance-report?date=${Uri.encode(date)}${if (eventId.isNotBlank()) "&eventId=${Uri.encode(eventId)}" else ""}")
         ViewerReportValidator.validate(report, date, eventId)
         if (!appAvailable) return
         val screen = AttendanceViewerScreen(this, report, date, eventId, AttendanceViewerActions(
-            onLoad = { day, event -> runAction { renderAttendanceReport(day, event) } },
-            onBack = { if (session?.optJSONObject("user")?.optString("role") == "attendance-viewer") finish() else runAction { renderDashboard() } },
+            onLoad = { day, event -> runAction { renderAttendanceReport(day, event, onBack) } },
+            onBack = onBack ?: { if (session?.optJSONObject("user")?.optString("role") == "attendance-viewer") finish() else runAction { renderDashboard() } },
             onSignOut = { signOutAccount() }
         ), filters)
         viewerScreen = screen; dashboardScreen = null

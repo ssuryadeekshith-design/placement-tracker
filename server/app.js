@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const { amendAttendance, deleteAttendance } = require('./attendance-amendments');
 const { bootstrapHr } = require('./hr-bootstrap');
 const { viewerAccess, attendanceReport } = require('./attendance-viewers');
+const { attendanceHistoryDay, exportAttendanceHistory } = require('./attendance-history');
 const { registerGuidedTour } = require('./guided-tour');
 const { registerEmployeeRoutes } = require('./employee-registration');
 const { checkAttendanceWifi } = require('./wifi-attendance');
@@ -163,6 +164,17 @@ function createApp({ db, auth, config, now = Date.now }) {
         if (!req.user.canViewAllAttendance) throw new HttpError(403, 'Attendance viewer access is required.');
         if (Object.keys(req.query).some(key => !['date', 'eventId'].includes(key))) throw new HttpError(400, 'Choose a date and optional attendance session.');
         res.json(await attendanceReport({ db, date: req.query.date ?? indiaDate(now()), eventId: req.query.eventId, now }));
+    }));
+    app.get('/api/attendance-history', ...employeeRoute, committee, asyncRoute(async (req, res) => {
+        if (!req.user.canViewLiveAttendance) throw new HttpError(403, 'HR attendance history access is required.');
+        res.json(await attendanceHistoryDay({ db, register, date: req.query.date ?? indiaDate(now()), now }));
+    }));
+    app.get('/api/attendance-history/export', ...employeeRoute, committee, asyncRoute(async (req, res) => {
+        if (!req.user.canViewLiveAttendance) throw new HttpError(403, 'HR attendance history access is required.');
+        limit(`attendance-history-export:${req.identity.uid}`, 12);
+        const book = await exportAttendanceHistory({ db, register, now });
+        res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            .attachment('Shikshavertex_Attendance_History.xlsx').send(book);
     }));
     app.get('/api/students', ...interactiveRoute, committee, asyncRoute(async (req, res) => {
         const [snapshot, approvals] = await Promise.all([db.collection('Users').get(), db.collection('AllowedEmails').get()]);

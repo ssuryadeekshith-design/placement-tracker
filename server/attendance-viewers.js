@@ -54,7 +54,7 @@ async function attendanceReport({ db, date, eventId, now }) {
         const r = row(log.uid, log.email);
         r.status = 'marked';
         // Deliberately omit location coordinates, biometric proofs, device IDs and movement history.
-        r.checkIns.push({ id: d.id, dayStatus: log.dayStatus || null, officeName: log.officeName || null, workedSeconds: log.workedSeconds ?? durationSeconds(log.timestamp, log.departureTime), fullName: log.fullName || null, signedInAt: log.signedInAt || null, departureTime: log.departureTime || null, halfDayLeave: log.halfDayLeave || null, hrUpdatedAt: log.hrUpdatedAt || null, eventId: log.eventId, eventTitle: events.find(e => e.id === log.eventId)?.title || '', timestamp: log.timestamp, method: log.method, attendanceMode: log.attendanceMode || 'legacy', locationChecked: log.locationVerified === true,
+        r.checkIns.push({ id: d.id, dayStatus: log.dayStatus || null, officeName: log.officeName || null, workedSeconds: log.workedSeconds ?? durationSeconds(log.timestamp, log.departureTime), fullName: log.fullName || null, signedInAt: log.signedInAt || null, departureTime: log.departureTime || null, halfDayLeave: log.halfDayLeave || null, hrUpdatedAt: log.hrUpdatedAt || null, originalCheckIn: log.originalCheckIn || null, eventId: log.eventId, eventTitle: events.find(e => e.id === log.eventId)?.title || '', timestamp: log.timestamp, method: log.method, attendanceMode: log.attendanceMode || 'legacy', locationChecked: log.locationVerified === true,
             ...workdayVerification(log),
             phoneVerified: log.verification?.method === 'passkey-user-verification',
             venueWifiObserved: (log.locationVerified === true && log.wifi?.verification === 'approved-bssid') ||
