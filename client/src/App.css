@@ -592,26 +592,6 @@ input::placeholder {
   gap:12px;
   margin-top:24px
 }
-.account-stepper {
-  display:flex;
-  list-style:none;
-  padding:0;
-  margin:0 0 25px;
-  gap:8px
-}
-.account-stepper li {
-  flex:1;
-  font-size:11px;
-  padding:9px 4px;
-  text-align:center;
-  border-bottom:2px solid var(--line);
-  color:var(--muted)
-}
-.account-stepper [aria-current] {
-  border-color:var(--action);
-  color:var(--action);
-  font-weight:700
-}
 .verification-card {
   margin:30px auto
 }
@@ -872,12 +852,6 @@ footer {
   }
   .setup-global-notice {
     margin:10px 12px 0
-  }
-  .account-stepper {
-    gap:3px
-  }
-  .account-stepper li {
-    font-size:10px
   }
 
 }

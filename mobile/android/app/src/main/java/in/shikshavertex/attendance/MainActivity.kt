@@ -312,8 +312,7 @@ class MainActivity : FragmentActivity() {
     private fun renderLogin() {
         if (!appAvailable) return
         verificationJob?.cancel(); verificationScreen = null; dashboardScreen = null; viewerScreen = null
-        val binding = getSharedPreferences("browser_binding", MODE_PRIVATE).getString("bound_email", "").orEmpty()
-        val screen = AuthScreen(this, binding, AuthActions(
+        val screen = AuthScreen(this, AuthActions(
             onSignIn = { email, password -> runAction {
                 auth.signInWithEmailAndPassword(email, password).await(); authScreen?.clearPassword()
                 auth.currentUser?.reload()?.await()
@@ -399,8 +398,6 @@ class MainActivity : FragmentActivity() {
             if ((error is java.io.IOException || error is com.google.firebase.FirebaseNetworkException) && openCachedWorkday()) return
             throw error
         }
-        val email = session?.optJSONObject("user")?.optString("email") ?: ""
-        getSharedPreferences("browser_binding", MODE_PRIVATE).edit().putString("bound_email", email).apply()
         renderDashboard()
     }
     private fun renderEmployeeApproval(status: JSONObject) {

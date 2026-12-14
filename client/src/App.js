@@ -26,17 +26,10 @@ import { hasAppleAttendance, markAppleAttendance } from './appleAttendance';
 import WorkspaceNavigation from './WorkspaceNavigation';
 import './WorkplaceTheme.css';
 
-const BINDING_KEY = 'placement-bound-email';
 const ADDRESS = '2nd floor, Srivari Arcade, NGR Layout, Roopena Agrahara, Bommanahalli, Bengaluru, Karnataka 560068';
 const MAPS_URL = 'https://maps.app.goo.gl/1t5uN5hefMxJEWKdA';
 const BRAND_LOGO = '/shikshavertex-192.png';
 
-function rememberedEmail() {
-  try { return localStorage.getItem(BINDING_KEY) || ''; } catch { return ''; }
-}
-function rememberEmail(email) {
-  try { localStorage.setItem(BINDING_KEY, email); } catch { /* Server cookie enforces binding. */ }
-}
 function messageFor(error) {
   if (['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found'].includes(error.code)) return 'Email or password was not accepted. Register if this is your first time, or reset your app password.';
   if (error.response?.data?.error) return error.response.data.error;
@@ -146,12 +139,11 @@ function AccountApp() {
   const [accountsRevision, setAccountsRevision] = useState(0);
   const [summary, setSummary] = useState({ logs: [], mandatoryCount: 0 });
   const [authMode, setAuthMode] = useState('signin');
-  const [email, setEmail] = useState(rememberedEmail);
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [resendUntil, setResendUntil] = useState(0);
   const [verificationNow, setVerificationNow] = useState(Date.now);
-  const [boundEmail, setBoundEmail] = useState(rememberedEmail);
   const [loading, setLoading] = useState(firebaseConfigured);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -190,7 +182,6 @@ function AccountApp() {
       }
       const { data } = response;
       if (current !== sequence.current) return;
-      rememberEmail(data.user.email); setBoundEmail(data.user.email);
       setSession(data);
       if (data.user.role !== 'attendance-viewer') await refresh();
     } catch (failure) { if (current === sequence.current) {
@@ -236,6 +227,7 @@ function AccountApp() {
     try {
       const uid = auth.currentUser?.uid;
       await signOut(auth);
+      setEmail('');
       window.webkit?.messageHandlers?.attendance?.postMessage({ action: 'clearWorkdayLocal', uid }).catch(() => {});
     } catch (failure) { setError(messageFor(failure)); } finally { setBusy(false); }
   }
@@ -267,21 +259,20 @@ function AccountApp() {
       </div>
     </header>
     <main className="workspace-main">
-      {!personalWorkday && <div className="page-intro" data-tour="legacy-profile"><p className="eyebrow">PEOPLE & ATTENDANCE · BENGALURU</p><h1>{session ? `Welcome${session.user.fullName ? `, ${session.user.fullName}` : ''}` : 'Your workday, in one place.'}</h1><p>{session ? committee ? 'Your team’s attendance, employee approvals and session controls.' : session.user.role === 'attendance-viewer' ? 'Review attendance records and export the reports you need.' : 'Your check-ins, attendance history and work account.' : 'Register with your work email, verify your identity and manage your attendance.'}</p></div>}
+      {!personalWorkday && <div className="page-intro" data-tour="legacy-profile"><p className="eyebrow">PEOPLE & ATTENDANCE · BENGALURU</p><h1>{session ? `Welcome${session.user.fullName ? `, ${session.user.fullName}` : ''}` : 'Your workday, in one place.'}</h1><p>{session ? committee ? 'Your team’s attendance, employee approvals and session controls.' : session.user.role === 'attendance-viewer' ? 'Review attendance records and export the reports you need.' : 'Your check-ins, attendance history and work account.' : 'Use your work email to access Shikshavertex Attendance.'}</p></div>}
       {error && <div className="alert error" role="alert">{error}</div>}
       {notice && <div className="alert success" role="status">{notice}</div>}
       {loading ? <section className="card auth-card loading-card" role="status"><span className="loading-dot" />Loading your attendance portal…</section> : !firebaseConfigured ?
         <section className="card auth-card"><h2>Registration is not available yet</h2><p>The administrator needs to connect Firebase Authentication before anyone can register or sign in.</p><p className="field-help">Firebase web configuration is missing or invalid. See the deployment setup instructions.</p></section> : !firebaseUser ?
-          <div className="auth-layout"><section className="card auth-card"><div className="icon-box logo-box"><img className="brand-logo" src={BRAND_LOGO} alt="Shiksha Vertex logo" /></div><h2>{authMode === 'register' ? 'Create your account' : 'Sign in to check in'}</h2><p>Use your Shikshavertex work email and your attendance account password.</p>
+          <div className="auth-layout"><section className="card auth-card"><div className="icon-box logo-box"><img className="brand-logo" src={BRAND_LOGO} alt="Shikshavertex logo" /></div><h2>{authMode === 'register' ? 'Create your account' : 'Sign in to check in'}</h2><p>Use your Shikshavertex work email and your attendance account password.</p>
             <div className="tabs" aria-label="Account action"><button type="button" className={authMode === 'signin' ? 'active' : ''} onClick={() => { setAuthMode('signin'); setPassword(''); }}>Sign in</button><button type="button" className={authMode === 'register' ? 'active' : ''} onClick={() => { setAuthMode('register'); setPassword(''); }}>Register</button></div>
             {authMode === 'register' && <p className="callout">Use the work email in HR’s employee directory. Verify the email, then have your employee ID and profile photo ready for HR approval.</p>}
-            {boundEmail && <p className="callout">This browser was first registered to <strong>{boundEmail}</strong>. To sign in with another account, use a separate browser profile or clear the site data for Shikshavertex Attendance before signing in.</p>}
             <form onSubmit={authenticate}><label htmlFor="email">Email address</label><input id="email" type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="you@shikshavertex.in" required disabled={busy} />
               <label htmlFor="password">Password</label><div className="password-field"><input id="password" type={showPassword ? 'text' : 'password'} autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} value={password} onChange={event => setPassword(event.target.value)} minLength={6} required disabled={busy} /><button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} disabled={busy} onClick={() => setShowPassword(value => !value)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div>
               <button className="primary full-width" type="submit" disabled={busy}>{busy ? 'Please wait…' : authMode === 'register' ? 'Register & verify email' : 'Sign in'}</button>
             </form><button className="text-button" type="button" onClick={resetPassword} disabled={busy || !email.trim()}>Forgot your password?</button>
-          </section><aside className="onboarding"><div className="onboarding-art" aria-hidden="true"><img src={BRAND_LOGO} alt="" /><span className="onboarding-wordmark">SHIKSHAVERTEX<small>People & attendance</small></span></div><p className="eyebrow">A CLEAR START TO YOUR WORKDAY</p><h2>One account.<br />Your attendance.</h2><p className="onboarding-lead">A clear path from your work account to your attendance record.</p><ol><li><strong>Create your account</strong><span>Register once using your own verified work email.</span></li><li><strong>Confirm your identity</strong><span>Follow the email link and complete HR approval when required.</span></li><li><strong>Check in with your phone</strong><span>Verify your identity and check in at the office.</span></li></ol><p className="field-help">A browser profile binding is retained at sign-out. Clearing storage or using another profile can reset it; it is not a permanent phone identifier.</p></aside></div>
-          : !firebaseUser.emailVerified ? <section className="card auth-card verification-card"><ol className="account-stepper" aria-label="Account setup progress"><li>1 · Account</li><li aria-current="step">2 · Verify email</li><li>3 · Approval</li></ol><div className="icon-box mail-pulse"><Mail size={28} aria-hidden="true" /></div><h2>Verify your email</h2><p>Open the verification link sent to <strong>{firebaseUser.email}</strong>, then return here.</p><p className="field-help">Check your spam folder if needed. After verification, follow the approval step shown for your account.</p><div className="stack"><button className="primary" type="button" onClick={verifyAgain} disabled={busy}>I have verified my email</button><button className="secondary" type="button" onClick={sendVerification} disabled={busy || resendWait > 0}>{resendWait ? `Resend in ${resendWait}s` : 'Resend verification email'}</button></div></section>
+          </section><aside className="onboarding"><div className="onboarding-art" aria-hidden="true"><img src={BRAND_LOGO} alt="" /><span className="onboarding-wordmark">SHIKSHAVERTEX<small>People & attendance</small></span></div><p className="eyebrow">A CLEAR START TO YOUR WORKDAY</p><h2>Your attendance</h2>{authMode === 'register' && <ol><li><strong>Create your account</strong><span>Register once using your own verified work email.</span></li><li><strong>Confirm your identity</strong><span>Follow the email link and complete HR approval when required.</span></li><li><strong>Check in with your phone</strong><span>Verify your identity and check in at the office.</span></li></ol>}</aside></div>
+          : !firebaseUser.emailVerified ? <section className="card auth-card verification-card"><div className="icon-box mail-pulse"><Mail size={28} aria-hidden="true" /></div><h2>Verify your email</h2><p>Open the verification link sent to <strong>{firebaseUser.email}</strong>, then return here.</p><p className="field-help">Check your spam folder if needed. After verification, follow the approval step shown for your account.</p><div className="stack"><button className="primary" type="button" onClick={verifyAgain} disabled={busy}>I have verified my email</button><button className="secondary" type="button" onClick={sendVerification} disabled={busy || resendWait > 0}>{resendWait ? `Resend in ${resendWait}s` : 'Resend verification email'}</button></div></section>
             : !session && approvalRequired ? <EmployeeApplication email={firebaseUser.email} onApproved={retryApprovedSession} />
               : !session ? <section className="card auth-card"><h2>Account access unavailable</h2><p>Your account could not be registered for attendance. Check the message above or contact HR.</p><button className="secondary" onClick={() => establishSession(firebaseUser)} disabled={busy}>Try again</button></section>
               : workday && canOpenHr && hrControlsOpen ? <HrAttendance key={session.user.uid}>

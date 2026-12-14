@@ -1,4 +1,4 @@
-# Shiksha Vertex employee onboarding
+# Shikshavertex employee onboarding
 
 **Current temporary setup mode:** venue location, Wi-Fi and room-code checks are disabled until the owner enables `ENFORCE_ONSITE_ATTENDANCE=true`. Email verification, HR approval, passkeys and open-event/date rules remain. The venue requirements below describe onsite mode. Follow [the current phone installation and HR steps](temporary-setup-mode.md).
 

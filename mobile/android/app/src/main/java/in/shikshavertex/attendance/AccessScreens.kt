@@ -43,7 +43,7 @@ data class HrActions(
 )
 
 /** Shared layout for the remaining account/HR surfaces; networking stays with the Activity. */
-private class AccessFrame(context: Context, title: String, subtitle: String, step: Int = 0) {
+private class AccessFrame(context: Context, title: String, subtitle: String, workspace: String = "Employee workspace") {
     val ui = AttendanceUi(context)
     val body = ui.canvas()
     private val available = mutableListOf<Pair<View, () -> Boolean>>()
@@ -58,20 +58,8 @@ private class AccessFrame(context: Context, title: String, subtitle: String, ste
     }
 
     init {
-        body.addView(ui.brandHeader(if (step == 0) "HR workspace" else "Employee workspace"))
+        body.addView(ui.brandHeader(workspace))
         ui.space(body, 20)
-        if (step > 0) {
-            val progress = ui.row()
-            listOf("1  Account", "2  Verify", "3  Approval").forEachIndexed { index, label ->
-                val active = index + 1 == step
-                progress.addView(ui.text(label, 11f, if (active) AttendanceUi.ACCENT else AttendanceUi.MUTED, active).apply {
-                    gravity = Gravity.CENTER; setPadding(ui.dp(2), ui.dp(8), ui.dp(2), ui.dp(8))
-                    background = ui.rounded(if (active) Color.rgb(247, 247, 247) else AttendanceUi.CANVAS)
-                    contentDescription = "${label.substring(3)}${if (active) ", current step" else ""}"
-                }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = ui.dp(4) })
-            }
-            body.addView(progress); ui.space(body, 16)
-        }
         ui.section(body, title, subtitle); ui.space(body, 16)
         body.addView(message); ui.space(body, 6)
     }
@@ -119,8 +107,8 @@ private fun gentlePulse(view: View) {
     })
 }
 
-class AuthScreen(context: Context, boundEmail: String, private val actions: AuthActions) {
-    private val frame = AccessFrame(context, "Your workday starts here", "Sign in or register with your work email.", 1)
+class AuthScreen(context: Context, private val actions: AuthActions) {
+    private val frame = AccessFrame(context, "Your workday starts here", "Sign in or register with your work email.")
     private val ui = frame.ui
     private var registration = false
     private var visiblePassword = false
@@ -142,8 +130,7 @@ class AuthScreen(context: Context, boundEmail: String, private val actions: Auth
         for (tab in listOf(signInTab, registrationTab)) tab.layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = ui.dp(4) }
         helper = ui.text("", 12f, AttendanceUi.MUTED)
         card.addView(helper, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(14) })
-        if (boundEmail.isNotBlank()) ui.banner(card, "This app profile has an account", "This profile was first registered to $boundEmail. Signing out retains the binding. Contact HR if this account needs recovery.", Tone.NEUTRAL)
-        email = ui.field(card, "Work email", boundEmail).apply {
+        email = ui.field(card, "Work email").apply {
             id = View.generateViewId()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
             imeOptions = EditorInfo.IME_ACTION_NEXT
@@ -193,7 +180,6 @@ class AuthScreen(context: Context, boundEmail: String, private val actions: Auth
         }
         email.onChanged { email.error = null }
         password.onChanged { password.error = null }
-        frame.body.addView(ui.text("First time? Register with the work email in HR’s employee directory. Verify it, then have your employee ID and profile photo ready for HR approval.", 13f, AttendanceUi.MUTED))
         frame.body.addView(ui.text("Use your attendance account password. It can be different from your email password. Reset links are sent to the work email entered above.", 12f, AttendanceUi.MUTED))
         selectMode(false)
     }
@@ -206,7 +192,8 @@ class AuthScreen(context: Context, boundEmail: String, private val actions: Auth
             tab.background = ui.rounded(if (selected) AttendanceUi.ACCENT else AttendanceUi.CANVAS, if (selected) AttendanceUi.ACCENT else AttendanceUi.BORDER)
             tab.setTextColor(if (selected) Color.WHITE else AttendanceUi.INK)
         }
-        helper.text = if (register) "Directory listing does not auto-create an account. Register once with your work email." else "Welcome back. Sign in to your attendance account."
+        helper.visibility = if (register) View.VISIBLE else View.GONE
+        helper.text = "Register once with the work email in HR’s employee directory. Have your employee ID and profile photo ready."
         passwordLabel.text = if (register) "Create password" else "Password"
         password.hint = passwordLabel.text; password.contentDescription = passwordLabel.text
         // The standard newPassword hint is recognized by autofill providers; View exposes only password.
@@ -230,7 +217,7 @@ class AuthScreen(context: Context, boundEmail: String, private val actions: Auth
 enum class VerificationOperation { IDLE, CHECKING, SENDING }
 
 class VerificationScreen(context: Context, email: String, resendWaitSeconds: Int, private val actions: VerificationActions) {
-    private val frame = AccessFrame(context, "Verify your work email", "One email link confirms ownership of your account.", 2)
+    private val frame = AccessFrame(context, "Verify your work email", "One email link confirms ownership of your account.")
     private var waitSeconds = resendWaitSeconds.coerceAtLeast(0)
     private var verified = false
     private var operation = VerificationOperation.IDLE
@@ -308,7 +295,7 @@ class VerificationScreen(context: Context, email: String, resendWaitSeconds: Int
 enum class ApprovalOperation { IDLE, REQUESTING, CHECKING }
 
 class EmployeeApprovalScreen(context: Context, email: String, private val status: JSONObject, private val actions: ApprovalActions, emailVerified: Boolean = false) {
-    private val frame = AccessFrame(context, "Employee access approval", "HR links your verified account to the correct employee profile.", 3)
+    private val frame = AccessFrame(context, "Employee access approval", "HR links your verified account to the correct employee profile.")
     private val ui = frame.ui
     private var state = ApprovalPresentation.state(status.opt("status") as? String, status.opt("approved") as? Boolean)
     private var operation = ApprovalOperation.IDLE
@@ -424,7 +411,7 @@ class EmployeeApprovalScreen(context: Context, email: String, private val status
 }
 
 class HrControlsScreen(context: Context, dailyOpen: Boolean, pendingRequests: JSONArray, employees: JSONArray, private val actions: HrActions) {
-    private val frame = AccessFrame(context, "HR command center", "Manage daily check-in and review employee identities.")
+    private val frame = AccessFrame(context, "HR command center", "Manage daily check-in and review employee identities.", workspace = "HR workspace")
     private val ui = frame.ui
     private val requests = (0 until pendingRequests.length()).map { pendingRequests.getJSONObject(it) }
     private val profiles = (0 until employees.length()).map { employees.getJSONObject(it) }
