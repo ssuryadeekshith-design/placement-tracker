@@ -297,7 +297,7 @@ class MainActivity : FragmentActivity() {
     private fun friendlyError(error: Exception): String = when (error) {
         is androidx.credentials.exceptions.GetCredentialCancellationException,
         is androidx.credentials.exceptions.CreateCredentialCancellationException -> "Phone verification was cancelled. Try again when you are ready."
-        is androidx.credentials.exceptions.NoCredentialException -> "No attendance passkey was available. Use the phone or passkey you enrolled, or contact HR for help."
+        is androidx.credentials.exceptions.NoCredentialException -> "Biometric verification is unavailable. Use the phone you enrolled, or contact HR for help."
         is com.google.firebase.auth.FirebaseAuthInvalidUserException -> if (error.errorCode == "ERROR_USER_DISABLED")
             "This account is disabled. Contact HR for account recovery."
             else "Email or password was not accepted. Register if this is your first time, or reset your app password."
@@ -481,8 +481,7 @@ class MainActivity : FragmentActivity() {
             }) else null,
             hrGuideAvailable = canOpenLiveAttendance(employee),
             verifyCheckIn = { request, network ->
-                val options = api.workday("/passkey/options", "POST", request, network)
-                completePasskey(options)
+                verifyAttendanceBiometrics { api.workday("/passkey/options", "POST", request, network) }
             },
             setUpPasskey = ::enrollPasskey,
             legacy = legacy)
@@ -599,7 +598,7 @@ class MainActivity : FragmentActivity() {
         lastDashboardModel = model
         val screen = EmployeeDashboardScreen(this, model, EmployeeDashboardActions(
             onRefresh = { runAction { refreshDashboard() } },
-            onEnroll = { runAction { enrollPasskey(); renderDashboard(legacyControls = true); showNotice("Phone passkey enrolled.") } },
+            onEnroll = { runAction { enrollPasskey(); renderDashboard(legacyControls = true); showNotice("Biometrics ready.") } },
             onSubmit = { eventId, consent -> submitAttendance(eventId, consent) },
             onViewAttendance = { openEveryoneAttendance { runAction { renderDashboard(legacyControls = true) } } },
             onHrControls = { runAction { renderHrControls() } },
@@ -642,7 +641,7 @@ class MainActivity : FragmentActivity() {
     private class CheckInFailure(val feedback: AttendanceFailure): Exception(feedback.primary)
     private fun submitAttendance(eventId: String, consent: Boolean) {
         if (!consent) { showMessage("Confirm the attendance statement first."); return }
-        if (!registeredPasskey || !biometricConfigured) { showMessage("Enroll a phone passkey first."); return }
+        if (!registeredPasskey || !biometricConfigured) { showMessage("Set up biometrics first."); return }
         val expectedUid=auth.currentUser?.uid ?: return
         val screen=dashboardScreen ?: return
         val submit: () -> Unit = { runAction {
@@ -841,13 +840,25 @@ class MainActivity : FragmentActivity() {
         val response = try {
             CredentialManager.create(this).createCredential(this,
                 CreatePublicKeyCredentialRequest(options.getJSONObject("options").toString())) as? CreatePublicKeyCredentialResponse
-                ?: throw IllegalStateException("The phone did not return a passkey registration.")
+                ?: throw IllegalStateException("The phone did not return a biometric setup response.")
         } catch (error: Exception) { ceremonyInProgress = false; throw error }
         try { awaitVenueAfterSystemPrompt() } finally { ceremonyInProgress = false }
         api.json("/biometrics/registration/verify", "POST", JSONObject().put("challengeId", options.getString("challengeId")).put("response", JSONObject(response.registrationResponseJson)))
     }
     private suspend fun verifyPasskey(eventId: String): String =
-        completePasskey(api.json("/biometrics/authentication/options", "POST", JSONObject().put("eventId", eventId)))
+        verifyAttendanceBiometrics {
+            api.json("/biometrics/authentication/options", "POST", JSONObject().put("eventId", eventId))
+        }
+
+    private suspend fun verifyAttendanceBiometrics(options: suspend () -> JSONObject): String {
+        val challenge = try { options() }
+        catch (error: ApiException) {
+            if (!error.requiresBiometricSetup()) throw error
+            enrollPasskey()
+            options()
+        }
+        return completePasskey(challenge)
+    }
 
     private suspend fun completePasskey(options: JSONObject): String {
         confirmAttendanceFingerprint(this)
@@ -858,7 +869,7 @@ class MainActivity : FragmentActivity() {
                 GetCredentialRequest(listOf(GetPublicKeyCredentialOption(options.getJSONObject("options").toString()))))
         } catch (error: Exception) { ceremonyInProgress = false; throw error }
         try { awaitVenueAfterSystemPrompt() } finally { ceremonyInProgress = false }
-        val credential = result.credential as? PublicKeyCredential ?: throw IllegalStateException("A phone passkey is required.")
+        val credential = result.credential as? PublicKeyCredential ?: throw IllegalStateException("Biometric verification is required.")
         val verified = api.json("/biometrics/authentication/verify", "POST", JSONObject().put("challengeId", options.getString("challengeId")).put("response", JSONObject(credential.authenticationResponseJson)))
         return verified.getString("proof")
     }

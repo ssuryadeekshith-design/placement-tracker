@@ -107,7 +107,7 @@ function registerBiometricRoutes({ app, db, config, now = Date.now, protectedRou
         limit(`biometric-options:${req.identity.uid}`, 15);
         const credentials = await credentialsFor(req);
         if (!credentials.length) {
-            const error = new HttpError(409, 'Set up a passkey on this phone before marking attendance.');
+            const error = new HttpError(409, 'Set up biometrics on this phone before marking attendance.');
             error.publicCode = 'PASSKEY_REQUIRED';
             throw error;
         }

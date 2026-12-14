@@ -39,6 +39,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 
+internal fun ApiException.requiresBiometricSetup(): Boolean = status == 409 &&
+    (code == "PASSKEY_REQUIRED" || (code == null && message == "Set up phone verification in this browser or app first."))
+
 internal enum class PasskeySetupState {
     CHECKING, NEEDED, READY, RETRY, UNAVAILABLE;
 
@@ -89,7 +92,7 @@ class DailyAttendanceScreen(
     private var feedback = ""
     private var markSuccess = false
     private val passkeyReadyKey = "passkey-ready-$uid"
-    private val passkeyReadyMessage = "Passkey ready. At the office, tap Mark attendance and follow the location, fingerprint and passkey prompts."
+    private val passkeyReadyMessage = "Biometrics ready. At the office, tap Mark attendance and confirm your fingerprint when asked."
     private var passkeyState = if (preferences.getBoolean(passkeyReadyKey, false)) PasskeySetupState.READY else PasskeySetupState.CHECKING
     private var passkeyStatusJob: Job? = null
     private var passkeyPanel: LinearLayout? = null
@@ -329,6 +332,8 @@ class DailyAttendanceScreen(
                         locateOffice(fresh, offices)
                         LocationAccess.point(fresh)
                     }
+                    passkeyStatusJob?.cancel()
+                    savePasskeyStatus(PasskeySetupState.READY)
                     today.put("record", receipt)
                     showReceipt()
                     return@launch
@@ -343,6 +348,8 @@ class DailyAttendanceScreen(
                 if (kind == "in") {
                     feedback = "Confirm your fingerprint to check in."; home()
                     request.put("biometricProof", verifyCheckIn(request, network))
+                    passkeyStatusJob?.cancel()
+                    savePasskeyStatus(PasskeySetupState.READY)
                 }
                 request.put("verificationVersion", ATTENDANCE_VERIFICATION_VERSION)
                 store.put(pendingKey, request.toString())
@@ -352,12 +359,12 @@ class DailyAttendanceScreen(
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: SimulatedLocationException) { reportSignal("mock-location"); feedback = error.message.orEmpty() }
             catch (error: Exception) {
-                if (error is ApiException && error.status == 409 && (error.code == "PASSKEY_REQUIRED" || error.message.orEmpty().contains("Set up phone verification"))) {
+                if (error is ApiException && error.requiresBiometricSetup()) {
                     passkeyStatusJob?.cancel()
                     savePasskeyStatus(PasskeySetupState.NEEDED)
                 }
                 feedback = when (error) {
-                    is androidx.credentials.exceptions.GetCredentialCancellationException -> "Passkey verification was cancelled. Try again when you’re ready."
+                    is androidx.credentials.exceptions.GetCredentialCancellationException -> "Biometric verification was cancelled. Try again when you’re ready."
                     is IOException, is FirebaseNetworkException -> "Connect to the internet and try again. Attendance could not be verified."
                     else -> error.message ?: "Attendance could not be verified. Please retry."
                 }
@@ -444,7 +451,7 @@ class DailyAttendanceScreen(
         val reminder = preferences.getString("reminder", null)
         val options = buildList<Pair<String, () -> Unit>> {
             add("Change profile photo" to choosePhoto)
-            add("Set up passkey" to ::enrollPasskey)
+            add("Set up biometrics" to ::enrollPasskey)
             add("Success sound ${if (sounds) "on" else "off"}" to { preferences.edit().putBoolean("sound", !sounds).apply() })
             add((if (reminder == null) "Set daily reminder" else "Reminder at $reminder IST") to {
                 android.app.TimePickerDialog(activity, { _, hour, minute -> WorkdayReminder.schedule(activity, hour, minute) }, 11, 15, false).show()
@@ -492,25 +499,20 @@ class DailyAttendanceScreen(
         panel.visibility = if (passkeyState == PasskeySetupState.READY) View.GONE else View.VISIBLE
         if (passkeyState == PasskeySetupState.READY) return
         val card = ui.card(panel)
-        val title = ui.text("Set up your attendance passkey", 19f, AttendanceUi.HEADING, true)
+        val title = ui.text("Set up attendance biometrics", 19f, AttendanceUi.HEADING, true)
         title.isAccessibilityHeading = true
         card.addView(title)
         fun step(text: String) = card.addView(ui.text(text).apply { setPadding(0, dp(7), 0, 0) })
         when (passkeyState) {
-            PasskeySetupState.CHECKING -> step("Checking passkey status for this phone…")
+            PasskeySetupState.CHECKING -> step("Checking biometric status for this phone…")
             PasskeySetupState.NEEDED -> {
-                step("1. Make sure this phone has a screen lock and a fingerprint saved. You can set up your passkey before you arrive at the office.")
-                step("2. Tap Set up passkey. In the Android prompt, choose Create passkey and confirm your identity.")
-                step("3. Wait for Passkey ready. At the office, tap Mark attendance and follow the location, fingerprint and passkey prompts.")
-                ui.button(card, "Set up passkey", primary = true, action = ::enrollPasskey).isEnabled = !working
-                ui.button(card, "Open phone security settings") {
-                    activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
-                }.isEnabled = !working
+                step("At the office, tap Mark attendance and use a fingerprint already saved on this phone. Follow any security prompt Android shows.")
+                ui.button(card, "Set up biometrics now", action = ::enrollPasskey).isEnabled = !working
             }
             PasskeySetupState.RETRY, PasskeySetupState.UNAVAILABLE -> {
-                step(if (passkeyState == PasskeySetupState.UNAVAILABLE) "Passkey setup is unavailable. Ask HR to check the attendance service."
-                    else "Connect to the internet and check your passkey status again.")
-                ui.button(card, "Check passkey status") { loadPasskeyStatus() }.isEnabled = !working
+                step(if (passkeyState == PasskeySetupState.UNAVAILABLE) "Biometric setup is unavailable. Ask HR to check the attendance service."
+                    else "Connect to the internet and check your biometric status again.")
+                ui.button(card, "Check biometric status") { loadPasskeyStatus() }.isEnabled = !working
             }
             PasskeySetupState.READY -> Unit
         }
@@ -521,7 +523,7 @@ class DailyAttendanceScreen(
         passkeyStatusJob?.cancel()
         scope.launch {
             var confirmEnrollment = false
-            working = true; feedback = "Setting up your passkey..."; home()
+            working = true; feedback = "Setting up biometrics…"; home()
             try {
                 setUpPasskey()
                 savePasskeyStatus(PasskeySetupState.READY)
@@ -531,13 +533,13 @@ class DailyAttendanceScreen(
             catch (error: Exception) {
                 if (passkeyState == PasskeySetupState.CHECKING) passkeyState = PasskeySetupState.RETRY
                 feedback = when (error) {
-                    is CreateCredentialCancellationException -> "Passkey setup was cancelled. Tap Set up passkey when you’re ready."
-                    is CreateCredentialNoCreateOptionException -> "Android couldn’t create a passkey. Check your screen lock and password manager, then try again."
+                    is CreateCredentialCancellationException -> "Biometric setup was cancelled. Try again when you’re ready."
+                    is CreateCredentialNoCreateOptionException -> "Android couldn’t finish biometric setup. Check your phone’s security settings and try again."
                     is IOException, is FirebaseNetworkException -> {
                         confirmEnrollment = true
-                        "Connect to the internet and check your passkey status before trying again."
+                        "Connect to the internet and check your biometric status before trying again."
                     }
-                    else -> error.message ?: "Passkey setup did not finish. Please try again."
+                    else -> error.message ?: "Biometric setup did not finish. Please try again."
                 }
             }
             finally { working = false; home() }
