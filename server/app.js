@@ -9,7 +9,7 @@ const { registerGuidedTour } = require('./guided-tour');
 const { registerEmployeeRoutes } = require('./employee-registration');
 const { checkAttendanceWifi } = require('./wifi-attendance');
 const { createVenueAccess } = require('./venue-access');
-const { registerWorkdayRoutes } = require('./workday-attendance');
+const { registerWorkdayRoutes, registerProfilePhotoRoutes } = require('./workday-attendance');
 const { registerHrAttendance, findListedEmployee, canViewLiveAttendance } = require('./hr-attendance');
 const { registerTrackingRoutes } = require('./tracking');
 const { registerBiometricRoutes, readAttendanceProof } = require('./biometrics');
@@ -31,7 +31,15 @@ function createApp({ db, auth, config, now = Date.now }) {
     if (config.allowedOrigins?.length) {
         app.use(cors({ origin: config.allowedOrigins, credentials: true }));
     }
-    app.use(express.json({ limit: '16kb' }));
+    const photoBody = express.json({ limit: '280kb' });
+    const standardBody = express.json({ limit: '16kb' });
+    app.use((req, res, next) => {
+        const path = req.path.replace(/\/$/, '').toLowerCase();
+        const acceptsPhoto = req.method === 'POST' && ['/api/registration/request', '/api/hr/attendance/employees'].includes(path) ||
+            req.method === 'PUT' && path === '/api/workday/photo' ||
+            req.method === 'PATCH' && /^\/api\/hr\/attendance\/employees\/[^/]+$/.test(path);
+        return (acceptsPhoto ? photoBody : standardBody)(req, res, next);
+    });
     app.use('/api', (req, res, next) => {
         if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && req.body !== undefined && (!req.body || typeof req.body !== 'object' || Array.isArray(req.body))) {
             return next(new HttpError(400, 'A JSON object request body is required.'));
@@ -114,6 +122,7 @@ function createApp({ db, auth, config, now = Date.now }) {
     });
     const register = config.workdayAttendance ? registerHrAttendance({ app, db, config, now, route: employeeRoute, committee, asyncRoute, limit }) : null;
     if (register) app.locals.attendanceRegister = register;
+    registerProfilePhotoRoutes({ app, db, config, now, employeeRoute, asyncRoute, limit });
     const workdayScope = register && registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committee, asyncRoute, limit });
     registerTrackingRoutes({ app, db, config, now, protectedRoute: employeeRoute, committee, asyncRoute, limit, venueAccess: venueAccess.middleware });
     registerBiometricRoutes({ app, db, config, now, protectedRoute: interactiveRoute, asyncRoute, limit, workdayScope });

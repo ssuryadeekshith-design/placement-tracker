@@ -5,7 +5,7 @@ import { Bell, CalendarDays, ChevronLeft, ChevronRight, ClipboardCheck, Download
 import api from './api';
 import { auth } from './firebase';
 import { hrNative, isAndroidHr } from './hrNative';
-import { workdayPhoto } from './workdayPhoto';
+import ProfilePhoto from './ProfilePhoto';
 import HrAttendanceHistory from './HrAttendanceHistory';
 import './HrAttendance.css';
 
@@ -211,7 +211,7 @@ function Employees({ roster, onChanged }) {
         event.preventDefault();
         const values = Object.fromEntries(new FormData(event.currentTarget));
         run(async () => {
-          const photo = values.photo.size ? await workdayPhoto(values.photo) : undefined;
+          const photo = editor.photoDraft;
           const payload = { ...values, active: values.active === 'true', photo };
           if (editor.adding) await api.post(`${base}/employees`, payload);
           else await api.patch(`${base}/employees/${editor.employeeId}`, payload);
@@ -224,7 +224,8 @@ function Employees({ roster, onChanged }) {
         <label>Department<input name="department" maxLength={120} defaultValue={editor.department} /></label>
         <label>Designation<input name="designation" maxLength={120} defaultValue={editor.designation} /></label>
         <label>Shift start<input name="shiftStart" type="time" defaultValue={editor.shiftStart || ''} /></label>
-        <label>Profile photo<input name="photo" type="file" accept="image/*" /></label>
+        <ProfilePhoto photo={editor.photoDraft === undefined ? editor.photo : editor.photoDraft} disabled={busy}
+          onChange={photoDraft => setEditor(current => ({ ...current, photoDraft }))} />
         <label>Status<select name="active" defaultValue={String(editor.active)}><option value="true">Active</option><option value="false">Inactive</option></select></label>
         <button className="hr-primary" disabled={busy}>Save employee</button>
       </form>

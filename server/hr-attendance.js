@@ -229,7 +229,7 @@ function registerHrAttendance({ app, db, config, now, route, committee, asyncRou
             }));
             for (const { row, before, after, access, approved } of changes) {
                 tx.set(directory.doc(row.employeeId), after, { merge: true });
-                tx.set(monthRef(db, month).collection('Roster').doc(row.employeeId), employeeImage({ ...before, ...after }));
+                tx.set(monthRef(db, month).collection('Roster').doc(row.employeeId), employeeImage({ ...before, ...after }, false));
                 if (before?.uid) {
                     tx.set(db.collection('Users').doc(before.uid), {
                         fullName: row.fullName, department: row.department, designation: row.designation,

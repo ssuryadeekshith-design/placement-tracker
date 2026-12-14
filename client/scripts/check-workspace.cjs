@@ -44,6 +44,25 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  async function assert(expression,message){if(!await evaluate(`Boolean(${expression})`))throw Error(message)}
  async function value(selector,val){await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw Error('Missing field '+${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(e.tagName==='SELECT'?HTMLSelectElement.prototype:e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(val)});e.dispatchEvent(new Event(e.tagName==='SELECT'?'change':'input',{bubbles:true}));})()`)}
  async function click(text,scope='document'){await evaluate(`[...${scope}.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)}).click()`)}
+ async function chooseFixturePhoto(selector) {
+  await evaluate(`(async () => {
+    const source=document.createElement('canvas'); source.width=1024; source.height=512;
+    const context=source.getContext('2d'), pixels=context.createImageData(1024,512);
+    let random=12345;
+    for(let i=0;i<pixels.data.length;i+=4){
+      random=(Math.imul(random,1664525)+1013904223)>>>0;
+      pixels.data[i]=(i/4%1024<512?0:176)+(random&63);
+      pixels.data[i+1]=random>>>24;
+      pixels.data[i+2]=(i/4%1024<512?176:0)+(random>>>6&63);
+      pixels.data[i+3]=255;
+    }
+    context.putImageData(pixels,0,0);
+    const file=new File([await new Promise(resolve=>source.toBlob(resolve,'image/png'))],'profile.png',{type:'image/png'});
+    const input=document.querySelector(${JSON.stringify(selector)}), transfer=new DataTransfer(); transfer.items.add(file);
+    input.files=transfer.files; input.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await until(`document.querySelector('.profile-photo-editor[open]')`);
+ }
  async function open(identity, listener=server, startup){const context=(await send('Target.createBrowserContext',{},null)).browserContextId;const target=await send('Target.createTarget',{url:'about:blank',browserContextId:context},null);session=(await send('Target.attachToTarget',{targetId:target.targetId,flatten:true},null)).sessionId;await send('Page.enable');await send('Runtime.enable');await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});if(startup)await send('Page.addScriptToEvaluateOnNewDocument',{source:startup});await send('Page.navigate',{url:'http://127.0.0.1:'+listener.address().port+'/?identity='+identity});return session}
  async function shot(name){if(!process.env.INTEGRATION_SCREENSHOTS)return;const folder=path.resolve(root,process.env.INTEGRATION_SCREENSHOTS);fs.mkdirSync(folder,{recursive:true});const r=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(path.join(folder,'workspace-integration-'+name+'.png'),Buffer.from(r.data,'base64'))}
  async function mobile(name){for(const width of [320,360,768]){await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<768});await evaluate('window.scrollTo(0,0)');await assert('document.documentElement.scrollWidth<='+width,'Full '+name+' workspace overflows at '+width+'px');if(width===360)await shot(name+'-mobile');}await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});}
@@ -73,7 +92,11 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await until(`document.querySelector('#attendance-event option[value]:not([value=""])')`);await assert(`document.querySelector('#attendance-search').value==='New Employee'`,'HR event refresh lost report filters');
  const eventId=Object.entries(db.dump()).find(([key])=>key.startsWith('Events/'))[0].split('/')[1];
  await evaluate(`document.querySelector('[aria-label="Open check-in for Daily employee attendance"]').click()`);await until(`!!document.querySelector('[aria-label="Close check-in for Daily employee attendance"]')`);
- const employee=await open('newbie');await until(`document.querySelector('#employee-name')`);await value('#employee-name','New Employee');await click('Request HR approval');await until(`document.body.innerText.includes('Your request is with HR')`);
+ const employee=await open('newbie');await until(`document.querySelector('#employee-name')`);await value('#employee-name','New Employee');
+ await chooseFixturePhoto('.approval-gate input[accept*="heic"]');
+ await click('Use photo');
+ await until(`document.querySelector('.approval-gate .profile-photo-trigger img')?.src.startsWith('data:image/jpeg')`);
+ await click('Request HR approval');await until(`document.body.innerText.includes('Your request is with HR')`);
  session=hr;await click('Refresh directory & requests');await until(`!!document.querySelector('#employee-newbie')`);await value('#employee-newbie','SV001');await evaluate(`document.querySelector('#employee-newbie').closest('article').querySelector('input[type=checkbox]').click()`);await click('Approve employee');await until(`!document.querySelector('#employee-newbie') && document.querySelector('.attendance-dashboard .report-table tbody')?.innerText.includes('New Employee')`);
  await assert(`document.querySelector('#attendance-search').value==='New Employee' && [...document.querySelector('#report-member').options].some(o=>o.value==='newbie')`,'Approval did not refresh reporting cohort/HR movement member choices');
  session=employee;await click('Check approval status');await until(`document.querySelector('#my-check-in #event option[value="${eventId}"]')`);
@@ -308,6 +331,51 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await spotlight('help','button[data-tour=tour-dock]');
  await click('Skip tour',tourLayer);
  await waitProgress('newbie','skipped');
+ await click('Today');
+ await until(`document.querySelector('.workday-avatar .profile-photo-trigger img')`);
+ const originalPhoto=await evaluate(`document.querySelector('.workday-avatar img').src`);
+ await chooseFixturePhoto('.workday-avatar input[accept*="heic"]');
+ await mobile('profile-crop');
+ await click('Cancel', `document.querySelector('.profile-photo-editor')`);
+ await assert(`document.querySelector('.workday-avatar img').src===${JSON.stringify(originalPhoto)}`,'Cancelling the crop changed the saved profile');
+ await chooseFixturePhoto('.workday-avatar input[accept*="heic"]');
+ await click('Rotate 90°'); await click('Reset');
+ await value('.profile-photo-editor input[type=range]','2');
+ await evaluate(`for(let i=0;i<12;i++)document.querySelector('.profile-photo-stage canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))`);
+ await evaluate(`(() => {
+   const open=XMLHttpRequest.prototype.open;
+   XMLHttpRequest.prototype.open=function(method,url,...args) {
+     if(method==='PUT' && String(url).endsWith('/workday/photo')) {
+       XMLHttpRequest.prototype.open=open;
+       return open.call(this, method, '/api/photo-failure-fixture',...args);
+     }
+     return open.call(this, method, url,...args);
+   };
+ })()`);
+ await click('Use photo');
+ await until(`document.querySelector('.workday-home [role=alert]')?.innerText.includes('Upload failed')`);
+ await assert(`document.querySelector('.workday-avatar img').src===${JSON.stringify(originalPhoto)}`,'A failed upload replaced the saved profile');
+ await click('Try again');await until(`document.body.innerText.includes('Profile picture updated')`);
+ const stored=db.dump()['Users/newbie'].attendancePhoto;
+ if(stored===originalPhoto || stored.length<16384 || stored.length>270000 || db.dump()['Employees/SV001'].attendancePhoto!==stored)throw Error('Crop was not saved to the employee directory');
+ if(!await evaluate(`(async()=>{
+   const photo=await createImageBitmap(await (await fetch(document.querySelector('.workday-avatar img').src)).blob());
+   const c=document.createElement('canvas'); c.width=c.height=512;
+   const context=c.getContext('2d'); context.drawImage(photo,0,0);
+   const center=context.getImageData(256,256,1,1).data, corner=context.getImageData(0,0,1,1).data;
+   return photo.width===512 && photo.height===512 && center[2]>center[0]+60 && corner[0]>245 && corner[1]>245 && corner[2]>245;
+ })()`))throw Error('The 512px result did not match the selected area or mask the corners');
+ await click('History');await until(`document.querySelector('.profile-history-photo')?.src===${JSON.stringify(stored)}`);
+ session=hrWorkday;
+ await until(`[...document.querySelectorAll('.hr-today-lists img')].some(img=>img.src===${JSON.stringify(stored)})`);
+ await click('Register');await until(`[...document.querySelectorAll('.hr-grid img')].some(img=>img.src===${JSON.stringify(stored)})`);
+ session=employeeWorkday;
+ await click('Today');
+ await evaluate(`document.querySelector('.workday-avatar .profile-photo-trigger').click()`);
+ await click('Remove photo');await click('Remove photo');
+ await until(`document.body.innerText.includes('Profile picture removed')`);
+ if(db.dump()['Users/newbie'].attendancePhoto!==null)throw Error('Confirmed removal did not clear the saved photo');
+ console.log('Profile crop passed registration, cancel, rotate, zoom, position, 512px output, retry, history and HR refresh, and removal.');
  const androidUrl='http://127.0.0.1:'+workdayServer.address().port+'/hr-mobile';
  async function openAndroidHr(embeddedSession, token) {
    session=embeddedSession;

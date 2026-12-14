@@ -1,4 +1,4 @@
-import { workdayPhoto } from './workdayPhoto';
+import ProfilePhoto, { useProfilePhotoUpload } from './ProfilePhoto';
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Clock } from 'lucide-react';
 import { startAuthentication } from '@simplewebauthn/browser';
@@ -105,12 +105,13 @@ export default function WorkdayAttendance({ user, onRecorded }) {
       else { setNeedsPasskey(e.response?.data?.code === 'PASSKEY_REQUIRED'); setError(message(e)); }
     } finally { setBusy(false); setStep(''); }
   }
-  async function savePhoto(file) {
-    if (!file) return;
-    setError('');
-    try { await api.put('/workday/photo', { photo: await workdayPhoto(file) }); await load(); }
-    catch (e) { setError(message(e)); }
-  }
+  const { photoBusy, photoNotice, failedPhoto, savePhoto } = useProfilePhotoUpload(photo => {
+    setToday(current => current && ({ ...current, photo }));
+  });
+  const photoPicker = fallback => <ProfilePhoto photo={today?.photo} fallback={fallback} onChange={savePhoto}
+    disabled={!today || busy} busy={photoBusy} announceUpload={false} />;
+  const photoStatus = photoNotice && <p role={failedPhoto === undefined ? 'status' : 'alert'}>{photoNotice}{failedPhoto !== undefined &&
+    <button type="button" onClick={() => savePhoto(failedPhoto)}>Try again</button>}</p>;
   return <div className="workday-shell" id="my-check-in" data-tour-screen="employee" data-tour-view={view} data-tour-ready={view === 'history' || Boolean(today || error)}>
     <nav className="workday-tabs" aria-label="Personal attendance tabs">
       <button type="button" aria-pressed={view === 'today'} onClick={() => setView('today')}>Today</button>
@@ -119,9 +120,10 @@ export default function WorkdayAttendance({ user, onRecorded }) {
     {view === 'today' ? <section className="workday-home">
       <div data-tour="employee-profile" data-tour-copy={guide?.step === 'office-help' && !officeWifi ? "location-help" : undefined}>
         <div className={`workday-avatar ${celebrate ? 'workday-animate' : ''}`}>
-          {today?.photo ? <img src={today.photo} alt="" /> : <img className="workday-logo" src="/shikshavertex-192.png" alt="Shikshavertex logo" />}
+          {photoPicker("/shikshavertex-192.png")}
           {(record?.checkIn || guide?.step === 'confirmation') && <span data-tour="employee-confirmation" data-tour-example={!record?.checkIn} aria-label={record?.checkIn ? 'Attendance marked' : 'Example attendance tick'}><Check size={19} /></span>}
         </div>
+        {photoBusy && <p role="status">Uploading profile picture…</p>}{photoStatus}
         <h2>{employeeName(user)}</h2><p>{user.email}{user.employeeId ? ` · ${user.employeeId}` : ''}</p>
       </div>
       <div className="workday-clock"><span>{dateLabel(serverClock)}</span><strong>{timeLabel(serverClock)}</strong><small>India time</small></div>
@@ -136,7 +138,7 @@ export default function WorkdayAttendance({ user, onRecorded }) {
       {error && <div className="workday-notice" role="alert"><p>{error}</p><button type="button" onClick={refresh}>Refresh attendance</button>{bridge() && /wi-fi|location/i.test(error) && <button type="button" onClick={() => native('officeSettings').catch(() => {})}>{/wi-fi/i.test(error) ? 'Connect to office Wi-Fi' : 'Open location settings'}</button>}</div>}
       {!today && !error && <p role="status">Loading today’s attendance…</p>}
       {today && !record?.checkOut && record?.status !== 'Leave' && (bridge() ? <button type="button" className="workday-primary" data-tour-attendance-action data-tour={kind === 'out' ? 'employee-checkout' : 'employee-mark'} data-tour-copy={kind === 'in' && officeWifi ? 'check-in-wifi' : undefined} disabled={busy || pending} onClick={() => mark()}>{kind === 'out' ? 'Mark check-out' : 'Tap here to mark your attendance today'}</button> : <p className="workday-notice" data-tour="employee-mark" data-tour-copy="check-in-web">Use the Android or iPhone app on your registered phone to mark attendance.</p>)}
-      <details className="workday-settings" open={needsPasskey || undefined}><summary data-tour="employee-settings">Profile and settings</summary><ReplayTourButton />{bridge() && <PhoneVerification verification={verification} busy={busy} />}<label>Profile photo<input type="file" accept="image/*" onChange={event => savePhoto(event.target.files?.[0])} /></label>
+      <details className="workday-settings" open={needsPasskey || undefined}><summary data-tour="employee-settings">Profile and settings</summary><ReplayTourButton />{bridge() && <PhoneVerification verification={verification} busy={busy} />}{photoPicker()}
         {bridge() && <label><input type="checkbox" checked={sound} onChange={event => { setSound(event.target.checked); localStorage.setItem('workday-sound', event.target.checked ? 'on' : 'off'); }} /> Play attendance success sound</label>}
         {bridge() && <><label>Daily reminder (India time)<input type="time" value={reminder} onChange={event => setReminder(event.target.value)} /></label><button type="button" onClick={saveReminder}>Save reminder</button></>}
       </details>
@@ -145,11 +147,11 @@ export default function WorkdayAttendance({ user, onRecorded }) {
           <p id="early-message">Standard office hours are 11:00 AM to 8:00 PM. Are you sure you want to check out now?</p>
           <div><button type="button" autoFocus onClick={() => setConfirm(false)}>Cancel</button><button type="button" className="workday-primary" onClick={() => mark(true)}>Yes, Check Out</button></div></section>
       </div>}
-    </section> : <WorkdayHistory user={user} />}
+    </section> : <WorkdayHistory user={user} photo={today?.photo} />}
   </div>;
 }
 
-function WorkdayHistory({ user }) {
+function WorkdayHistory({ user, photo }) {
   const date = indiaDay(Date.now());
   const currentMonth = date.slice(0, 7);
   const [month, setMonth] = useState(currentMonth), [history, setHistory] = useState(null), [layout, setLayout] = useState('list');
@@ -175,7 +177,7 @@ function WorkdayHistory({ user }) {
     try { await api.post('/workday/corrections', correction); setCorrection({ ...correction, reason: '' }); setNotice('Correction sent to HR.'); }
     catch (e) { setError(message(e)); }
   }
-  return <section id="my-history" className="workday-history"><h2>Attendance history</h2>
+  return <section id="my-history" className="workday-history">{photo && <img className="profile-history-photo" src={photo} alt="" />}<h2>Attendance history</h2>
     <div className="workday-history-controls"><label>Month<input type="month" value={month} max={currentMonth} onChange={event => selectMonth(event.target.value)} /></label>
       <button type="button" onClick={() => selectMonth(shiftMonth(month, -1))}>Previous month</button>
       {month < currentMonth && <button type="button" onClick={() => selectMonth(currentMonth)}>This month</button>}

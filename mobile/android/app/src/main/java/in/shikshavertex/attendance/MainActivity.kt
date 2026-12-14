@@ -89,13 +89,21 @@ class MainActivity : FragmentActivity() {
             finally { download.file.delete() }
         }
     }
-    private val approvalPhotoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) runCatching { AttendancePhoto.jpeg(contentResolver, uri) }
-            .onSuccess { approvalPhoto = it; approvalScreen?.setPhotoReady() }
-            .onFailure { showMessage("Could not load that photo. Choose another image.") }
+    private var photoResult: ((String?) -> Unit)? = null
+    private var cameraFile: java.io.File? = null
+    private val photoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> receivePhoto(uri) }
+    private val photoCamera = registerForActivityResult(object : ActivityResultContracts.TakePicture() {
+        override fun createIntent(context: android.content.Context, input: Uri): Intent =
+            super.createIntent(context, input).putExtra("android.intent.extras.CAMERA_FACING", 1)
+                .putExtra("android.intent.extra.USE_FRONT_CAMERA", true)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                .apply { clipData = android.content.ClipData.newRawUri("Profile photo", input) }
+    }) { taken ->
+        val file = cameraFile
+        cameraFile = null
+        receivePhoto(if (taken && file != null) Uri.fromFile(file) else null, file)
     }
     private var exportRows: List<List<String>> = emptyList()
-    private val photoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { dailyScreen?.profilePhoto(it) } }
     private val csvDownload = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) runCatching { contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { out ->
             exportRows.forEach { row -> out.write(row.joinToString(",") { "\"" + it.replace("\"", "\"\"") + "\"" } + "\r\n") }
@@ -409,7 +417,8 @@ class MainActivity : FragmentActivity() {
                 screen.setOperation(ApprovalOperation.REQUESTING)
                 try {
                     val request = JSONObject().put("fullName", name)
-                    if (status.optBoolean("requireWorkdayProfile")) request.put("employeeId", employeeId).put("photo", approvalPhoto)
+                    if (status.optBoolean("requireWorkdayProfile")) request.put("employeeId", employeeId)
+                    approvalPhoto?.let { request.put("photo", it) }
                     api.json("/registration/request", "POST", request)
                     approvalPhoto = null
                 } catch (cancelled: CancellationException) { throw cancelled }
@@ -441,12 +450,63 @@ class MainActivity : FragmentActivity() {
                 if (ApprovalPresentation.state(latest.opt("status") as? String, latest.opt("approved") as? Boolean) == EmployeeApprovalState.APPROVED) establishSession()
             } },
             onSignOut = { approvalPhoto = null; auth.signOut(); session = null; renderLogin() },
-            onPhoto = { approvalPhotoPicker.launch("image/*") }
+            onPhoto = { chooseProfilePhoto(approvalPhoto != null) { image ->
+                if (approvalScreen === screen && screen.root.isAttachedToWindow) {
+                    approvalPhoto = image
+                    screen.setPhoto(image)
+                }
+            } }
         ), emailVerified = auth.currentUser?.isEmailVerified == true)
         approvalScreen = screen
-        if (approvalPhoto != null) screen.setPhotoReady()
+        screen.setPhoto(approvalPhoto)
         mountDesigned(screen.root, screen::setBusy, screen::showMessage, screen::showNotice)
     }
+    private fun chooseProfilePhoto(hasPhoto: Boolean, result: (String?) -> Unit) {
+        val choices = listOf("Take a photo", "Choose from gallery") + if (hasPhoto) listOf("Remove photo") else emptyList()
+        AlertDialog.Builder(this).setTitle("Profile picture").setItems(choices.toTypedArray()) { _, choice ->
+            when (choice) {
+                0 -> {
+                    photoResult = result
+                    try {
+                        val dir = java.io.File(cacheDir, "profile-camera").apply { mkdirs() }
+                        cameraFile = java.io.File.createTempFile("profile-", ".jpg", dir)
+                        val uri = androidx.core.content.FileProvider.getUriForFile(this, "${packageName}.updates", checkNotNull(cameraFile))
+                        photoCamera.launch(uri)
+                    } catch (_: Exception) {
+                        cameraFile?.delete(); cameraFile = null; photoResult = null
+                        android.widget.Toast.makeText(this, "Camera unavailable. Choose from gallery.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+                1 -> {
+                    photoResult = result
+                    try { photoPicker.launch("image/*") }
+                    catch (_: android.content.ActivityNotFoundException) {
+                        photoResult = null
+                        android.widget.Toast.makeText(this, "Photo gallery unavailable.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+                2 -> AlertDialog.Builder(this).setTitle("Remove photo?")
+                    .setMessage("Your profile will show the default picture.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Remove photo") { _, _ -> result(null) }.show()
+            }
+        }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun receivePhoto(uri: Uri?, temporaryFile: java.io.File? = null) {
+        val result = photoResult
+        photoResult = null
+        if (uri == null || result == null) { temporaryFile?.delete(); return }
+        lifecycleScope.launch {
+            try {
+                val image = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { AttendancePhoto.decode(contentResolver, uri) }
+                AttendancePhoto.crop(this@MainActivity, image, result)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { android.widget.Toast.makeText(this@MainActivity, failure.message ?: "This photo could not be opened.", android.widget.Toast.LENGTH_LONG).show() }
+            finally { temporaryFile?.delete() }
+        }
+    }
+
     private fun openCachedWorkday(): Boolean {
         val uid = auth.currentUser?.uid ?: return false
         val store = SecureWorkdayStore(this)
@@ -467,7 +527,7 @@ class MainActivity : FragmentActivity() {
         dashboardScreen = null; viewerScreen = null
         val screen = DailyAttendanceScreen(this, api, employee, today,
             requestLocation = ::requestAttendanceLocation,
-            choosePhoto = { photoPicker.launch("image/*") },
+            choosePhoto = ::chooseProfilePhoto,
             export = { month, rows, pdf ->
                 exportRows = rows
                 if (pdf) pdfDownload.launch("attendance-$month.pdf") else csvDownload.launch("attendance-$month.csv")
