@@ -155,6 +155,14 @@ footer { color:var(--muted); background:#fff; }
   input:not([type=checkbox]):not([type=radio]),select,textarea { font-size:16px; }
   .onboarding ol { gap:20px; }
 }
+@media(max-width:380px) {
+  .app-header { padding-inline:10px; gap:6px; }
+  .brand { gap:6px; }
+  .brand-mark { width:34px; height:34px; }
+  .brand strong { letter-spacing:.02em; }
+  .header-actions { gap:5px; }
+  .header-button { padding-inline:6px; gap:4px; white-space:nowrap; }
+}
 @media(prefers-reduced-motion:reduce) {
   html { scroll-behavior:auto; }
   *,*::before,*::after { animation-duration:.01ms !important; transition-duration:.01ms !important; }
