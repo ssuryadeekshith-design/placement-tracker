@@ -5,8 +5,6 @@
 .workforce-panel-heading .eyebrow,.approval-gate .eyebrow { color:#6d6d6d; font-size:.7rem; margin-bottom:8px; letter-spacing:.14em; }
 .workforce-badge { display:inline-flex; align-items:center; width:fit-content; max-width:100%; padding:5px 9px; border-radius:7px; font-size:.69rem; font-weight:650; line-height:1.4; background:#f5f5f5; color:#5c5c5c; }
 .workforce-badge.success { background:#ecfdf5; color:#047857; }.workforce-badge.warning { background:#fffbeb; color:#92400e; }.workforce-badge.danger { background:#fef2f2; color:#b91c1c; }.workforce-badge.muted { background:#f4f4f4; color:#545454; }
-.access-steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; list-style:none; padding:0; margin:24px 0; font-size:.69rem; color:#737373; }
-.access-steps li { padding-top:10px; border-top:3px solid #e7e7e7; line-height:1.5; }.access-steps .complete { color:#047857; border-color:#10b981; }.access-steps .current { color:#5c5c5c; border-color:#6d6d6d; font-weight:650; }
 .verified-mail { padding:15px; border:1px solid #e7e7e7; border-radius:12px; margin-bottom:18px; background:#fafafa; }.verified-mail p { margin:8px 0 0; overflow-wrap:anywhere; font-size:.85rem; }
 .approval-state { border-radius:12px; padding:18px; margin:18px 0; border:1px solid #fde68a; background:#fffbeb; color:#92400e; }.approval-state h3 { font-size:1rem; margin:13px 0 8px; }.approval-state p:last-child { margin-bottom:0; }.approval-state.rejected { border-color:#fecaca; background:#fef2f2; color:#991b1b; }.approval-state.approved { border-color:#a7f3d0; background:#ecfdf5; color:#047857; }
 .workforce-notice { padding:16px; background:#f5f5f5; color:#4b4b4b; border-radius:12px; font-size:.85rem; }

@@ -74,6 +74,7 @@ test('an unverified account cannot bind a device or access attendance', async ()
   mockUser.emailVerified = false;
   render(<App />);
   expect(await screen.findByRole('heading', { name: 'Verify your email' })).toBeInTheDocument();
+  expect(screen.queryByRole('list', { name: 'Account setup progress' })).not.toBeInTheDocument();
   expect(api.post).not.toHaveBeenCalled(); expect(api.get).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'I have verified my email' }));
   await waitFor(() => expect(reload).toHaveBeenCalledWith(mockUser));
@@ -110,13 +111,14 @@ test('a device binding rejection prevents attendance access', async () => {
   expect(screen.queryByRole('heading', { name: 'Mark your attendance' })).not.toBeInTheDocument();
 });
 
-test('signing out keeps the first verified email remembered', async () => {
+test('signing out shows a blank sign-in form without disclosing a previous account', async () => {
+  localStorage.setItem('placement-bound-email', 'student@shikshavertex.in');
   await dashboard();
-  expect(localStorage.getItem('placement-bound-email')).toBe(mockUser.email);
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
   expect(await screen.findByRole('heading', { name: 'Sign in to check in' })).toBeInTheDocument();
-  expect(localStorage.getItem('placement-bound-email')).toBe('student@shikshavertex.in');
-  expect(screen.getByText(/This browser was first registered to/)).toBeInTheDocument();
+  expect(screen.getByLabelText('Email address')).toHaveValue('');
+  expect(screen.queryByText(/This browser was first registered to/)).not.toBeInTheDocument();
+  expect(screen.queryByText('student@shikshavertex.in')).not.toBeInTheDocument();
 });
 
 test('verified refresh establishes a session only after reloading verification status', async () => {

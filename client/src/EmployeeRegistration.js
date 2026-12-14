@@ -68,7 +68,6 @@ export function EmployeeApplication({ email, onApproved }) {
   const state = status?.status;
   return <section className="card auth-card approval-gate" aria-labelledby="employee-approval-title">
     <p className="eyebrow">Your account setup</p><h2 id="employee-approval-title">Employee access approval</h2>
-    <ol className="access-steps" aria-label="Account setup progress"><li className="complete">1 · Email verified</li><li className="current" aria-current="step">2 · HR identity review</li><li>3 · Employee attendance</li></ol>
     <div className="verified-mail"><span className="workforce-badge success">Verified work email</span><p>{email}</p></div>
     <p>Verify your work email, enter your full employee name, and request HR approval. Registration alone does not grant attendance access.</p>
     {error && <p role="alert" className="alert error">{error}</p>}

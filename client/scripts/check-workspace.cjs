@@ -125,7 +125,12 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await until(`!document.querySelector('#my-history tbody')?.innerText.includes('Daily employee attendance')`);
  session=viewer;
  await db.collection('AttendanceViewers').doc(emails.viewer).set({enabled:false},{merge:true});await click('Refresh attendance records');await until(`document.querySelector('.attendance-dashboard [role=alert]') && !document.querySelector('.attendance-dashboard tbody')`);await assert(`!document.querySelector('.range-export')`,'Viewer revocation kept CSV controls');
- session=employee;await click('Sign out');await until(`document.body.innerText.includes('Sign in to check in')`);await assert(`document.body.innerText.includes('This browser was first registered to') && !document.querySelector('#my-history')`,'Sign-out lost browser binding or retained personal history');
+ session=employee;
+ const bindingCookie = async () => (await send('Network.getCookies',{urls:[`http://127.0.0.1:${server.address().port}/`]})).cookies.find(cookie=>cookie.name==='placement_device')?.value;
+ const previousBinding = await bindingCookie();
+ await click('Sign out');await until(`document.body.innerText.includes('Sign in to check in')`);
+ await assert(`document.querySelector('#email')?.value==='' && !document.querySelector('#my-history') && !document.body.innerText.includes('This browser was first registered to')`,'Sign-out disclosed the previous profile');
+ if(!previousBinding || previousBinding!==await bindingCookie()) throw Error('Sign-out changed the browser binding');
  await until(`[...document.querySelectorAll('.brand-logo,.onboarding-art img')].every(image=>image.complete&&image.naturalWidth>0)`);
  await shot('sign-in');await mobile('sign-in');
  await evaluate(`document.querySelectorAll('.tabs button')[1].click()`);await until(`document.querySelector('.auth-card h2')?.innerText==='Create your account'`);await shot('registration');await mobile('registration');

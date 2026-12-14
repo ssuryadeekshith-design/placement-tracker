@@ -1,4 +1,4 @@
-# Shiksha Vertex attendance
+# Shikshavertex attendance
 
 The [private employee email import](docs/employee-email-import.md) matches official
 registration emails to existing employee profiles while preserving HR approval.
@@ -26,7 +26,7 @@ There is no installed indoor equipment, as confirmed by the owner. The 100 m fen
 
 ## Employee directory and HR approval
 
-The provided 64 Shiksha Vertex employee profiles are included with their names, designations, departments and teams. Newly verified company-email accounts request HR approval; an administrator links the request to a specific employee before attendance access is granted. The original eight approved accounts remain approved. No emails are guessed from names and no managerial title grants app permissions.
+The provided 64 Shikshavertex employee profiles are included with their names, designations, departments and teams. Newly verified company-email accounts request HR approval; an administrator links the request to a specific employee before attendance access is granted. The original eight approved accounts remain approved. No emails are guessed from names and no managerial title grants app permissions.
 
 The owner selected `hr@shikshavertex.in` as the initial HR administrator, provisioned once after verified ownership. Android and web HR controls support approval/rejection and a private directory. Startup safely seeds missing employee records without overwriting HR changes. See [onboarding, bootstrap, signing and rollout](docs/employee-approval.md).
 

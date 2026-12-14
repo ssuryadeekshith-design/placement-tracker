@@ -31,7 +31,7 @@ recommendation, not a claim that one vendor has the universally “best” front
 
 ## Design decisions
 
-Keep the approved red Shiksha Vertex logo, Inter typeface, indigo/royal blue,
+Keep the approved red Shikshavertex logo, Inter typeface, indigo/royal blue,
 white surfaces and amber/green/red semantic states. Use a navy workspace sidebar,
 a focused public sign-in layout, stronger heading hierarchy, generous card spacing,
 clear form boundaries and responsive report tables. Native screens share the same
