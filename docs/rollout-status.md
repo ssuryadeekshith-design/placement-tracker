@@ -10,7 +10,7 @@ The previously live web bundle had no public Firebase config and contained the �
 
 Render's existing `server` / `npm ci` setup now runs a Render-only install hook that installs and builds the React frontend too. Ordinary local/CI server installs do not start web builds. Node 22 is pinned for either repository-root or server-root Render configuration. A web build failure stops deployment before publishing the new bundle. Existing server runtime credentials, cookie secret, policy and passkey origins are preserved.
 
-The public `/api/health` response now includes `deploymentCommit`, from Render's `RENDER_GIT_COMMIT`; `client/build/build-info.json` identifies the compiled web commit. Both must match the deployed source. If Render auto-deploy is disabled, open the Placement Tracker service → Manual Deploy → Deploy latest commit. The agent has GitHub push access, but no Render management credential or authenticated Render desktop session to press that control or change service settings.
+The public `/api/health` response now includes `deploymentCommit`, from Render's `RENDER_GIT_COMMIT`; `client/build/build-info.json` identifies the compiled web commit. Both must match the deployed source. If Render auto-deploy is disabled, open the Shikshavertex Attendance service → Manual Deploy → Deploy latest commit. The agent has GitHub push access, but no Render management credential or authenticated Render desktop session to press that control or change service settings.
 
 ## APK candidate
 
