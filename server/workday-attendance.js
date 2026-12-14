@@ -321,7 +321,8 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
             return minutes[0] * 60 + minutes[1];
         });
         const avg = checkIns.length ? Math.round(checkIns.reduce((sum, value) => sum + value, 0) / checkIns.length) : null;
-        res.json({ month, days, summary: {
+        const hasAttendanceData = days.some(day => byDate.has(day.date) || statusByDate.has(day.date));
+        res.json({ month, days, hasAttendanceData, summary: {
             present: days.filter(day => ['Present', 'Late'].includes(day.status)).length, late: days.filter(day => day.status === 'Late').length,
             absent: days.filter(day => day.status === 'Absent').length,
             averageCheckIn: avg === null ? null : `${String(Math.floor(avg / 60)).padStart(2, '0')}:${String(avg % 60).padStart(2, '0')}`,

@@ -64,11 +64,12 @@ class DailyAttendanceScreen(
     private val choosePhoto: () -> Unit,
     private val export: (String, List<List<String>>, Boolean) -> Unit,
     private val onSignOut: () -> Unit,
-    private val onReports: (() -> Unit)?,
+    private val onHrControl: (() -> Unit)?,
     private val hrGuideAvailable: Boolean,
     private val verifyCheckIn: suspend (JSONObject, android.net.Network?) -> String,
     private val setUpPasskey: suspend () -> Unit,
     private val legacy: LegacyDailyAttendance?,
+    initialPhoneIssue: String?,
 ) {
     private val scope = activity.lifecycleScope
     private val ui = AttendanceUi(activity)
@@ -85,6 +86,8 @@ class DailyAttendanceScreen(
     private var month = YearMonth.parse(today.getString("date").take(7))
     private var offset = initial.optLong("serverTime", System.currentTimeMillis()) - initial.optLong("receivedAt", System.currentTimeMillis())
     private var captureJob: Job? = null
+    private var historyJob: Job? = null
+    private var phoneIssue = initialPhoneIssue
     private var retryAfterWifiSettings: String? = null
     private var working = false
     private var onHistory = false
@@ -144,7 +147,10 @@ class DailyAttendanceScreen(
                     }
                 }
             }
-            override fun onViewDetachedFromWindow(view: View) { passkeyStatusJob?.cancel() }
+            override fun onViewDetachedFromWindow(view: View) {
+                passkeyStatusJob?.cancel()
+                historyJob?.cancel()
+            }
         })
     }
 
@@ -169,6 +175,14 @@ class DailyAttendanceScreen(
         if (onHistory) return
         anchors.clear()
         area.removeAllViews()
+        onHrControl?.let { open ->
+            val toolbar = ui.row().apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+            area.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
+            ui.button(toolbar, "HR Control", action = open).apply {
+                layoutParams = LinearLayout.LayoutParams(-2, -2)
+                isEnabled = !working
+            }
+        }
         val record = record()
         val checkedIn = record != null && displayTimestamp(record, "checkIn") != null
         val checkedOut = record != null && displayTimestamp(record, "checkOut") != null
@@ -222,13 +236,14 @@ class DailyAttendanceScreen(
         }
         if (record?.optString("status") == "Leave" && !checkedIn) add("Leave recorded for today.", 17f, true)
         if (feedback.isNotBlank()) add(feedback).accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        phoneIssue?.let { add(it).accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         val pending = legacy == null && store.get(pendingKey) != null
         if (pending) add("Pending sync. Attendance will sync when the phone reconnects.", 15f, true)
         if (legacy != null && !checkedIn && today.opt("eventId") !is String) add("Check-in hasn’t opened for today. Contact HR if you’re at the office.")
         val canMark = if (legacy == null) !checkedOut else !checkedIn
         if (canMark && record?.optString("status") != "Leave") button(if (checkedIn) "Mark check-out" else "Tap here to mark your attendance today", true) {
             requestMark(if (checkedIn) "out" else "in")
-        }.also { anchors[if (checkedIn) "check-out" else "check-in"] = it }.isEnabled = !working && !pending
+        }.also { anchors[if (checkedIn) "check-out" else "check-in"] = it }.isEnabled = !working && !pending && phoneIssue == null
         if (feedback.contains("Wi-Fi", true) && !working) button("Connect to office Wi-Fi") {
             retryAfterWifiSettings = if (checkedIn) "out" else "in"
             activity.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
@@ -237,7 +252,6 @@ class DailyAttendanceScreen(
         button("Refresh attendance") { refresh() }.isEnabled = !working
         button("Attendance history") { guidedTour.interrupt(); showTourView(true) }.also { anchors["history"] = it }.isEnabled = !working
         button("Profile and settings") { guidedTour.interrupt(); settings() }.also { anchors["profile-settings"] = it }.isEnabled = !working
-        onReports?.let { button("Live attendance", action = it) }
         button("Sign out", action = onSignOut).isEnabled = !working
     }
 
@@ -246,7 +260,13 @@ class DailyAttendanceScreen(
     private fun showTourView(history: Boolean) {
         if (onHistory == history) return
         onHistory = history
-        if (history) loadHistory() else home()
+        if (history) {
+            month = currentHistoryMonth()
+            loadHistory()
+        } else {
+            historyJob?.cancel()
+            home()
+        }
     }
 
     private fun early(at: Long): Boolean {
@@ -436,6 +456,7 @@ class DailyAttendanceScreen(
             try {
                 if (legacy != null) { today = legacy.today(); feedback = ""; return@launch }
                 api.workday("/phone", "POST", JSONObject())
+                phoneIssue = null
                 val response = api.workday("/today").put("receivedAt", System.currentTimeMillis())
                 today = response; offset = response.getLong("serverTime") - response.getLong("receivedAt")
                 store.put(todayKey, today.toString()); feedback = ""
@@ -571,23 +592,36 @@ class DailyAttendanceScreen(
             catch (error: Exception) { feedback = error.message ?: "Could not upload your photo."; home() }
         }
     }
+    private fun currentHistoryMonth() = YearMonth.from(Instant.ofEpochMilli(serverTime()).atZone(Workday.zone))
+
     private fun loadHistory() {
+        historyJob?.cancel()
         anchors.clear()
         area.removeAllViews(); clockView = null; dayView = null
         add("Attendance history", 24f, true)
         button("Back to today") { guidedTour.interrupt(); showTourView(false) }
         add(month.toString(), 18f, true)
         button("Previous month") { month = month.minusMonths(1); loadHistory() }
-        button("Next month") { month = month.plusMonths(1); loadHistory() }.isEnabled = month < YearMonth.from(Instant.ofEpochMilli(serverTime()).atZone(Workday.zone))
+        if (month < currentHistoryMonth()) button("This month") { month = currentHistoryMonth(); loadHistory() }
         button(if (calendar) "Show list" else "Show calendar") { calendar = !calendar; loadHistory() }
         if (legacy == null) button("Request a correction") { guidedTour.interrupt(); correctionDialog() }.also { anchors["correction"] = it }
         val current = month
-        scope.launch {
+        val loading = add("Loading attendance history…").apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        historyJob = scope.launch {
             try {
                 val history = legacy?.history(current) ?: api.workday("/history?month=$current")
                 if (!onHistory || month != current) return@launch
                 val days = history.getJSONArray("days").objects()
+                val hasAttendanceData = history.opt("hasAttendanceData") as? Boolean ?: days.any { day ->
+                    day.opt("checkIn") is String || day.opt("checkOut") is String ||
+                        day.optString("status") in listOf("Present", "Late", "Half Day", "Leave")
+                }
+                if (!hasAttendanceData) {
+                    loading.text = "No data"
+                    return@launch
+                }
                 val summary = history.getJSONObject("summary")
+                area.removeView(loading)
                 if (legacy == null) {
                     add("${summary.getInt("present")} present · ${summary.getInt("late")} late · ${summary.getInt("absent")} absent")
                     add("Average check-in: ${summary.opt("averageCheckIn") as? String ?: "—"} IST")
@@ -614,7 +648,7 @@ class DailyAttendanceScreen(
                     add((listOf("${row[0]} · ${row[4]}", "In ${row[1]} · Out ${row[2]} · ${row[3]}") + proof).joinToString("\n"))
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { if (onHistory && month == current) { add(error.message ?: "Could not load history."); button("Retry history") { loadHistory() } } }
+            catch (error: Exception) { if (onHistory && month == current) { loading.text = error.message ?: "Could not load history."; button("Retry history") { loadHistory() } } }
         }
     }
     private fun drawCalendar(month: YearMonth, days: List<JSONObject>) {

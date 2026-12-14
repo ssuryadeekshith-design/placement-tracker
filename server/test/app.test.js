@@ -1010,6 +1010,28 @@ test('daily registration checks the roster ID and moves the photo into the emplo
   assert.equal(other.data.photo, null);
 });
 
+test('personal history distinguishes saved entries from generated calendar days', async t => {
+  const f = await fixture(t, {
+    'Users/alice': { email: ALICE, employeeId: 'SV997', createdAt: '2026-09-01T00:00:00Z' },
+    'System/workday-attendance': { absenceFrom: '2026-09-01', offices: [], workDays: [1, 2, 3, 4, 5, 6], holidays: [] },
+    'AttendanceLogs/archive': { uid: 'alice', workDate: '2026-09-05', timestamp: '2026-09-05T06:00:00Z' },
+    'AttendanceLogs/other-employee': { uid: 'bob', workDate: '2026-10-05', timestamp: '2026-10-05T06:00:00Z' },
+  }, {}, { required: false }, { workdayAttendance: true });
+  const alice = { cookie: (await f.session()).cookie };
+  const history = async month => {
+    const result = await f.request(`/workday/history?month=${month}`, alice);
+    assert.equal(result.status, 200);
+    return result.data;
+  };
+  const october = await history('2026-10');
+  assert.ok(october.days.some(day => day.status === 'Holiday' || day.status === 'Absent'));
+  assert.equal(october.hasAttendanceData, false);
+  assert.equal((await history('2026-09')).hasAttendanceData, true);
+  await f.db.collection('AttendanceMonths').doc('2026-10').collection('Overrides').doc('2026-10-05-SV997')
+    .set({ employeeId: 'SV997', date: '2026-10-05', status: 'Absent' });
+  assert.equal((await history('2026-10')).hasAttendanceData, true);
+});
+
 test('the shared HR register preserves evidence and employee data across month rollover and exports styled workbooks', async t => {
   const ExcelJS = require('exceljs');
   const f = await fixture(t, {}, {}, { required: false }, { workdayAttendance: true, wifi: { allowedBssids: [] } });

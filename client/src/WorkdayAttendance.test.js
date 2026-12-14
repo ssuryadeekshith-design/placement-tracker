@@ -20,6 +20,37 @@ test('shows the name from the work email below the logo', async () => {
   expect(screen.getByRole('img', { name: 'Shikshavertex logo' })).toBeInTheDocument();
 });
 
+test('previous months only show attendance when a saved record or HR decision exists', async () => {
+  api.get.mockImplementation(async url => {
+    if (url === '/workday/today') return { data: start };
+    const month = url.split('=')[1];
+    return { data: {
+      month,
+      hasAttendanceData: month === '2026-10',
+      days: [{ date: `${month}-02`, status: month === '2026-10' ? 'Leave' : 'Holiday' }],
+      summary: { present: 0, late: 0, absent: 0 },
+    } };
+  });
+  jest.useFakeTimers().setSystemTime(new Date('2026-12-14T06:00:00Z'));
+  try {
+    render(<WorkdayAttendance user={user} />);
+    await screen.findByText('Attendance marked');
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    await screen.findByText('No data');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
+    await screen.findByText('No data');
+    expect(screen.getByLabelText('Month')).toHaveValue('2026-11');
+    expect(screen.getByRole('button', { name: 'Download CSV' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Next month' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
+    expect(await screen.findByRole('cell', { name: 'Leave' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download CSV' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'This month' }));
+    expect(screen.getByLabelText('Month')).toHaveValue('2026-12');
+    await screen.findByText('No data');
+  } finally { jest.useRealTimers(); }
+});
+
 test('an existing check-in is shown and early check-out only submits after confirmation', async () => {
   api.get.mockResolvedValue({ data: start });
   const native = jest.fn(async ({ action }) => ({ status: 200, data: action === 'markWorkday' ? { record: { ...start.record, checkOut, workedSeconds: 5340 } } : { pending: false } }));

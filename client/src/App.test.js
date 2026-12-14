@@ -186,6 +186,27 @@ test('a viewer-only account sees attendance reporting without employee or HR con
   expect(api.get.mock.calls.some(([path]) => ['/events', '/attendance-summary', '/biometrics'].includes(path))).toBe(false);
 });
 
+test('an authorized HR account opens personal attendance and enters HR through the header', async () => {
+  mockUser.email = 'surya_deekshith@shikshavertex.in';
+  api.post.mockResolvedValue({ data: { user: {
+    uid: 'u1', email: mockUser.email, role: 'committee', canViewAllAttendance: true, canViewLiveAttendance: true,
+  }, venue: { ...venue, workdayAttendance: true } } });
+  const original = api.get.getMockImplementation();
+  api.get.mockImplementation(async path => {
+    if (path === '/workday/today') return { data: { record: null, date: event.date, serverTime: Date.now(), offices: [] } };
+    if (path === '/hr/attendance/today') return { data: { date: event.date, employees: [], notices: [] } };
+    return original(path);
+  });
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'Surya Deekshith' })).toBeInTheDocument();
+  expect(api.get).not.toHaveBeenCalledWith('/hr/attendance/today');
+  const header = () => within(screen.getByRole('banner'));
+  fireEvent.click(header().getByRole('button', { name: 'HR Control' }));
+  expect(await screen.findByRole('heading', { name: 'Today’s attendance' })).toBeInTheDocument();
+  fireEvent.click(header().getByRole('button', { name: 'My attendance' }));
+  expect(await screen.findByRole('heading', { name: 'Surya Deekshith' })).toBeInTheDocument();
+});
+
 
 test('password visibility is explicit and switching registration modes clears the secret', () => {
   mockUser = null; firebaseConfig.auth.currentUser = null;

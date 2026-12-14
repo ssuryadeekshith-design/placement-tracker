@@ -466,7 +466,7 @@ class MainActivity : FragmentActivity() {
         return allowedEmail && employee.optBoolean("canViewLiveAttendance", true)
     }
 
-    private fun mountWorkday(employee: JSONObject, today: JSONObject, legacy: LegacyDailyAttendance? = null) {
+    private fun mountWorkday(employee: JSONObject, today: JSONObject, legacy: LegacyDailyAttendance? = null, phoneIssue: String? = null) {
         dashboardScreen = null; viewerScreen = null
         val screen = DailyAttendanceScreen(this, api, employee, today,
             requestLocation = ::requestAttendanceLocation,
@@ -476,7 +476,7 @@ class MainActivity : FragmentActivity() {
                 if (pdf) pdfDownload.launch("attendance-$month.pdf") else csvDownload.launch("attendance-$month.csv")
             },
             onSignOut = { WorkdayReminder.cancel(this); signOutAccount() },
-            onReports = if (session != null && canOpenLiveAttendance(employee)) ({
+            onHrControl = if (session != null && canOpenLiveAttendance(employee)) ({
                 runAction { if (legacy == null) openHrWorkspace(employee) else renderDashboard(legacyControls = true) }
             }) else null,
             hrGuideAvailable = canOpenLiveAttendance(employee),
@@ -484,7 +484,7 @@ class MainActivity : FragmentActivity() {
                 verifyAttendanceBiometrics { api.workday("/passkey/options", "POST", request, network) }
             },
             setUpPasskey = ::enrollPasskey,
-            legacy = legacy)
+            legacy = legacy, initialPhoneIssue = phoneIssue)
         dailyScreen = screen
         mountDesigned(screen.root, {}, { message -> if (message.isNotBlank()) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show() })
     }
@@ -492,7 +492,12 @@ class MainActivity : FragmentActivity() {
         val store = SecureWorkdayStore(this)
         val uid = employee.getString("uid")
         try {
-            api.workday("/phone", "POST", JSONObject())
+            // An HR account can manage attendance from a phone other than its personal check-in phone.
+            val phoneIssue = try { api.workday("/phone", "POST", JSONObject()); null }
+            catch (error: ApiException) {
+                if (error.status != 403 || !canOpenLiveAttendance(employee)) throw error
+                error.message ?: "Use your registered attendance phone."
+            }
             val today = api.workday("/today").put("receivedAt", System.currentTimeMillis())
             store.put("profile-$uid", employee.toString())
             store.put("today-$uid", today.toString())
@@ -500,7 +505,7 @@ class MainActivity : FragmentActivity() {
             if (today.optJSONObject("record")?.opt("checkIn") is String) {
                 getSharedPreferences("workday_settings", MODE_PRIVATE).edit().putString("marked_date", today.getString("date")).apply()
             }
-            mountWorkday(employee, today)
+            mountWorkday(employee, today, phoneIssue = phoneIssue)
         } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
             if ((error is java.io.IOException || error is com.google.firebase.FirebaseNetworkException || error is ApiException && error.status >= 500) && openCachedWorkday()) return
@@ -511,6 +516,7 @@ class MainActivity : FragmentActivity() {
         if (hrWorkspace != null) return
         check(canOpenLiveAttendance(employee)) { "Live attendance access is required." }
         dailyScreen = null; dashboardScreen = null; viewerScreen = null
+        val personal: () -> Unit = { runAction { renderWorkday(employee) } }
         val workspace = HrWorkspace(this, api, employee.getString("uid"),
             chooseFile = { intent, callback ->
                 hrFileCallback?.onReceiveValue(null)
@@ -519,7 +525,7 @@ class MainActivity : FragmentActivity() {
                 catch (_: android.content.ActivityNotFoundException) { hrFileCallback = null; false }
             },
             saveExport = ::saveExcel,
-            personal = { runAction { renderWorkday(employee) } },
+            personal = personal,
             signOut = ::signOutAccount)
         hrWorkspace = workspace
         val ui = AttendanceUi(this)
@@ -527,7 +533,10 @@ class MainActivity : FragmentActivity() {
         val host = android.widget.FrameLayout(this).apply { addView(body, android.widget.FrameLayout.LayoutParams(-1, -1)) }
         val guide = GuidedTour(this, api, employee.getString("uid"), host, findAnchor = { null }, navigate = {},
             wifiRequired = { false }, hasReceipt = { false }, canStart = { false }, role = "hr", showDock = false, standalone = true)
-        ui.button(body, "Replay HR tour") { guide.open(replay = true) }
+        val toolbar = ui.row()
+        body.addView(toolbar)
+        ui.button(toolbar, "My attendance", action = personal).layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        ui.button(toolbar, "Replay HR tour") { guide.open(replay = true) }.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         body.addView(workspace.view, LinearLayout.LayoutParams(-1, 0, 1f))
         mountDesigned(host, {}, { value ->
             if (value.isNotBlank()) android.widget.Toast.makeText(this, value, android.widget.Toast.LENGTH_LONG).show()
@@ -540,7 +549,7 @@ class MainActivity : FragmentActivity() {
         if (dashboardScreen == null && viewerScreen == null) showDesignLoading(if (employee.optString("role") == "attendance-viewer") "Loading attendance records" else "Loading my attendance")
         if (employee.optString("role") == "attendance-viewer") { renderAttendanceReport(); return }
         if (session?.optJSONObject("venue")?.optBoolean("workdayAttendance") == true) {
-            if (canOpenLiveAttendance(employee)) openHrWorkspace(employee) else renderWorkday(employee)
+            renderWorkday(employee)
             return
         }
         if (!canOpenLiveAttendance(employee) || !legacyControls && celebrateEventId.isBlank()) {

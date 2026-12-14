@@ -17,7 +17,7 @@ test('calendar records India dates and never labels an empty day as an absence',
   expect(screen.getByText('No attendance records match these filters.')).toBeInTheDocument();
   expect(screen.queryByText('Absent')).not.toBeInTheDocument();
   expect(screen.getByText('A day without a record is not an absence or leave decision.')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Next attendance month' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Next attendance month' })).not.toBeInTheDocument();
 });
 
 test('table sorts exact original timestamps, filters sessions and searches employee emails', () => {
@@ -77,6 +77,7 @@ test('calendar counts records independently of table filters and returns to this
   fireEvent.change(screen.getByLabelText('History session'), { target: { value: 'b' } });
   expect(date).toHaveClass('record-level-2');
   fireEvent.click(screen.getByRole('button', { name: 'Previous attendance month' }));
+  expect(screen.getByText('No data')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'This month' }));
   expect(screen.getByRole('button', { name: '2026-11-04: 2 recorded check-ins' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Clear history filters' }));
