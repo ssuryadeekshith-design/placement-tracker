@@ -2,6 +2,7 @@ import HrAttendance from './HrAttendance';
 import HrAttendanceHistory from './HrAttendanceHistory';
 import { hrNative, isAndroidHr } from './hrNative';
 import WorkdayAttendance from './WorkdayAttendance';
+import ProfilePhoto, { useProfilePhotoUpload } from './ProfilePhoto';
 import WorkdayAdmin from './WorkdayAdmin';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import AttendanceDashboard from './AttendanceDashboard';
@@ -129,7 +130,19 @@ function CheckIn({ events, logs, venue, employeeUid, onRecorded, onRefresh, busy
   </section>;
 }
 
+function LegacyProfilePhoto({ uid, photo, onPhoto }) {
+  const { photoBusy, photoNotice, failedPhoto, savePhoto } = useProfilePhotoUpload(value => onPhoto({ uid, photo: value }));
+  useEffect(() => {
+    let active = true;
+    api.get('/workday/photo').then(({ data }) => { if (active) onPhoto({ uid, photo: data.photo }); }).catch(() => {});
+    return () => { active = false; };
+  }, [uid, onPhoto]);
+  return <ProfilePhoto photo={photo} fallback="/shikshavertex-192.png" onChange={savePhoto} busy={photoBusy} notice={photoNotice}
+    retry={failedPhoto === undefined ? undefined : () => savePhoto(failedPhoto)} />;
+}
+
 function AccountApp() {
+  const [legacyPhoto, setLegacyPhoto] = useState(null);
   const [approvalRequired, setApprovalRequired] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState(null);
   const [session, setSession] = useState(null);
@@ -248,6 +261,7 @@ function AccountApp() {
   const onPersonalHome = canOpenHr && !hrControlsOpen;
   const showCommitteeTools = committee && !onPersonalHome;
   const personalWorkday = workday && (onPersonalHome || (session.user.role === 'student' && !session.user.canViewAllAttendance));
+  const legacyAvatar = legacyPhoto?.uid === session?.user.uid ? legacyPhoto?.photo : null;
   const ownLogs = committee ? summary.logs.filter(log => log.uid === session?.user.uid) : summary.logs;
   const tourUser = !loading && !onPersonalHome ? session?.user : null;
   return <GuidedTour key={tourUser ? `${tourUser.uid}:${tourUser.role}` : 'public'} user={tourUser} workday={workday}><div className={`app-shell ${session ? 'is-authenticated' : 'is-public'}`}>
@@ -288,8 +302,8 @@ function AccountApp() {
                   <AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit={committee} onRecordDeleted={removeRecord} />
                 </div>}
                 {showCommitteeTools && <><div id="hr-directory" className="workspace-section"><EmployeeAdministration onChanged={accountsChanged} /></div><div id="hr-controls" className="workspace-section">{workday && <WorkdayAdmin onChanged={accountsChanged} />}<GuidedTourSettings /><Committee venue={session.venue} events={events} logs={summary.logs} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></div></>}
-                {session.user.role !== 'attendance-viewer' && (workday ? <WorkdayAttendance key={session.user.uid} user={session.user} onRecorded={accountsChanged} /> : <><section id="my-check-in" className="workspace-section"><Venue venue={session.venue} /><CheckIn key={session.user.uid} employeeUid={session.user.uid} onRecorded={recorded} events={events} logs={ownLogs} venue={session.venue} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></section>
-                  <section id="my-history" className="card workspace-section"><div className="section-heading"><div className="icon-box"><CalendarDays aria-hidden="true" /></div><div><h2>Your attendance</h2><p>Your original recorded session check-ins.</p></div></div><History logs={ownLogs} events={events} /></section></>)}
+                {session.user.role !== 'attendance-viewer' && (workday ? <WorkdayAttendance key={session.user.uid} user={session.user} onRecorded={accountsChanged} /> : <><section id="my-check-in" className="workspace-section"><LegacyProfilePhoto key={session.user.uid} uid={session.user.uid} photo={legacyAvatar} onPhoto={setLegacyPhoto} /><Venue venue={session.venue} /><CheckIn key={session.user.uid} employeeUid={session.user.uid} onRecorded={recorded} events={events} logs={ownLogs} venue={session.venue} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></section>
+                  <section id="my-history" className="card workspace-section"><div className="section-heading">{legacyAvatar ? <img className="profile-history-photo" src={legacyAvatar} alt="" /> : <div className="icon-box"><CalendarDays aria-hidden="true" /></div>}<div><h2>Your attendance</h2><p>Your original recorded session check-ins.</p></div></div><History logs={ownLogs} events={events} /></section></>)}
                 {session.user.canViewAllAttendance && !committee && session.user.role !== 'attendance-viewer' && <div id="all-attendance" className="workspace-section"><AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit={committee} onRecordDeleted={removeRecord} live={workday && committee} /></div>}
                 {!workday && session.user.role !== 'attendance-viewer' && <div id="movement-report" className="workspace-section"><DailyReport key={session.user.uid} user={session.user} accountsRevision={accountsRevision} /></div>}
                 <p className="privacy-note"><ShieldCheck size={17} aria-hidden="true" />This browser is registered to {session.user.email}. Location is checked when you submit attendance, not when you open the app. Signing out preserves the browser binding.</p>

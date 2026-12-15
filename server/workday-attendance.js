@@ -1,4 +1,4 @@
-const { cellRef, markMonthChanged, monthRef, monthOf, scheduleOf } = require('./attendance-register');
+const { cellRef, markMonthChanged, monthRef, scheduleOf } = require('./attendance-register');
 const { HttpError, checkLocation, attendanceVenue, digest, distanceMeters, indiaDate, safeEqual } = require('./security');
 const { normalizeIp } = require('./wifi-attendance');
 const { readAttendanceProof } = require('./biometrics');
@@ -15,7 +15,7 @@ const atTime = (day, time) => Date.parse(`${day}T${time}:00+05:30`);
 const iso = ms => new Date(ms).toISOString();
 const eventId = day => `workday-${day}`;
 const recordId = (uid, day) => digest(`${eventId(day)}:${uid}`);
-const validAttendancePhoto = photo => typeof photo === 'string' && photo.length <= 14000 && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(photo);
+const validAttendancePhoto = photo => typeof photo === 'string' && photo.length <= 270000 && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(photo);
 const maxEvidenceAge = 5 * 60 * 1000;
 const requiresOfficeWifi = office => office?.requireWifi !== false;
 
@@ -138,6 +138,31 @@ function publicRecord(log, status) {
         office: log.officeName || null, ...workdayVerification(log) };
 }
 
+function registerProfilePhotoRoutes({ app, db, config, now, employeeRoute, asyncRoute, limit }) {
+    app.get('/api/workday/photo', ...employeeRoute, asyncRoute(async (req, res) => {
+        const user = await db.collection('Users').doc(req.identity.uid).get();
+        res.json({ photo: data(user)?.attendancePhoto || null, configured: data(user)?.attendancePhoto !== undefined });
+    }));
+    app.put('/api/workday/photo', ...employeeRoute, asyncRoute(async (req, res) => {
+        limit(`workday-photo:${req.identity.uid}`, 5);
+        const { photo } = req.body;
+        if (photo !== null && !validAttendancePhoto(photo)) {
+            throw new HttpError(400, 'Upload a cropped JPEG profile photo.');
+        }
+        const employeeId = req.user.employeeId;
+        const date = indiaDate(now());
+        await db.runTransaction(async tx => {
+            const employee = employeeId ? await tx.get(db.collection('Employees').doc(employeeId)) : null;
+            tx.set(db.collection('Users').doc(req.identity.uid), { attendancePhoto: photo }, { merge: true });
+            if (employee?.exists && employee.data().uid === req.identity.uid) {
+                tx.set(employee.ref, { attendancePhoto: photo }, { merge: true });
+            }
+            if (config.workdayAttendance) markMonthChanged(tx, db, date);
+        });
+        res.json({ success: true });
+    }));
+}
+
 function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committee, asyncRoute, limit }) {
     const route = [...interactiveRoute];
     const hr = [...route, committee];
@@ -203,24 +228,6 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
         res.json({ date, serverTime: time, record: publicRecord(data(record), override?.data()?.status), photo: data(user)?.attendancePhoto || null,
             shiftStart: policy.shiftStart, shiftEnd: policy.shiftEnd, holiday: policy.holidays.includes(date),
             offices: policy.offices.map(({ allowedIps, ...office }) => attendanceVenue(office)) });
-    }));
-    app.put('/api/workday/photo', ...route, asyncRoute(async (req, res) => {
-        limit(`workday-photo:${req.identity.uid}`, 5);
-        const { photo } = req.body;
-        if (photo !== null && !validAttendancePhoto(photo)) {
-            throw new HttpError(400, 'Upload a small JPEG profile photo.');
-        }
-        const employeeId = req.user.employeeId;
-        const date = indiaDate(now());
-        await db.runTransaction(async tx => {
-            const employee = employeeId ? await tx.get(db.collection('Employees').doc(employeeId)) : null;
-            const roster = employeeId ? await tx.get(monthRef(db, monthOf(date)).collection('Roster').doc(employeeId)) : null;
-            tx.set(db.collection('Users').doc(req.identity.uid), { attendancePhoto: photo }, { merge: true });
-            if (employee?.exists && employee.data().uid === req.identity.uid) tx.set(employee.ref, { attendancePhoto: photo }, { merge: true });
-            if (roster?.exists) tx.set(roster.ref, { photo }, { merge: true });
-            markMonthChanged(tx, db, date);
-        });
-        res.json({ success: true });
     }));
     app.post('/api/workday/integrity', ...route, asyncRoute(async (req, res) => {
         limit(`workday-integrity:${req.identity.uid}`, 8);
@@ -415,4 +422,4 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
     };
 }
 
-module.exports = { registerWorkdayRoutes, validAttendancePhoto, durationSeconds, workdayVerification, defaults };
+module.exports = { registerWorkdayRoutes, registerProfilePhotoRoutes, validAttendancePhoto, durationSeconds, workdayVerification, defaults };

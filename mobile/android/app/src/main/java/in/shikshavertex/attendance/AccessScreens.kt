@@ -303,6 +303,7 @@ class EmployeeApprovalScreen(context: Context, email: String, private val status
     private val refresh: Button
     private var request: Button? = null
     private var photoButton: Button? = null
+    private var photo: String? = null
     private var hasPhoto = false
     val root: View get() = frame.root
 
@@ -348,7 +349,8 @@ class EmployeeApprovalScreen(context: Context, email: String, private val status
                     filters = arrayOf(InputFilter.LengthFilter(32)); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
                     frame.track(this); onChanged(frame::update)
                 } else null
-                if (profileRequired) photoButton = frame.action(panel, if (hasPhoto) "Change profile photo" else "Choose profile photo", action = actions.onPhoto)
+                photoButton = frame.action(panel, "Choose profile photo", action = actions.onPhoto)
+                setPhoto(photo)
 
                 request = frame.action(panel, root.context.getString(R.string.approval_request_title), true,
                     predicate = { state == EmployeeApprovalState.REQUEST && ApprovalPresentation.validName(name.text.toString()) &&
@@ -394,7 +396,22 @@ class EmployeeApprovalScreen(context: Context, email: String, private val status
         }
         updateLabels(); frame.update()
     }
-    fun setPhotoReady() { hasPhoto = true; photoButton?.text = "Change profile photo"; frame.update() }
+    fun setPhoto(value: String?) {
+        photo = value
+        hasPhoto = value != null
+        photoButton?.apply {
+            text = if (hasPhoto) "Change profile photo" else "Choose profile photo"
+            val icon = value?.let {
+                val bytes = android.util.Base64.decode(it.substringAfter(','), android.util.Base64.DEFAULT)
+                val image = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (image == null) null else android.graphics.drawable.BitmapDrawable(resources, image).apply {
+                    setBounds(0, 0, ui.dp(44), ui.dp(44))
+                }
+            }
+            setCompoundDrawablesRelative(icon, null, null, null)
+        }
+        frame.update()
+    }
     fun markStatusUnavailable() { state = EmployeeApprovalState.UNAVAILABLE; renderState() }
     fun setOperation(value: ApprovalOperation) { operation = value; updateLabels() }
     private fun updateLabels() {
