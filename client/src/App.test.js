@@ -112,9 +112,19 @@ test('a device binding rejection prevents attendance access', async () => {
 });
 
 test('signing out shows a blank sign-in form without disclosing a previous account', async () => {
+  // jsdom exposes <dialog> without implementing its modal methods.
+  HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+  HTMLDialogElement.prototype.close ??= function () { this.open = false; };
   localStorage.setItem('placement-bound-email', 'student@shikshavertex.in');
   await dashboard();
-  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  const logOut = screen.getByRole('button', { name: 'Log out' });
+  fireEvent.click(logOut);
+  const prompt = screen.getByRole('dialog', { name: 'Log out?' });
+  fireEvent.click(within(prompt).getByRole('button', { name: 'Cancel' }));
+  expect(signOut).not.toHaveBeenCalled();
+  expect(screen.getByRole('heading', { name: 'Mark your attendance' })).toBeInTheDocument();
+  fireEvent.click(logOut);
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Log out' }));
   expect(await screen.findByRole('heading', { name: 'Sign in to check in' })).toBeInTheDocument();
   expect(screen.getByLabelText('Email address')).toHaveValue('');
   expect(screen.queryByText(/This browser was first registered to/)).not.toBeInTheDocument();

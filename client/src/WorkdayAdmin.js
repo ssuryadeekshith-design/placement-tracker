@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from './api';
+import useUnsavedChanges from './useUnsavedChanges';
 import './WorkdayAttendance.css';
 
 const split = value => value.split(/[\s,]+/).filter(Boolean);
@@ -10,11 +11,14 @@ const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export default function WorkdayAdmin({ onChanged, settingsOnly = false }) {
   const [policy, setPolicy] = useState(null), [requests, setRequests] = useState([]), [integrity, setIntegrity] = useState([]), [employees, setEmployees] = useState([]);
   const [phone, setPhone] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
+  const [savedPolicy, setSavedPolicy] = useState(null);
+  useUnsavedChanges(policy !== savedPolicy && JSON.stringify(policy) !== JSON.stringify(savedPolicy));
   async function load() {
     const [{ data }, roster] = await Promise.all([api.get('/workday/admin'), api.get('/students')]);
-    setPolicy({ ...data.policy, holidays: data.policy.holidays.join(', '), offices: data.policy.offices.map(office => ({
+    const nextPolicy = { ...data.policy, holidays: data.policy.holidays.join(', '), offices: data.policy.offices.map(office => ({
       ...office, requireWifi: office.requireWifi !== false, bssids: office.bssids.join(', '), allowedIps: office.allowedIps.join(', '),
-    })) });
+    })) };
+    setPolicy(nextPolicy); setSavedPolicy(nextPolicy);
     setRequests(data.corrections); setIntegrity(data.integrity); setEmployees(roster.data.filter(row => row.attendanceEligible));
   }
   useEffect(() => { load().catch(e => setError(errorText(e))); }, []);
@@ -30,7 +34,10 @@ export default function WorkdayAdmin({ onChanged, settingsOnly = false }) {
     event.preventDefault();
     const offices = policy.offices.map(office => ({ ...office, latitude: Number(office.latitude), longitude: Number(office.longitude), radiusMeters: Number(office.radiusMeters),
       maxAccuracyMeters: Number(office.maxAccuracyMeters), bssids: split(office.bssids), allowedIps: split(office.allowedIps) }));
-    run(() => api.put('/workday/admin/policy', { ...policy, holidays: split(policy.holidays), offices }), 'Attendance policy saved.');
+    run(async () => {
+      await api.put('/workday/admin/policy', { ...policy, holidays: split(policy.holidays), offices });
+      setSavedPolicy(policy);
+    }, 'Attendance policy saved.');
   }
   return <section className="workday-admin" id="workday-settings"><h2>Attendance settings</h2>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}

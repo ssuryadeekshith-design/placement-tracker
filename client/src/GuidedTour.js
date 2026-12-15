@@ -148,13 +148,20 @@ function TourOverlay({ root, run, type, texts, extras, omit, onMove, onPause, on
     heading.current?.focus({ preventScroll: true });
   }, [step?.id, spotlit]);
   useEffect(() => {
-    function onKey(event) {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+    function dismiss(event) {
+      if (event.defaultPrevented) return;
       event.preventDefault();
       onPause();
     }
+    function onKey(event) {
+      if (event.key === 'Escape') dismiss(event);
+    }
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('attendance-native-back', dismiss, true);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('attendance-native-back', dismiss, true);
+    };
   }, [onPause]);
 
   const copy = texts[rect?.copy] || texts[step?.id];
