@@ -1,6 +1,5 @@
 import XCTest
 import CoreLocation
-@testable import Shikshavertex
 
 final class OfficePolicyTests: XCTestCase {
     func testOriginIsExactAndHTTPS() {
