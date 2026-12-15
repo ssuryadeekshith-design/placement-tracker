@@ -79,3 +79,13 @@ the router. GPS cannot identify the second floor. Opening the app is unrestricte
 Safari and Mac browsers can already use the hosted account/HR/report screens.
 On iPhone: Safari → open the workspace → Share → Add to Home Screen. This web
 shortcut cannot confirm the connected office network and cannot mark attendance.
+
+
+## App Store update prompts
+
+Set `IOS_STORE_APP_ID` (the numeric App Store Connect app ID) and `IOS_STORE_VERSION`
+(the version currently available to employees) on the existing Render service after
+the release is available on the App Store. Set `IOS_STORE_UPDATE_REQUIRED=true` if
+the update details should omit **Later**. The app compares the published version
+with its installed version and opens Apple's App Store page. Keep the existing
+bundle ID and keychain entitlements when distributing updates.

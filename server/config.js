@@ -42,6 +42,12 @@ function loadConfig(env = process.env) {
             !(url.hostname === rpID || url.hostname.endsWith(`.${rpID}`))) throw new Error('WebAuthn origins must match the RP hostname and use HTTPS in production');
     }
     const androidOrigins = fingerprints.map(value => `android:apk-key-hash:${Buffer.from(value.replaceAll(':', ''), 'hex').toString('base64url')}`);
+    const iosStoreId = (env.IOS_STORE_APP_ID || '').trim();
+    const iosStoreVersion = (env.IOS_STORE_VERSION || '').trim();
+    if (Boolean(iosStoreId) !== Boolean(iosStoreVersion) ||
+        iosStoreId && (!/^\d{5,20}$/.test(iosStoreId) || !/^\d{1,6}(?:\.\d{1,6}){1,2}$/.test(iosStoreVersion))) {
+        throw new Error('IOS_STORE_APP_ID and IOS_STORE_VERSION must name the published iPhone release.');
+    }
     const androidAppId = env.ANDROID_APP_ID || 'in.shikshavertex.attendance';
     const iosAppIds = (env.IOS_APP_IDS || '').split(',').map(value => value.trim()).filter(Boolean);
     if (iosAppIds.some(value => !/^[A-Z0-9]{10}\.[A-Za-z][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)+$/.test(value))) throw new Error('Invalid IOS_APP_IDS: use TEAMID.bundle.identifier');
@@ -75,7 +81,8 @@ function loadConfig(env = process.env) {
             rpName: 'Shikshavertex Attendance'
         },
         android: { appId: androidAppId, fingerprints },
-        ios: { appIds: [...new Set(iosAppIds)] },
+        ios: { appIds: [...new Set(iosAppIds)], store: iosStoreId ?
+            { appId: iosStoreId, version: iosStoreVersion, required: env.IOS_STORE_UPDATE_REQUIRED === 'true' } : null },
         cookieSecret,
         port: numeric(env.PORT, 5001, 1, 65535, 'PORT'),
         trustProxy: numeric(env.TRUST_PROXY_HOPS, 0, 0, 10, 'TRUST_PROXY_HOPS'),

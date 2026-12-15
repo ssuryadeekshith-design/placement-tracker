@@ -3,6 +3,7 @@ import HrAttendanceHistory from './HrAttendanceHistory';
 import { hrNative, isAndroidHr } from './hrNative';
 import WorkdayAttendance from './WorkdayAttendance';
 import WorkdayAdmin from './WorkdayAdmin';
+import { AppUpdateBanner, AppUpdateSettings, startAttendanceForUpdate, UpdateProvider } from './AppUpdates';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import AttendanceDashboard from './AttendanceDashboard';
 import History from './AttendanceHistory';
@@ -71,6 +72,7 @@ function CheckIn({ events, logs, venue, employeeUid, onRecorded, onRefresh, busy
     if (busy || submitting.current || refreshRequired || !consent || !selected) return;
     if (selected.date !== attendanceToday()) { setError('The India date changed. Refresh attendance before checking in.'); return; }
     if (wifiRequired) { setError(`Use the Android or iPhone app while connected to ${(venue?.attendanceWifi?.ssid || 'Shikshavertex_5G')}. This browser cannot confirm the office connection.`); return; }
+    const finishAttendance = startAttendanceForUpdate();
     submitting.current = true; setBusy(true); setError(''); setNotice('');
     try {
       const biometricProof = await verification.verify(eventId);
@@ -93,7 +95,8 @@ function CheckIn({ events, logs, venue, employeeUid, onRecorded, onRefresh, busy
         3: 'Location lookup timed out. Check your location settings and try again.',
       };
       setError(locationErrors[error.code] || messageFor(error));
-    } finally { submitting.current = false; if (mounted.current) setBusy(false); }
+    } finally {
+      finishAttendance(); submitting.current = false; if (mounted.current) setBusy(false); }
   }
 
   async function refreshRecords() {
@@ -259,6 +262,7 @@ function AccountApp() {
       </div>
     </header>
     <main className="workspace-main">
+      <AppUpdateBanner />
       {!personalWorkday && <div className="page-intro" data-tour="legacy-profile"><p className="eyebrow">PEOPLE & ATTENDANCE · BENGALURU</p><h1>{session ? `Welcome${session.user.fullName ? `, ${session.user.fullName}` : ''}` : 'Your workday, in one place.'}</h1><p>{session ? committee ? 'Your team’s attendance, employee approvals and session controls.' : session.user.role === 'attendance-viewer' ? 'Review attendance records and export the reports you need.' : 'Your check-ins, attendance history and work account.' : 'Use your work email to access Shikshavertex Attendance.'}</p></div>}
       {error && <div className="alert error" role="alert">{error}</div>}
       {notice && <div className="alert success" role="status">{notice}</div>}
@@ -294,7 +298,7 @@ function AccountApp() {
                 {!workday && session.user.role !== 'attendance-viewer' && <div id="movement-report" className="workspace-section"><DailyReport key={session.user.uid} user={session.user} accountsRevision={accountsRevision} /></div>}
                 <p className="privacy-note"><ShieldCheck size={17} aria-hidden="true" />This browser is registered to {session.user.email}. Location is checked when you submit attendance, not when you open the app. Signing out preserves the browser binding.</p>
               </div></div>}
-    </main><footer>{session && (!workday || session.user.role === 'attendance-viewer') && <ReplayTourButton />} Shikshavertex · Employee attendance workspace · Times shown in India time</footer>
+    </main><footer>{!personalWorkday && <AppUpdateSettings />}{session && (!workday || session.user.role === 'attendance-viewer') && <ReplayTourButton />} Shikshavertex · Employee attendance workspace · Times shown in India time</footer>
   </div></GuidedTour>;
 }
 function AndroidHr() {
@@ -318,4 +322,4 @@ function AndroidHr() {
   </main></GuidedTour>;
 }
 
-export default function App() { if (isAndroidHr) return <AndroidHr />; return <VenueGate><AccountApp /></VenueGate>; }
+export default function App() { if (isAndroidHr) return <AndroidHr />; return <VenueGate><UpdateProvider><AccountApp /></UpdateProvider></VenueGate>; }

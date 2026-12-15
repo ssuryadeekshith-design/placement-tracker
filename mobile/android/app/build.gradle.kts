@@ -21,6 +21,10 @@ fun attendanceApiUrl(): String {
 }
 fun literal(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "") + "\""
 
+val distribution = providers.gradleProperty("ATTENDANCE_DISTRIBUTION").orElse("direct").get()
+require(distribution in setOf("direct", "play"))
+val playBuild = distribution == "play"
+
 android {
     namespace = "in.shikshavertex.attendance"
     compileSdk = 35
@@ -29,12 +33,15 @@ android {
         applicationId = "in.shikshavertex.attendance"
         minSdk = 28
         targetSdk = 35
-        versionCode = 29
-        versionName = "1.27"
+        versionCode = 32
+        versionName = "1.30"
         buildConfigField("String", "API_BASE_URL", literal(attendanceApiUrl()))
+        buildConfigField("boolean", "PLAY_BUILD", playBuild.toString())
     }
     buildFeatures { buildConfig = true }
     sourceSets.getByName("main").assets.srcDir("../../../client/src/guide-content")
+    sourceSets.getByName("main").assets.srcDir("../../../client/src/update-copy")
+    if (playBuild) sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -52,6 +59,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("com.google.android.play:app-update:2.1.0")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
