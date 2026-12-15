@@ -174,7 +174,7 @@ function Employees({ roster, onChanged }) {
   const [query, setQuery] = useState(''), [editor, setEditor] = useState(null), [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const blank = { employeeId: '', fullName: '', email: '', department: '', designation: '', shiftStart: '', active: true };
+  const blank = { employeeId: '', fullName: '', email: '', department: '', designation: '', active: true };
   const filtered = roster.filter(row => [row.fullName, row.email, row.employeeId, row.department].some(value => value.toLowerCase().includes(query.trim().toLowerCase())));
   async function run(action) {
     setError(''); setNotice(''); setBusy(true);
@@ -223,7 +223,7 @@ function Employees({ roster, onChanged }) {
         <label>Email<input name="email" type="email" defaultValue={editor.email} /></label>
         <label>Department<input name="department" maxLength={120} defaultValue={editor.department} /></label>
         <label>Designation<input name="designation" maxLength={120} defaultValue={editor.designation} /></label>
-        <label>Shift start<input name="shiftStart" type="time" defaultValue={editor.shiftStart || ''} /></label>
+        {!editor.adding && <label>Shift start<input name="shiftStart" type="time" defaultValue={editor.shiftStart || ''} /></label>}
         <ProfilePhoto photo={editor.photoDraft === undefined ? editor.photo : editor.photoDraft} disabled={busy}
           onChange={photoDraft => setEditor(current => ({ ...current, photoDraft }))} />
         <label>Status<select name="active" defaultValue={String(editor.active)}><option value="true">Active</option><option value="false">Inactive</option></select></label>

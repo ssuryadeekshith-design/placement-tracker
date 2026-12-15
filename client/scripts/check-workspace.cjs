@@ -241,9 +241,14 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  await click('Save tour settings');await until(`document.querySelector('.tour-dock')`);
  await click('Employees'); await until(`document.querySelector('.hr-directory')?.innerText.includes('New Employee')`);
  await click('Add employee'); await until(`document.querySelector('dialog[open] input[name=employeeId]')`);
+ await assert(`!document.querySelector('dialog[open] input[name=shiftStart]')`,'Add employee should use the default shift');
  await value('dialog input[name=employeeId]','OPS-101'); await value('dialog input[name=fullName]','Test Operations');
  await value('dialog input[name=email]','operations@shikshavertex.in'); await value('dialog input[name=department]','Operations');
  await click('Save employee'); await until(`document.querySelector('.hr-directory')?.innerText.includes('Test Operations')`);
+ if(db.dump()['Employees/OPS-101'].shiftStart!==null)throw Error('Adding an employee saved a shift override');
+ await evaluate(`document.querySelector('[aria-label="Edit Test Operations"]').click()`);
+ await until(`document.querySelector('dialog[open] input[name=shiftStart]')`);
+ await evaluate(`document.querySelector('dialog[open] [aria-label="Close dialog"]').click()`);
  await click('Register');
  await until(`document.querySelector('.hr-grid')?.innerText.includes('Test Operations')`);
  await evaluate(`[...document.querySelectorAll('.hr-cell')].find(button=>button.getAttribute('aria-label').startsWith('Test Operations, ${date}')).click()`);
