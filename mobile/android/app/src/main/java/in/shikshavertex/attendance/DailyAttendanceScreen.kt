@@ -229,14 +229,20 @@ class DailyAttendanceScreen(
         avatar.addView(tick, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.END))
         val profile = ui.column().apply { gravity = Gravity.CENTER_HORIZONTAL }
         profile.addView(avatar, LinearLayout.LayoutParams(dp(124), dp(124)))
-        area.addView(profile, LinearLayout.LayoutParams(-2, -2))
+        area.addView(profile, LinearLayout.LayoutParams(-1, -2))
         anchors["profile"] = profile
         anchors["confirmation"] = tick
         if (markSuccess && android.animation.ValueAnimator.areAnimatorsEnabled()) {
             avatar.scaleX = .87f; avatar.scaleY = .87f; avatar.animate().scaleX(1f).scaleY(1f).setDuration(420).start()
         }
         profile.addView(label(EmployeePresentation.nameFromEmail(employee.optString("email"), employee.optString("fullName")), 27f, true))
-        profile.addView(label(listOf(employee.optString("email"), employee.opt("employeeId") as? String ?: "").filter(String::isNotBlank).joinToString(" · ")))
+        employee.optString("email").takeIf(String::isNotBlank)?.let { email ->
+            profile.addView(label(email).apply {
+                textDirection = View.TEXT_DIRECTION_LTR
+                setTextIsSelectable(true)
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        (employee.opt("employeeId") as? String)?.takeIf(String::isNotBlank)?.let { profile.addView(label(it)) }
         val instant = Instant.ofEpochMilli(serverTime())
         dayView = add(dateFormat.format(instant), 16f, true)
         clockView = add(timeFormat.format(instant), 32f, true)

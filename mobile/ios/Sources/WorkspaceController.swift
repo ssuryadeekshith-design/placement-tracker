@@ -293,7 +293,11 @@ private extension WorkspaceController {
                 try await location.ensurePermission()
                 workdayProgress("Checking location...")
                 let fix: CLLocation
-                do { fix = try await location.capture() }
+                do {
+                    fix = try await location.capture { point in
+                        _ = try OfficePolicy.locateOffice(at: point, offices: offices)
+                    }
+                }
                 catch OfficeFailure.simulated {
                     await reportIntegrity("mock-location", uid: uid, token: token, credential: credential)
                     throw OfficeFailure.simulated

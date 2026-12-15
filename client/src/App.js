@@ -91,8 +91,8 @@ function CheckIn({ events, logs, venue, employeeUid, onRecorded, onRefresh, busy
       if (!mounted.current) return;
       const locationErrors = {
         1: 'Location permission was denied. Allow location access in your browser settings, then try again.',
-        2: 'Your location could not be determined. Move near a window and try again.',
-        3: 'Location lookup timed out. Check your location settings and try again.',
+        2: 'A fresh location reading was unavailable. Try again from inside the office.',
+        3: 'The location check took too long. Try again from inside the office.',
       };
       setError(locationErrors[error.code] || messageFor(error));
     } finally { submitting.current = false; if (mounted.current) setBusy(false); }

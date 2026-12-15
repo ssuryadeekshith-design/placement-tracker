@@ -193,6 +193,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  const hrWorkday=await open('hr',workdayServer,`Object.defineProperty(document,'hidden',{get:()=>false})`);
  await until(`document.querySelector('.workday-home')?.innerText.includes('registered phone') && document.querySelector('.header-actions button')?.innerText==='HR Control'`);
  await assert(`!document.querySelector('.hr-tabs')`,'Daily HR sign-in must start on personal attendance');
+ await assert(`document.querySelector('.workday-home h2 + .workday-email')?.textContent===${JSON.stringify(emails.hr)}`,'The full work email should have its own line beneath the name');
  await mobile('hr-personal');
  await click('HR Control');
  await until(`document.querySelector('.hr-metrics')?.innerText.includes('Total employees')`);
@@ -260,6 +261,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
 
  await open('newbie',workdayServer);
  await until(`document.querySelector('.workday-home')?.innerText.includes('registered phone')`);
+ await assert(`document.querySelector('.workday-home h2 + .workday-email')?.textContent===${JSON.stringify(emails.newbie)}`,'The employee’s work email is missing or truncated');
  await guideStep('Your profile');
  await spotlight('profile','[data-tour=employee-profile]');
  await assert(`document.querySelector('#guided-tour-copy').innerText==='Confirm your name and work email.' && document.querySelector('.tour-count').innerText.endsWith('1 of 7')`,'Employee tour did not receive the HR copy or the full main tour');
