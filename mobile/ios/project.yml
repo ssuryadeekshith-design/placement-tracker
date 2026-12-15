@@ -25,9 +25,8 @@ targets:
   ShikshavertexTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests]
-    dependencies:
-      - target: Shikshavertex
+    # Policy tests exercise the same source without launching the hosted workspace.
+    sources: [Tests, Sources/OfficePolicy.swift]
 schemes:
   Shikshavertex:
     build:
