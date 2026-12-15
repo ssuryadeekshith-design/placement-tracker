@@ -27,6 +27,8 @@ internal class OfficeLocationRejected(val decision: VenueGate.Decision) : Illega
 object LocationAccess {
     internal const val PRECISE_LOCATION_REQUIRED = "Allow precise location for this app in Android Settings to verify you’re at the office."
     internal const val DEVICE_LOCATION_OFF = "Device location is off. Turn it on in Android Settings and retry."
+    private const val LOOKUP_MILLIS = 25_000L
+    private const val BOUNDARY_RETRY_MILLIS = 15_000L
 
     fun precisePermission(context: Context) = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
     fun point(location: Location) = JSONObject()
@@ -40,7 +42,11 @@ object LocationAccess {
         location.time, (SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1_000_000, location.isFromMockProvider)
 
     @SuppressLint("MissingPermission")
-    internal suspend fun current(context: Context, assessment: (VenueGate.Fix) -> VenueGate.Decision): Location =
+    internal suspend fun current(
+        context: Context,
+        onRefining: () -> Unit = {},
+        assessment: (VenueGate.Fix) -> VenueGate.Decision
+    ): Location =
         withContext(Dispatchers.Main.immediate) {
             if (!precisePermission(context)) throw SecurityException(PRECISE_LOCATION_REQUIRED)
             val manager = context.getSystemService(LocationManager::class.java)
@@ -56,6 +62,7 @@ object LocationAccess {
                 var completed = false
                 var bestAccuracy = Double.POSITIVE_INFINITY
                 var bestRejection: VenueGate.Decision? = null
+                var refining = false
                 lateinit var listener: LocationListener
                 lateinit var timeout: Runnable
 
@@ -70,6 +77,13 @@ object LocationAccess {
                     continuation.resumeWithException(error)
                 }
                 timeout = Runnable {
+                    if (!completed && continuation.isActive && manager.isLocationEnabled &&
+                        !refining && bestRejection?.boundaryUncertain == true) {
+                        refining = true
+                        onRefining()
+                        handler.postDelayed(timeout, BOUNDARY_RETRY_MILLIS)
+                        return@Runnable
+                    }
                     val error = if (manager.isLocationEnabled) bestRejection?.let(::OfficeLocationRejected)
                         ?: IllegalStateException("Location is on, but no fresh reading was available. Wait a moment, then try again from inside the office.")
                     else IllegalStateException(DEVICE_LOCATION_OFF)
@@ -123,7 +137,7 @@ object LocationAccess {
                     }
                 }
                 if (!completed && continuation.isActive) {
-                    if (registered) handler.postDelayed(timeout, 25000L)
+                    if (registered) handler.postDelayed(timeout, LOOKUP_MILLIS)
                     else timeout.run()
                 }
             }
