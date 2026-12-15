@@ -422,7 +422,7 @@ private extension WorkspaceController {
             stamp.timeZone = india.timeZone
             let dayKey = String(format: "%04d-%02d-%02d", stamp.year ?? 0, stamp.month ?? 0, stamp.day ?? 0)
             if dayKey == UserDefaults.standard.string(forKey: "markedWorkday") { continue }
-            let content = UNMutableNotificationContent(); content.title = "Mark your attendance"; content.body = "Open Shikshavertex when you’re at the office."; content.sound = .default
+            let content = UNMutableNotificationContent(); content.title = "Mark your attendance"; content.body = "Open Shikhavertex employee workspace when you’re at the office."; content.sound = .default
             try await center.add(UNNotificationRequest(identifier: "workday-\(dayKey)", content: content, trigger: UNCalendarNotificationTrigger(dateMatching: stamp, repeats: false)))
         }
     }

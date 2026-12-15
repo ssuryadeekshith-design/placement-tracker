@@ -50,7 +50,7 @@ function registerBiometricRoutes({ app, db, config, now = Date.now, protectedRou
         const userSnap = await db.collection('Users').doc(req.identity.uid).get();
         if ((userSnap.data()?.biometricCredentialCount || 0) >= 5) throw new HttpError(409, 'This account has reached its phone-verification credential limit. Contact the committee.');
         const options = await webauthn.generateRegistrationOptions({
-            rpName: settings.rpName || 'Shikshavertex Attendance', rpID: settings.rpID,
+            rpName: settings.rpName || 'Shikhavertex employee workspace', rpID: settings.rpID,
             userName: req.email, userID: Buffer.from(digest(req.identity.uid), 'hex'),
             userDisplayName: req.user?.fullName || req.email,
             attestationType: 'none', timeout: 60000,

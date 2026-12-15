@@ -116,7 +116,7 @@ class MainActivity : FragmentActivity() {
                 val paint = android.graphics.Paint().apply { textSize = 13f; isAntiAlias = true }
                 exportRows.drop(1).chunked(29).forEachIndexed { index, rows ->
                     val page = document.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, index + 1).create())
-                    page.canvas.drawText("Shikshavertex · Monthly attendance (IST)", 42f, 54f, paint)
+                    page.canvas.drawText("${getString(R.string.app_name)} · Monthly attendance (IST)", 42f, 54f, paint)
                     (exportRows.take(1) + rows).forEachIndexed { rowIndex, row ->
                         row.forEachIndexed { column, value -> page.canvas.drawText(value, 42f + 104f * column, 90f + 22f * rowIndex, paint) }
                     }
@@ -211,7 +211,7 @@ class MainActivity : FragmentActivity() {
         buttons.clear(); trackingLabel = null
         val ui = AttendanceUi(this)
         val body = ui.canvas()
-        body.addView(ui.text("SHIKSHAVERTEX", 12f, AttendanceUi.HEADING, true))
+        body.addView(ui.text(getString(R.string.app_name), 14f, AttendanceUi.HEADING, true))
         ui.space(body, 18)
         content = ui.card(body)
         mountWithConnectionBanner(ScrollView(this).apply { isFillViewport = true; fitsSystemWindows = true; addView(body) }, false)
@@ -289,7 +289,7 @@ class MainActivity : FragmentActivity() {
     private fun showDesignLoading(title: String) {
         val ui = AttendanceUi(this)
         val root = ui.canvas()
-        root.addView(ui.text("SHIKSHAVERTEX", 12f, AttendanceUi.HEADING, true))
+        root.addView(ui.text(getString(R.string.app_name), 14f, AttendanceUi.HEADING, true))
         ui.space(root); ui.section(root, title, "Retrieving your authorized attendance data.")
         ui.space(root)
         val card = ui.card(root)
@@ -944,7 +944,7 @@ class MainActivity : FragmentActivity() {
         if (LocationAccess.precisePermission(this)) { action(); return }
         AlertDialog.Builder(this)
             .setTitle("Allow precise location for attendance")
-            .setMessage("Shikshavertex Attendance uses your precise location when you mark attendance to check whether you’re at the office.")
+            .setMessage("${getString(R.string.app_name)} uses your precise location when you mark attendance to check whether you’re at the office.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Continue") { _, _ ->
                 pendingSharingPermission = null

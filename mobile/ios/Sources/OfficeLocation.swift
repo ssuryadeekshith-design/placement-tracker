@@ -43,10 +43,10 @@ final class OfficeLocation: NSObject, CLLocationManagerDelegate {
         case .notDetermined: manager.requestWhenInUseAuthorization()
         case .authorizedAlways, .authorizedWhenInUse:
             guard manager.accuracyAuthorization == .fullAccuracy else {
-                finish(.failure(OfficeFailure.message("Enable Precise Location in Settings → Shikshavertex → Location, then retry."))); return
+                finish(.failure(OfficeFailure.message("Enable Precise Location in Settings → Shikhavertex employee workspace → Location, then retry."))); return
             }
             manager.startUpdatingLocation()
-        default: finish(.failure(OfficeFailure.message("Allow location while using Shikshavertex in iPhone Settings before checking in.")))
+        default: finish(.failure(OfficeFailure.message("Allow location while using Shikhavertex employee workspace in iPhone Settings before checking in.")))
         }
     }
 

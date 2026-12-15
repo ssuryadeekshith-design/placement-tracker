@@ -1,4 +1,4 @@
-# Shikshavertex attendance
+# Shikhavertex employee workspace
 
 The [private employee email import](docs/employee-email-import.md) matches official
 registration emails to existing employee profiles while preserving HR approval.

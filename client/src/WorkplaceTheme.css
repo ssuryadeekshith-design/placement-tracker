@@ -14,8 +14,7 @@ body { font-family:Inter,system-ui,-apple-system,sans-serif; background:#fff; co
 .app-header { min-height:88px; padding:18px max(24px,calc((100vw - 1450px)/2)); box-shadow:0 2px 14px #26262604; }
 .brand { gap:12px; }
 .brand-mark { width:48px; height:48px; border:1px solid var(--line); border-radius:14px; flex-shrink:0; }
-.brand strong { font-size:14px; letter-spacing:.09em; }
-.brand small { font-size:12px; line-height:1.8; }
+.brand strong { font-size:14px; letter-spacing:.02em; overflow-wrap:anywhere; }
 .header-button { border-radius:12px; padding:10px 15px; }
 .role-badge { background:#f2f2f2; color:#434343; padding:8px 12px; border:1px solid #dfdfdf; border-radius:999px; }
 main { max-width:1450px; padding:32px 28px 44px; }

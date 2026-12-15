@@ -29,8 +29,8 @@ android {
         applicationId = "in.shikshavertex.attendance"
         minSdk = 28
         targetSdk = 35
-        versionCode = 31
-        versionName = "1.29"
+        versionCode = 33
+        versionName = "1.31"
         buildConfigField("String", "API_BASE_URL", literal(attendanceApiUrl()))
     }
     buildFeatures { buildConfig = true }

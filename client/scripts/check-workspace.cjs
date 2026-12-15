@@ -69,6 +69,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  const hr=await open('hr');
  await until(`document.querySelector('#my-check-in') && document.querySelector('.header-actions button')?.innerText==='HR Control'`);
  await assert(`!document.querySelector('#hr-controls')`,'Legacy HR sign-in must start on personal attendance');
+ await assert(`document.querySelector('.app-header .brand')?.innerText.trim()==='Shikhavertex employee workspace'`,'The website header should show the workspace name');
  await click('HR Control');
  await until(`document.querySelector('#hr-controls') && document.querySelector('#employee-search') && document.querySelector('#attendance-search')`);
  const emailFile=tmp+'/employee-emails.json';
@@ -398,6 +399,7 @@ async function until(expression){for(let i=0;i<75;i++){if(await evaluate(`Boolea
  }
  await openAndroidHr(hrWorkday,'hr');
  await until(`document.querySelector('.hr-mobile-header') && document.querySelector('.hr-today-lists')?.innerText.includes('New Employee')`);
+ await assert(`document.querySelector('.hr-mobile-header strong')?.innerText==='Shikhavertex employee workspace · HR'`,'The embedded HR screen should show the workspace name');
  await guideStep('Today’s attendance');
  await spotlight('today','button[data-tour=hr-today]');
  await click('Next',tourLayer);await guideStep('Attendance totals');

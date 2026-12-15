@@ -111,7 +111,7 @@ class AttendanceUi(private val context: Context) {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(13) })
         addView(column().apply {
-            addView(text("SHIKSHAVERTEX", 12f, HEADING, true).apply { letterSpacing = .1f })
+            addView(text(context.getString(R.string.app_name), 14f, HEADING, true))
             addView(text(subtitle, 12f, MUTED))
         }, LinearLayout.LayoutParams(0, -2, 1f))
     }
