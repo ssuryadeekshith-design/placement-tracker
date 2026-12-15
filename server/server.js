@@ -23,7 +23,7 @@ async function start() {
         app.get('/{*path}', (req, res) => res.sendFile(path.join(build, 'index.html')));
     }
     const server = app.listen(config.port, () => {
-        console.log(`Shikshavertex Attendance listening on port ${config.port}. Venue configured: ${config.venue.configured}`);
+        console.log(`Shikhavertex employee workspace listening on port ${config.port}. Venue configured: ${config.venue.configured}`);
     });
     // Final reports are created after 20:35 IST, with seven-day startup catch-up.
     // Idempotent writes allow an external scheduler or multiple replicas safely.

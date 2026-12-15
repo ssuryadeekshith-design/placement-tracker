@@ -233,25 +233,27 @@ jobs:
           }
           version="$(jq -er '.versionName' release/attendance-update.json)"
           code="$(jq -er '.versionCode' release/attendance-update.json)"
-          branded_apk=release/Shikshavertex-Attendance.apk
+          branded_apk=release/Shikhavertex-employee-workspace.apk
+          previous_apk=release/Shikshavertex-Attendance.apk
           cp release/attendance.apk "$branded_apk"
-          (cd release && sha256sum Shikshavertex-Attendance.apk >> SHA256SUMS)
+          cp release/attendance.apk "$previous_apk"
+          (cd release && sha256sum "${branded_apk##*/}" "${previous_apk##*/}" >> SHA256SUMS)
           if [ "${PUBLISH_PREVIEW,,}" = 'true' ]; then
             preview_tag="attendance-preview-v${version}-${SOURCE_COMMIT:0:7}"
             preview_state="$(gh release view "$preview_tag" --json isDraft --jq .isDraft 2>/dev/null || true)"
-            preview_assets=("$branded_apk" release/attendance.apk release/SHA256SUMS release/certificate.txt release/build-info.txt)
+            preview_assets=("$branded_apk" "$previous_apk" release/attendance.apk release/SHA256SUMS release/certificate.txt release/build-info.txt)
             if [ "$preview_state" = 'true' ]; then
               release_command upload "$preview_tag" "${preview_assets[@]}" --clobber
             elif [ "$preview_state" != 'false' ]; then
               release_command create "$preview_tag" "${preview_assets[@]}" --target "$SOURCE_COMMIT" \
-                --title "Shikshavertex Attendance $version test build" \
+                --title "Shikhavertex employee workspace $version test build" \
                 --notes "Signed Android installer for testing. This preview connects to the current hosted service and does not change the employee update channel." \
                 --draft --prerelease
             fi
             if [ "$preview_state" != 'false' ]; then
               release_command edit "$preview_tag" --draft=false --prerelease
             fi
-            printf '[Shikshavertex Attendance](https://github.com/%s/releases/download/%s/Shikshavertex-Attendance.apk)\n' "$GITHUB_REPOSITORY" "$preview_tag" >> "$GITHUB_STEP_SUMMARY"
+            printf '[Shikhavertex employee workspace](https://github.com/%s/releases/download/%s/%s)\n' "$GITHUB_REPOSITORY" "$preview_tag" "${branded_apk##*/}" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           if [ "$GITHUB_REF" != 'refs/heads/main' ]; then
@@ -273,12 +275,12 @@ jobs:
               exit 1
             fi
           fi
-          assets=("$branded_apk" release/attendance.apk release/attendance-update.json release/SHA256SUMS release/certificate.txt release/build-info.txt)
+          assets=("$branded_apk" "$previous_apk" release/attendance.apk release/attendance-update.json release/SHA256SUMS release/certificate.txt release/build-info.txt)
           if [ "$existing" = 'true' ]; then
             release_command upload "$release_tag" "${assets[@]}" --clobber
           else
             release_command create "$release_tag" "${assets[@]}" --target "$SOURCE_COMMIT" \
-              --title "Shikshavertex Attendance $version" --notes-file release/release-notes.md --draft
+              --title "Shikhavertex employee workspace $version" --notes-file release/release-notes.md --draft
           fi
           release_command edit "$release_tag" --draft=false --latest
-          printf '[Shikshavertex Attendance](https://github.com/%s/releases/latest/download/Shikshavertex-Attendance.apk)\n' "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
+          printf '[Shikhavertex employee workspace](https://github.com/%s/releases/latest/download/%s)\n' "$GITHUB_REPOSITORY" "${branded_apk##*/}" >> "$GITHUB_STEP_SUMMARY"

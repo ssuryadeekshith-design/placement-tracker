@@ -1,4 +1,4 @@
-# Shikshavertex Attendance email branding
+# Shikhavertex employee workspace email branding
 
 In the existing Firebase project, open **Project settings → General** and set the **Public-facing name** to **Shikshavertex employee log in**. Firebase uses this name wherever an email template references `%APP_NAME%`.
 
