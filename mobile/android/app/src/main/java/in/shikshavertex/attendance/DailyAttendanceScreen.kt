@@ -267,7 +267,14 @@ class DailyAttendanceScreen(
             retryAfterWifiSettings = if (checkedIn) "out" else "in"
             activity.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
         }
-        if (feedback.contains("location", true) && !working) button("Open location settings") { activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))) }
+        if (!working) when (feedback) {
+            LocationAccess.DEVICE_LOCATION_OFF -> button("Open location settings") {
+                activity.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            }
+            LocationAccess.PRECISE_LOCATION_REQUIRED -> button("Open app permissions") {
+                activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
+            }
+        }
         button("Refresh attendance") { refresh() }.isEnabled = !working
         button("Attendance history") { guidedTour.interrupt(); showTourView(true) }.also { anchors["history"] = it }.isEnabled = !working
         button("Profile and settings") { guidedTour.interrupt(); settings() }.also { anchors["profile-settings"] = it }.isEnabled = !working
@@ -306,19 +313,22 @@ class DailyAttendanceScreen(
     }
     private fun offices() = today.getJSONArray("offices").objects()
 
-    private fun locateOffice(location: android.location.Location, offices: List<JSONObject>): JSONObject {
-        val age = (android.os.SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1000000
-        val fix = VenueGate.Fix(location.latitude, location.longitude, location.accuracy.toDouble(), location.time, age)
-        val nearest = offices.sortedBy { VenueGate.distanceMeters(fix.latitude, fix.longitude, it.getDouble("latitude"), it.getDouble("longitude")) }
-        val decisions = nearest.map { office ->
-            office to VenueGate.evaluateAttendance(fix, VenueGate.Venue(
-                office.getDouble("latitude"), office.getDouble("longitude"), office.getDouble("radiusMeters"), office.getDouble("maxAccuracyMeters"),
-            ))
+    private suspend fun checkOffice(offices: List<JSONObject>): Pair<android.location.Location, JSONObject> {
+        val venues = offices.map { office ->
+            office to VenueGate.Venue(office.getDouble("latitude"), office.getDouble("longitude"),
+                office.getDouble("radiusMeters"), office.getDouble("maxAccuracyMeters"))
         }
-        return decisions.firstOrNull { (_, decision) -> decision.allowed }?.first ?: run {
-            val failure = decisions.first().second
-            error(if (failure.outside) "${failure.reason} Go to the office and try again." else failure.reason)
+        var acceptedOffice: JSONObject? = null
+        val location = LocationAccess.current(activity) { fix ->
+            val now = System.currentTimeMillis()
+            val candidates = venues.sortedBy { (_, venue) ->
+                VenueGate.distanceMeters(fix.latitude, fix.longitude, venue.latitude, venue.longitude)
+            }.map { (office, venue) -> office to VenueGate.evaluateAttendance(fix, venue, now) }
+            val match = candidates.firstOrNull { (_, decision) -> decision.allowed }
+            acceptedOffice = match?.first
+            match?.second ?: candidates.first().second
         }
+        return location to checkNotNull(acceptedOffice)
     }
 
     private suspend fun observeOfficeWifi(office: JSONObject): AttendanceWifi.Connection? {
@@ -357,8 +367,7 @@ class DailyAttendanceScreen(
                 }
                 val offices = offices()
                 check(offices.isNotEmpty()) { "HR must configure an office geofence before attendance can be marked." }
-                val location = LocationAccess.current(activity, reportMock = true, gpsOnly = true, maxAccuracyMeters = VenueGate.ATTENDANCE_RADIUS_METERS)
-                val office = locateOffice(location, offices)
+                val (location, office) = checkOffice(offices)
                 if (legacy != null) {
                     val event = today.opt("eventId") as? String
                         ?: error("Check-in hasn’t opened for today. Contact HR to open today’s session.")
@@ -367,9 +376,7 @@ class DailyAttendanceScreen(
                     feedback = "Confirm your fingerprint to check in."; home()
                     val receipt = legacy.mark(event) {
                         check(FirebaseAuth.getInstance().currentUser?.uid == uid) { "Your account changed. Try again." }
-                        val fresh = LocationAccess.current(activity, reportMock = true, gpsOnly = true, maxAccuracyMeters = VenueGate.ATTENDANCE_RADIUS_METERS)
-                        locateOffice(fresh, offices)
-                        LocationAccess.point(fresh)
+                        LocationAccess.point(checkOffice(offices).first)
                     }
                     passkeyStatusJob?.cancel()
                     savePasskeyStatus(PasskeySetupState.READY)
@@ -587,7 +594,7 @@ class DailyAttendanceScreen(
         }
     }
     fun locationPermissionDenied() {
-        feedback = "Precise location is needed to verify the office connection and geofence. Enable it in settings and retry."
+        feedback = LocationAccess.PRECISE_LOCATION_REQUIRED
         home()
     }
     private fun openProfilePhoto() {
