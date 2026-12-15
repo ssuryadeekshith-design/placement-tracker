@@ -43,7 +43,7 @@ object VenueGate {
         }
         val distance = distanceMeters(fix.latitude, fix.longitude, venue.latitude, venue.longitude)
         if (distance + fix.accuracyMeters > venue.radiusMeters) return Decision(false,
-            if (distance - fix.accuracyMeters > venue.radiusMeters) "You’re ${distance.toInt()} m away from the office."
+            if (distance - fix.accuracyMeters > venue.radiusMeters) "You’re ${distance.toInt()} m away from the office. Go to the office and try again."
             else "The location reading overlaps the office boundary. Move further inside and retry.",
             outside = distance - fix.accuracyMeters > venue.radiusMeters)
         return Decision(true, "Fresh location is within the venue area.")

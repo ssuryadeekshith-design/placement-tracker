@@ -710,15 +710,24 @@ class MainActivity : FragmentActivity() {
                 if(started>0) kotlinx.coroutines.delay(AttendanceFeedback.remainingTransition(
                     android.os.SystemClock.elapsedRealtime()-started,android.animation.ValueAnimator.areAnimatorsEnabled()))
             }
+            suspend fun captureLocation(): android.location.Location {
+                return try {
+                    LocationAccess.current(this@MainActivity) { VenueGate.evaluateAttendance(it, attendanceVenue()) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    val kind = if ((error as? OfficeLocationRejected)?.decision?.outside == true) AttendanceFailureKind.OUTSIDE
+                        else AttendanceFailureKind.LOCATION_UNAVAILABLE
+                    throw CheckInFailure(AttendanceFailure(kind, error.message ?: "Fresh precise location unavailable",
+                        connectionDetail, "No check-in was submitted."))
+                }
+            }
             try {
                 started=android.os.SystemClock.elapsedRealtime()
                 screen.showVerifyingOffice()
                 AttendanceWifi.startObserving(this@MainActivity)
                 connectionDetail="Refreshing the current office connection…"
-                val location = try { LocationAccess.current(this@MainActivity) { VenueGate.evaluateAttendance(it, attendanceVenue()) } }
-                catch(cancelled: CancellationException) { throw cancelled }
-                catch(error: Exception) { throw CheckInFailure(AttendanceFailure(AttendanceFailureKind.LOCATION_UNAVAILABLE,
-                    error.message ?: "Fresh precise location unavailable",connectionDetail,"Try again from inside the office. No check-in was submitted.")) }
+                val location = captureLocation()
                 // A GPS lookup may take seconds. Read the connection afterwards,
                 // rather than retaining an earlier failure from the phone prompt.
                 val connection = try { Result.success(AttendanceWifi.awaitConnected(this@MainActivity)) }
@@ -733,7 +742,7 @@ class MainActivity : FragmentActivity() {
                 if(connection.isFailure) throw CheckInFailure(AttendanceFailure(AttendanceFailureKind.CONNECTION,gpsDetail,connectionDetail,"Connect this phone to Shikshavertex_5G in Android network settings, then retry."))
                 check(auth.currentUser?.uid==expectedUid) { "Your account changed. Sign in and refresh attendance." }
                 val proof = verifyPasskey(eventId)
-                val fresh = LocationAccess.current(this@MainActivity) { VenueGate.evaluateAttendance(it, attendanceVenue()) }
+                val fresh = captureLocation()
                 val freshDecision = locationDecision(fresh)
                 if (!freshDecision.allowed) throw CheckInFailure(AttendanceFailure(
                     if (freshDecision.outside) AttendanceFailureKind.OUTSIDE else AttendanceFailureKind.LOCATION_UNAVAILABLE,

@@ -22,6 +22,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 class SimulatedLocationException : IllegalStateException("A simulated location was detected. Attendance was blocked.")
+internal class OfficeLocationRejected(val decision: VenueGate.Decision) : IllegalStateException(decision.reason)
 
 object LocationAccess {
     internal const val PRECISE_LOCATION_REQUIRED = "Allow precise location for this app in Android Settings to verify you’re at the office."
@@ -54,7 +55,7 @@ object LocationAccess {
                 val handler = Handler(Looper.getMainLooper())
                 var completed = false
                 var bestAccuracy = Double.POSITIVE_INFINITY
-                var latestFailure = "Location is on, but no fresh reading was available. Wait a moment, then try again from inside the office."
+                var bestRejection: VenueGate.Decision? = null
                 lateinit var listener: LocationListener
                 lateinit var timeout: Runnable
 
@@ -69,7 +70,10 @@ object LocationAccess {
                     continuation.resumeWithException(error)
                 }
                 timeout = Runnable {
-                    fail(IllegalStateException(if (manager.isLocationEnabled) latestFailure else DEVICE_LOCATION_OFF))
+                    val error = if (manager.isLocationEnabled) bestRejection?.let(::OfficeLocationRejected)
+                        ?: IllegalStateException("Location is on, but no fresh reading was available. Wait a moment, then try again from inside the office.")
+                    else IllegalStateException(DEVICE_LOCATION_OFF)
+                    fail(error)
                 }
                 listener = object : LocationListener {
                     @Deprecated("Deprecated in Java")
@@ -95,7 +99,7 @@ object LocationAccess {
                         } else if (fix.accuracyMeters <= bestAccuracy) {
                             // Continue collecting when the first reading is weak or close to a boundary.
                             bestAccuracy = fix.accuracyMeters
-                            latestFailure = decision.reason
+                            bestRejection = decision
                         }
                     }
                 }
