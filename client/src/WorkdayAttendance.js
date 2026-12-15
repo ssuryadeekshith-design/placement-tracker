@@ -124,7 +124,9 @@ export default function WorkdayAttendance({ user, onRecorded }) {
           {(record?.checkIn || guide?.step === 'confirmation') && <span data-tour="employee-confirmation" data-tour-example={!record?.checkIn} aria-label={record?.checkIn ? 'Attendance marked' : 'Example attendance tick'}><Check size={19} /></span>}
         </div>
         {photoBusy && <p role="status">Uploading profile picture…</p>}{photoStatus}
-        <h2>{employeeName(user)}</h2><p>{user.email}{user.employeeId ? ` · ${user.employeeId}` : ''}</p>
+        <h2>{employeeName(user)}</h2>
+        <p className="workday-email" dir="ltr">{user.email}</p>
+        {user.employeeId && <p>{user.employeeId}</p>}
       </div>
       <div className="workday-clock"><span>{dateLabel(serverClock)}</span><strong>{timeLabel(serverClock)}</strong><small>India time</small></div>
       {record?.checkIn && <div className="workday-result" role="status"><strong>Attendance marked</strong><p>{dateLabel(record.checkIn)} · {timeLabel(record.checkIn)}</p><span className="workday-status" data-status={record.status}>{record.status === 'Present' ? 'On time' : record.status}</span>

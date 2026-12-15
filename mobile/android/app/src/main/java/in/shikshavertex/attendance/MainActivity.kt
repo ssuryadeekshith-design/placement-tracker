@@ -694,11 +694,8 @@ class MainActivity : FragmentActivity() {
             venue?.optDouble("radiusMeters",Double.NaN) ?: Double.NaN,
             venue?.optDouble("maxAccuracyMeters",Double.NaN) ?: Double.NaN, venue?.opt("configured") == true)
     }
-    private fun locationDecision(point: android.location.Location): VenueGate.Decision {
-        @Suppress("DEPRECATION") val mocked = point.isFromMockProvider
-        val age = (android.os.SystemClock.elapsedRealtimeNanos()-point.elapsedRealtimeNanos)/1000000
-        return VenueGate.evaluateAttendance(VenueGate.Fix(point.latitude,point.longitude,point.accuracy.toDouble(),point.time,age,mocked),attendanceVenue())
-    }
+    private fun locationDecision(location: android.location.Location): VenueGate.Decision =
+        VenueGate.evaluateAttendance(LocationAccess.fix(location), attendanceVenue())
     private class CheckInFailure(val feedback: AttendanceFailure): Exception(feedback.primary)
     private fun submitAttendance(eventId: String, consent: Boolean) {
         if (!consent) { showMessage("Confirm the attendance statement first."); return }
@@ -718,10 +715,10 @@ class MainActivity : FragmentActivity() {
                 screen.showVerifyingOffice()
                 AttendanceWifi.startObserving(this@MainActivity)
                 connectionDetail="Refreshing the current office connection…"
-                val location = try { LocationAccess.current(this@MainActivity, reportMock = true, gpsOnly = true, maxAccuracyMeters = VenueGate.ATTENDANCE_RADIUS_METERS) }
+                val location = try { LocationAccess.current(this@MainActivity) { VenueGate.evaluateAttendance(it, attendanceVenue()) } }
                 catch(cancelled: CancellationException) { throw cancelled }
                 catch(error: Exception) { throw CheckInFailure(AttendanceFailure(AttendanceFailureKind.LOCATION_UNAVAILABLE,
-                    error.message ?: "Fresh precise location unavailable",connectionDetail,"Enable precise location, move inside the office and retry. No check-in was submitted.")) }
+                    error.message ?: "Fresh precise location unavailable",connectionDetail,"Try again from inside the office. No check-in was submitted.")) }
                 // A GPS lookup may take seconds. Read the connection afterwards,
                 // rather than retaining an earlier failure from the phone prompt.
                 val connection = try { Result.success(AttendanceWifi.awaitConnected(this@MainActivity)) }
@@ -736,7 +733,7 @@ class MainActivity : FragmentActivity() {
                 if(connection.isFailure) throw CheckInFailure(AttendanceFailure(AttendanceFailureKind.CONNECTION,gpsDetail,connectionDetail,"Connect this phone to Shikshavertex_5G in Android network settings, then retry."))
                 check(auth.currentUser?.uid==expectedUid) { "Your account changed. Sign in and refresh attendance." }
                 val proof = verifyPasskey(eventId)
-                val fresh = LocationAccess.current(this@MainActivity, reportMock = true, gpsOnly = true, maxAccuracyMeters = VenueGate.ATTENDANCE_RADIUS_METERS)
+                val fresh = LocationAccess.current(this@MainActivity) { VenueGate.evaluateAttendance(it, attendanceVenue()) }
                 val freshDecision = locationDecision(fresh)
                 if (!freshDecision.allowed) throw CheckInFailure(AttendanceFailure(
                     if (freshDecision.outside) AttendanceFailureKind.OUTSIDE else AttendanceFailureKind.LOCATION_UNAVAILABLE,

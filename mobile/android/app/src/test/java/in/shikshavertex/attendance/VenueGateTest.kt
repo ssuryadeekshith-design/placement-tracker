@@ -33,8 +33,16 @@ class VenueGateTest {
     @Test fun attendanceCapsOldOfficeRadiiAndRequiresAccuracyWithinTheBoundary() {
         assertTrue(VenueGate.evaluateAttendance(fix(latitude = venue.latitude + .00009), venue, now).allowed)
         assertTrue(VenueGate.evaluateAttendance(fix(accuracy = 20.0), venue, now).allowed)
-        assertFalse(VenueGate.evaluateAttendance(fix(accuracy = 20.01), venue, now).allowed)
-        assertFalse(VenueGate.evaluateAttendance(fix(latitude = venue.latitude + .00015), venue, now).allowed)
+        val weakReading = VenueGate.evaluateAttendance(fix(accuracy = 24.0), venue, now)
+        assertFalse(weakReading.allowed)
+        assertTrue(weakReading.reason.contains("Location is on"))
+        assertTrue(weakReading.reason.contains("24 m"))
+        val boundary = venue.latitude + .00015
+        val overlappingReading = VenueGate.evaluateAttendance(fix(latitude = boundary), venue, now)
+        assertFalse(overlappingReading.allowed)
+        assertFalse(overlappingReading.outside)
+        assertTrue(overlappingReading.reason.contains("overlaps the office boundary"))
+        assertTrue(VenueGate.evaluateAttendance(fix(latitude = boundary, accuracy = 2.0), venue, now).allowed)
         assertTrue(VenueGate.evaluateAttendance(fix(latitude = venue.latitude + .00025), venue, now).outside)
         assertFalse(VenueGate.evaluateAttendance(fix(accuracy = 15.0), venue.copy(radiusMeters = 10.0), now).allowed)
     }
