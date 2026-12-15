@@ -1,8 +1,24 @@
 # Shikshavertex Attendance email branding
 
-In the existing Firebase project, open **Project settings → General** and set the **Public-facing name** to **Shikshavertex employees log in**. This is the name to use in employee emails in place of the generated project label.
+In the existing Firebase project, open **Project settings → General** and set the **Public-facing name** to **Shikshavertex employee log in**. Firebase uses this name wherever an email template references `%APP_NAME%`.
 
-In **Authentication → Templates**, open **Email address verification** and **Password reset**. Set the sender display name to **Shikshavertex HR team**. Where the template can be edited, keep the working Firebase action link and finish the message with:
+## Password reset email
+
+In [Authentication → Templates](https://console.firebase.google.com/project/placementtracker-a1a87/authentication/emails), open **Password reset** and choose the pencil icon to edit the template. Set the sender display name to **Shikshavertex HR team** and the subject to **Reset your Shikshavertex employee log in password**. Use the following message, keeping Firebase's action link and email placeholders intact:
+
+```html
+<p>Hello,</p>
+<p>Follow this link to reset your Shikshavertex employee log in password for your %EMAIL% account.</p>
+<p><a href="%LINK%">Reset your password</a></p>
+<p>If you didn’t ask to reset your password, you can ignore this email.</p>
+<p>Thanks,<br>Shikshavertex HR team</p>
+```
+
+Save the template and request a fresh password reset using a test mailbox you control. Check the subject, sender display name, body, sign-off, and reset link in the received message. Earlier emails keep the wording they were sent with.
+
+## Email address verification
+
+In **Authentication → Templates**, open **Email address verification**. Set the sender display name to **Shikshavertex HR team**. Where the template can be edited, keep the working Firebase action link and finish the message with:
 
 ```text
 Thanks,
