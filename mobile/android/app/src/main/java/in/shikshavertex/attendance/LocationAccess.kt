@@ -7,19 +7,27 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.location.LocationRequest
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 class SimulatedLocationException : IllegalStateException("A simulated location was detected. Attendance was blocked.")
+internal class OfficeLocationRejected(val decision: VenueGate.Decision) : IllegalStateException(decision.reason)
 
 object LocationAccess {
+    internal const val PRECISE_LOCATION_REQUIRED = "Allow precise location for this app in Android Settings to verify you’re at the office."
+    internal const val DEVICE_LOCATION_OFF = "Device location is off. Turn it on in Android Settings and retry."
+
     fun precisePermission(context: Context) = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
     fun point(location: Location) = JSONObject()
         .put("latitude", location.latitude)
@@ -27,69 +35,97 @@ object LocationAccess {
         .put("accuracyMeters", location.accuracy.toDouble())
         .put("capturedAt", location.time)
 
+    @Suppress("DEPRECATION")
+    internal fun fix(location: Location) = VenueGate.Fix(location.latitude, location.longitude, location.accuracy.toDouble(),
+        location.time, (SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1_000_000, location.isFromMockProvider)
+
     @SuppressLint("MissingPermission")
-    suspend fun current(context: Context, reportMock: Boolean = false, gpsOnly: Boolean = false, maxAccuracyMeters: Double = 50.0): Location = suspendCancellableCoroutine { continuation ->
-        if (!precisePermission(context)) {
-            continuation.resumeWithException(SecurityException("Allow precise location to check in."))
-            return@suspendCancellableCoroutine
-        }
-        val manager = context.getSystemService(LocationManager::class.java)
-        val handler = Handler(Looper.getMainLooper())
-        var completed = false
-        lateinit var listener: LocationListener
-        val timeout = Runnable {
-            if (!completed) {
-                completed = true
-                manager.removeUpdates(listener)
-                continuation.resumeWithException(IllegalStateException("A fresh precise location could not be obtained. Enable GPS, move near a window and try again."))
-            }
-        }
-        listener = object : LocationListener {
-            override fun onLocationChanged(location: Location) {
-                if (completed || !continuation.isActive) return
-                val age = System.currentTimeMillis() - location.time
-                @Suppress("DEPRECATION")
-                val mocked = location.isFromMockProvider
-                if (mocked && reportMock) {
+    internal suspend fun current(context: Context, assessment: (VenueGate.Fix) -> VenueGate.Decision): Location =
+        withContext(Dispatchers.Main.immediate) {
+            if (!precisePermission(context)) throw SecurityException(PRECISE_LOCATION_REQUIRED)
+            val manager = context.getSystemService(LocationManager::class.java)
+            check(manager.isLocationEnabled) { DEVICE_LOCATION_OFF }
+            val providers = buildList {
+                add(LocationManager.GPS_PROVIDER)
+                if (Build.VERSION.SDK_INT >= 31) add(LocationManager.FUSED_PROVIDER)
+                add(LocationManager.NETWORK_PROVIDER)
+            }.filter { it in manager.allProviders && manager.isProviderEnabled(it) }
+
+            suspendCancellableCoroutine { continuation ->
+                val handler = Handler(Looper.getMainLooper())
+                var completed = false
+                var bestAccuracy = Double.POSITIVE_INFINITY
+                var bestRejection: VenueGate.Decision? = null
+                lateinit var listener: LocationListener
+                lateinit var timeout: Runnable
+
+                fun stop() {
                     completed = true
                     handler.removeCallbacks(timeout)
-                    manager.removeUpdates(this)
-                    continuation.resumeWithException(SimulatedLocationException())
-                    return
+                    manager.removeUpdates(listener)
                 }
-                val maxAge = if (gpsOnly) VenueGate.MAX_AGE_MILLIS else 60000L
-                val elapsedAge = (SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1000000
-                if (age !in -5000L..maxAge || (gpsOnly && elapsedAge !in 0L..maxAge) ||
-                    !location.hasAccuracy() || location.accuracy <= 0 || location.accuracy > maxAccuracyMeters || mocked) return
-                completed = true
-                handler.removeCallbacks(timeout)
-                manager.removeUpdates(this)
-                continuation.resume(location)
+                fun fail(error: Exception) {
+                    if (completed || !continuation.isActive) return
+                    stop()
+                    continuation.resumeWithException(error)
+                }
+                timeout = Runnable {
+                    val error = if (manager.isLocationEnabled) bestRejection?.let(::OfficeLocationRejected)
+                        ?: IllegalStateException("Location is on, but no fresh reading was available. Wait a moment, then try again from inside the office.")
+                    else IllegalStateException(DEVICE_LOCATION_OFF)
+                    fail(error)
+                }
+                listener = object : LocationListener {
+                    @Deprecated("Deprecated in Java")
+                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+                    override fun onProviderEnabled(provider: String) = Unit
+
+                    override fun onProviderDisabled(provider: String) {
+                        if (!manager.isLocationEnabled) fail(IllegalStateException(DEVICE_LOCATION_OFF))
+                    }
+
+                    override fun onLocationChanged(location: Location) {
+                        if (completed || !continuation.isActive) return
+                        val fix = fix(location)
+                        if (fix.mocked) {
+                            fail(SimulatedLocationException())
+                            return
+                        }
+                        if (!location.hasAccuracy() || !VenueGate.validReading(fix) || !VenueGate.freshReading(fix)) return
+                        val decision = assessment(fix)
+                        if (decision.allowed) {
+                            stop()
+                            continuation.resume(location)
+                        } else if (fix.accuracyMeters <= bestAccuracy) {
+                            // Continue collecting when the first reading is weak or close to a boundary.
+                            bestAccuracy = fix.accuracyMeters
+                            bestRejection = decision
+                        }
+                    }
+                }
+                continuation.invokeOnCancellation { handler.post { if (!completed) stop() } }
+                var registered = false
+                for (provider in providers) {
+                    if (completed || !continuation.isActive) break
+                    try {
+                        if (Build.VERSION.SDK_INT >= 31) {
+                            val request = LocationRequest.Builder(1000).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).build()
+                            manager.requestLocationUpdates(provider, request, context.mainExecutor, listener)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            manager.requestLocationUpdates(provider, 1000L, 0f, listener, Looper.getMainLooper())
+                        }
+                        registered = true
+                    } catch (_: IllegalArgumentException) {
+                        // An optional provider can disappear while the request is starting.
+                    } catch (_: SecurityException) {
+                        if (!precisePermission(context)) fail(SecurityException(PRECISE_LOCATION_REQUIRED))
+                    }
+                }
+                if (!completed && continuation.isActive) {
+                    if (registered) handler.postDelayed(timeout, 25000L)
+                    else timeout.run()
+                }
             }
-            @Deprecated("Deprecated in Java")
-            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
-            override fun onProviderEnabled(provider: String) = Unit
-            override fun onProviderDisabled(provider: String) = Unit
         }
-        continuation.invokeOnCancellation {
-            completed = true
-            handler.removeCallbacks(timeout)
-            manager.removeUpdates(listener)
-        }
-        val requested = if (gpsOnly) listOf(LocationManager.GPS_PROVIDER) else listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-        val providers = requested.filter { manager.isProviderEnabled(it) }
-        if (providers.isEmpty()) {
-            completed = true
-            continuation.resumeWithException(IllegalStateException("Location is switched off. Enable it in Android settings."))
-        } else {
-            try {
-                providers.forEach { manager.requestLocationUpdates(it, 0L, 0f, listener, Looper.getMainLooper()) }
-                handler.postDelayed(timeout, 25000L)
-            } catch (error: Exception) {
-                completed = true
-                manager.removeUpdates(listener)
-                continuation.resumeWithException(error)
-            }
-        }
-    }
 }

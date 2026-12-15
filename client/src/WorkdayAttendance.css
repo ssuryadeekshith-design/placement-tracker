@@ -8,10 +8,11 @@
 .workday-home { max-width:500px; margin:0 auto; text-align:center; padding:24px 0 12px; }
 .workday-home h2 { margin:18px 0 2px; }
 .workday-home p { margin:8px 0; overflow-wrap:anywhere; }
+.workday-home .workday-email { white-space:normal; user-select:text; }
 .workday-avatar { margin:0 auto; width:116px; height:116px; position:relative; display:grid; place-items:center; }
 .workday-avatar img { width:100%; height:100%; object-fit:cover; border-radius:50%; }
 .workday-avatar img.workday-logo { object-fit:contain; border-radius:0; }
-.workday-avatar span { position:absolute; bottom:-4px; right:2px; border:1px solid #07583a; display:grid; place-items:center; width:32px; height:32px; border-radius:50%; background:#fff; color:#07583a; }
+.workday-avatar > span { position:absolute; bottom:-4px; right:2px; border:1px solid #07583a; display:grid; place-items:center; width:32px; height:32px; border-radius:50%; background:#fff; color:#07583a; }
 .workday-animate span { animation:workday-confirmation .4s ease-out; }
 @keyframes workday-confirmation { from { transform:scale(.75); opacity:.6; } to { transform:scale(1); opacity:1; } }
 @media(prefers-reduced-motion:reduce){ .workday-animate span { animation:none; } }
@@ -32,7 +33,9 @@
 .workday-shell .print-only { display:none; }
 
 @media print { body * { visibility:hidden; } .workday-print,.workday-print * { visibility:visible; } .workday-print { position:absolute; inset:0; color:#000; background:#fff; }.workday-shell .print-only { display:block; }.workday-calendar { display:none; } }
-.workday-avatar.workday-animate span { animation:workday-tick .2s .42s both; }
+.workday-avatar.workday-animate > span { animation:workday-tick .2s .42s both; }
 @keyframes workday-tick { from { opacity:0; transform:scale(.75); } to { opacity:1; transform:scale(1); } }
-@media(prefers-reduced-motion:reduce){ .workday-avatar.workday-animate span { animation:none; } }
+@media(prefers-reduced-motion:reduce){ .workday-avatar.workday-animate > span { animation:none; } }
 .workday-status[data-status="Half Day"] { background:#ffedc7; color:#784a06; }
+
+.profile-history-photo { width:52px; height:52px; object-fit:cover; border-radius:50%; }

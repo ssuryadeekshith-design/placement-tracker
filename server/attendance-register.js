@@ -29,11 +29,11 @@ function stepMonth(month, offset = 1) {
     return monthOf(time.toISOString());
 }
 
-function employeeImage(employee) {
+function employeeImage(employee, includePhoto = true) {
     return {
         employeeId: employee.employeeId, fullName: employee.fullName || employee.employeeId,
         email: employee.registrationEmail || employee.email || '', department: employee.department || '',
-        designation: employee.designation || '', photo: employee.attendancePhoto || null,
+        designation: employee.designation || '', ...(includePhoto ? { photo: employee.attendancePhoto || null } : {}),
         shiftStart: employee.shiftStart || null, uid: employee.uid || null, active: employee.active === true,
         activeFrom: employee.activeFrom || officeDate(employee.createdAt),
         inactiveFrom: employee.inactiveFrom || (employee.active === false ? officeDate(employee.updatedAt) : null),
@@ -122,14 +122,10 @@ function createAttendanceRegister({ db, now }) {
             const current = data(await tx.get(ref));
             if (current?.initializedAt) return current;
             const [employees, settings] = await Promise.all([tx.get(directory), tx.get(policies)]);
-            const members = employees.docs.map(doc => employeeImage({ ...doc.data(), employeeId: doc.id })).filter(employee => monthMember(employee, dates));
-            const withoutPhoto = members.filter(employee => employee.uid && !employee.photo);
-            if (withoutPhoto.length) {
-                const profiles = await tx.getAll(...withoutPhoto.map(employee => db.collection('Users').doc(employee.uid)));
-                profiles.forEach((snapshot, index) => {
-                    withoutPhoto[index].photo = data(snapshot)?.attendancePhoto || null;
-                });
-            }
+            // Monthly snapshots preserve membership. Read the current photo separately so
+            // a full roster of larger pictures does not inflate the Firestore transaction.
+            const members = employees.docs.map(doc => employeeImage({ ...doc.data(), employeeId: doc.id }, false))
+                .filter(employee => monthMember(employee, dates));
             const schedule = scheduleOf(data(settings));
             const record = { month, title: titleOf(month), initializedAt: iso(now()), status: 'Open',
                 version: current?.version || randomUUID(), schedule };
@@ -148,6 +144,7 @@ function createAttendanceRegister({ db, now }) {
             ref.collection('Roster').get(), directory.get(), logQuery(db, dates[0], dates.at(-1)).get(),
             ref.collection('Overrides').get(), policies.get(),
         ]);
+        const directoryPhotos = new Map(employees.docs.filter(doc => doc.data().attendancePhoto !== undefined).map(doc => [doc.id, doc.data().attendancePhoto]));
         const currentDirectory = new Map(employees.docs.map(doc => [doc.id, employeeImage({ ...doc.data(), employeeId: doc.id })]));
         const memberList = new Map(roster.docs.map(doc => [doc.id, doc.data()]));
         const closed = month < monthOf(today);
@@ -156,6 +153,11 @@ function createAttendanceRegister({ db, now }) {
                 if (monthMember(employee, monthDates)) memberList.set(employee.employeeId, { ...employee, photo: employee.photo ?? memberList.get(employee.employeeId)?.photo ?? null });
             }
         }
+        const missingPhotos = [...memberList.values()].filter(employee => employee.uid && !employee.photo && !directoryPhotos.has(employee.employeeId));
+        const legacyPhotos = new Map(await Promise.all(missingPhotos.map(async employee => {
+            const user = await db.collection('Users').doc(employee.uid).get();
+            return [employee.uid, data(user)?.attendancePhoto || null];
+        })));
         const attendance = indexLogs(logs, [...memberList.values(), ...currentDirectory.values()]);
         const overridesByCell = new Map(overrides.docs.map(doc => [doc.id, doc.data()]));
         const policy = closed ? meta.schedule : scheduleOf(data(settings));
@@ -168,7 +170,11 @@ function createAttendanceRegister({ db, now }) {
                 return readCell(date, attendance.get(key), overridesByCell.get(key), baseline);
             });
             const { uid, ...publicEmployee } = employee;
-            return { ...publicEmployee, shiftStart: employee.shiftStart || policy.shiftStart, cells, totals: totalsFor(cells) };
+            // Keep historical attendance intact and display the current photo for the same profile.
+            const current = currentDirectory.get(employee.employeeId);
+            const samePerson = uid && current?.uid === uid || !uid && current?.email && current.email === employee.email;
+            const photo = samePerson && directoryPhotos.has(employee.employeeId) ? directoryPhotos.get(employee.employeeId) : employee.photo ?? legacyPhotos.get(uid) ?? null;
+            return { ...publicEmployee, photo, shiftStart: employee.shiftStart || policy.shiftStart, cells, totals: totalsFor(cells) };
         }).sort((a, b) => a.fullName.localeCompare(b.fullName) || a.employeeId.localeCompare(b.employeeId));
         return { month, title: meta.title, status: closed ? 'Closed' : 'Open', today, dates, rows, schedule: policy, version: meta.version,
             dailyTotals: dates.map((_, index) => rows.filter(row => ['P', 'L', 'HD'].includes(row.cells[index].code)).length) };

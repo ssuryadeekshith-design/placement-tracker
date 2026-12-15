@@ -13,11 +13,16 @@ const start = { record: { checkIn, status: 'Late' }, date: '2026-11-04', serverT
 
 afterEach(() => { delete window.webkit; jest.clearAllMocks(); });
 
-test('shows the name from the work email below the logo', async () => {
+test('shows the name and full work email on separate lines below the photo', async () => {
   api.get.mockResolvedValue({ data: { ...start, record: null } });
-  render(<WorkdayAttendance user={{ ...user, email: 'surya_deekshith-palakurthi@shikshavertex.in' }} />);
-  expect(await screen.findByRole('heading', { name: 'Surya Deekshith Palakurthi' })).toBeInTheDocument();
-  expect(screen.getByRole('img', { name: 'Shikshavertex logo' })).toBeInTheDocument();
+  const email = 'surya_deekshith-palakurthi@shikshavertex.in';
+  render(<WorkdayAttendance user={{ ...user, email }} />);
+  await screen.findByText('Use the Android or iPhone app on your registered phone to mark attendance.');
+  const name = screen.getByRole('heading', { name: 'Surya Deekshith Palakurthi' });
+  const photo = screen.getByRole('img', { name: 'Shikshavertex logo' });
+  expect(photo.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(name.nextElementSibling).toBe(screen.getByText(email));
+  expect(screen.getByText(email).nextElementSibling).toBe(screen.getByText(user.employeeId));
 });
 
 test('previous months only show attendance when a saved record or HR decision exists', async () => {

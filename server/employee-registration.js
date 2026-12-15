@@ -31,6 +31,7 @@ function registerEmployeeRoutes({ app, db, auth, config, now, interactiveRoute, 
         const { fullName, employeeId, photo } = req.body;
         const claimedId = typeof employeeId === 'string' ? employeeId.trim().toUpperCase() : '';
         if (config.workdayAttendance && (!employeeIdValid(claimedId) || !validAttendancePhoto(photo))) throw new HttpError(400, 'Enter your roster employee ID and choose a profile photo.');
+        if (photo != null && !validAttendancePhoto(photo)) throw new HttpError(400, 'Choose a cropped JPEG profile photo.');
         if (typeof fullName !== 'string' || fullName.trim().length < 2 || fullName.length > 120) throw new HttpError(400, 'Enter your full name as it appears in the employee roster.');
         const ref = db.collection('RegistrationRequests').doc(req.identity.uid);
         let status;
@@ -48,7 +49,7 @@ function registerEmployeeRoutes({ app, db, auth, config, now, interactiveRoute, 
                 status = existing.status; return;
             }
             status = 'pending';
-            transaction.create(ref, { uid: req.identity.uid, email: req.email, fullName: fullName.trim(), status, requestedAt: new Date(now()).toISOString(), emailVerified: true, ...(config.workdayAttendance ? { claimedEmployeeId: claimedId, attendancePhoto: photo } : {}) });
+            transaction.create(ref, { uid: req.identity.uid, email: req.email, fullName: fullName.trim(), status, requestedAt: new Date(now()).toISOString(), emailVerified: true, ...(config.workdayAttendance ? { claimedEmployeeId: claimedId } : {}), ...(photo ? { attendancePhoto: photo } : {}) });
         });
         res.json({ status });
     }));

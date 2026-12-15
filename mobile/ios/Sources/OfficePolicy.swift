@@ -33,10 +33,14 @@ enum OfficePolicy {
         }) {
             return match.0
         }
-        if fix.horizontalAccuracy > closest.0.maxAccuracy {
-            throw OfficeFailure.message("Location is too uncertain. Enable precise location and move near a window.")
+        let (site, distance) = closest
+        if fix.horizontalAccuracy > min(site.maxAccuracy, site.radius) {
+            throw OfficeFailure.message("Location is on, but the reading is only accurate to about \(Int(fix.horizontalAccuracy.rounded(.up))) m. Try again from inside the office.")
         }
-        throw OfficeFailure.message("You’re \(Int(closest.1.rounded())) m away from the office. Move further inside and try again.")
+        if distance - fix.horizontalAccuracy > site.radius {
+            throw OfficeFailure.message("You’re \(Int(distance.rounded())) m away from the office. Go to the office and try again.")
+        }
+        throw OfficeFailure.message("The location reading overlaps the office boundary. Move further inside and retry.")
     }
 
     static func trusted(_ url: URL?) -> Bool {

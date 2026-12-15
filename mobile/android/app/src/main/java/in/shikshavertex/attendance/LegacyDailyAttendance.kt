@@ -22,6 +22,8 @@ class LegacyDailyAttendance(
 
     suspend fun today(): JSONObject {
         val records = load()
+        val profile = try { api.json("/workday/photo") }
+        catch (error: ApiException) { if (error.status == 404) JSONObject() else throw error }
         val now = System.currentTimeMillis()
         val date = Workday.date(now)
         val events = records.events.filter { it.optString("date") == date }
@@ -31,6 +33,7 @@ class LegacyDailyAttendance(
         val offices = JSONArray()
         if (venue.optBoolean("configured")) offices.put(JSONObject(venue.toString()).put("requireWifi", true))
         return JSONObject().put("date", date).put("serverTime", now).put("receivedAt", now)
+            .apply { if (profile.optBoolean("configured")) put("photo", profile.opt("photo") ?: JSONObject.NULL) }
             .put("offices", offices).put("eventId", event?.getString("id") ?: JSONObject.NULL)
             .put("record", receipt?.let { record(it, date) } ?: JSONObject.NULL)
     }

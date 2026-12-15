@@ -40,7 +40,7 @@ class AttendanceUpdateWorker(context: Context, parameters: WorkerParameters) : C
         try {
             notifications.notify(notificationId, Notification.Builder(context, channel)
                 .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("Shikshavertex update available")
+                .setContentTitle("${context.getString(R.string.app_name)} update available")
                 .setContentText("Open the app to update to ${release.versionName}.")
                 .setContentIntent(PendingIntent.getActivity(context, notificationId, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
                 .setAutoCancel(true).build())
