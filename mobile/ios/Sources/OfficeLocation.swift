@@ -7,6 +7,8 @@ final class OfficeLocation: NSObject, CLLocationManagerDelegate {
     private var pending: CheckedContinuation<CLLocation, Error>?
     private var permission: CheckedContinuation<Void, Error>?
     private var deadline: Timer?
+    private var assessment: ((CLLocation) throws -> Void)?
+    private var bestRejection: (accuracy: CLLocationAccuracy, error: Error)?
 
     override init() {
         super.init()
@@ -27,12 +29,15 @@ final class OfficeLocation: NSObject, CLLocationManagerDelegate {
         }
     }
 
-    func capture() async throws -> CLLocation {
+    func capture(assessment: ((CLLocation) throws -> Void)? = nil) async throws -> CLLocation {
         guard pending == nil else { throw OfficeFailure.message("A location check is already running.") }
         return try await withCheckedThrowingContinuation { continuation in
             pending = continuation
+            self.assessment = assessment
             deadline = Timer.scheduledTimer(withTimeInterval: 25, repeats: false) { [weak self] _ in
-                self?.finish(.failure(OfficeFailure.message("Location lookup timed out. Enable precise location and try again.")))
+                guard let self = self else { return }
+                self.finish(.failure(self.bestRejection?.error ?? OfficeFailure.message(
+                    "No fresh location reading was available. Wait a moment, then try again from inside the office.")))
             }
             authorize()
         }
@@ -43,10 +48,10 @@ final class OfficeLocation: NSObject, CLLocationManagerDelegate {
         case .notDetermined: manager.requestWhenInUseAuthorization()
         case .authorizedAlways, .authorizedWhenInUse:
             guard manager.accuracyAuthorization == .fullAccuracy else {
-                finish(.failure(OfficeFailure.message("Enable Precise Location in Settings → Shikshavertex → Location, then retry."))); return
+                finish(.failure(OfficeFailure.message("Enable Precise Location in Settings → Shikhavertex employee workspace → Location, then retry."))); return
             }
             manager.startUpdatingLocation()
-        default: finish(.failure(OfficeFailure.message("Allow location while using Shikshavertex in iPhone Settings before checking in.")))
+        default: finish(.failure(OfficeFailure.message("Allow location while using Shikhavertex employee workspace in iPhone Settings before checking in.")))
         }
     }
 
@@ -60,21 +65,38 @@ final class OfficeLocation: NSObject, CLLocationManagerDelegate {
         if pending != nil { authorize() }
     }
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        if let point = locations.last {
+        guard pending != nil else { return }
+        for point in locations.reversed() {
             if point.sourceInformation?.isSimulatedBySoftware == true || point.sourceInformation?.isProducedByAccessory == true {
                 finish(.failure(OfficeFailure.simulated)); return
             }
-            if OfficePolicy.fresh(point) { finish(.success(point)) }
+            guard OfficePolicy.fresh(point) else { continue }
+            do {
+                try assessment?(point)
+                finish(.success(point))
+                return
+            } catch {
+                if point.horizontalAccuracy <= (bestRejection?.accuracy ?? .infinity) {
+                    bestRejection = (point.horizontalAccuracy, error)
+                }
+            }
         }
     }
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        if (error as? CLError)?.code == .locationUnknown { return }
-        finish(.failure(OfficeFailure.message("A precise location could not be obtained. Check iPhone location permissions and retry.")))
+        switch (error as? CLError)?.code {
+        case .locationUnknown: return
+        case .denied:
+            finish(.failure(OfficeFailure.message("Location access is unavailable. Check Location Services and the app’s location permission in iPhone Settings.")))
+        default:
+            finish(.failure(OfficeFailure.message("A fresh location reading was unavailable. Try again from inside the office.")))
+        }
     }
     func cancel() { finish(.failure(OfficeFailure.message("Check-in was interrupted. Refresh attendance before retrying."))) }
     private func finish(_ result: Result<CLLocation, Error>) {
         guard let continuation = pending else { return }
         pending = nil; deadline?.invalidate(); deadline = nil
+        assessment = nil
+        bestRejection = nil
         manager.stopUpdatingLocation()
         continuation.resume(with: result)
     }

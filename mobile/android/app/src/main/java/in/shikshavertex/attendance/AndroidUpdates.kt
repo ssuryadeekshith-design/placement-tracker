@@ -20,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 internal class AndroidUpdates(private val activity: MainActivity) {
+    private val appName get() = activity.getString(R.string.app_name)
     private var release: AttendanceRelease? = null
     private var ready: File? = null
     private var check: Job? = null
@@ -34,7 +35,7 @@ internal class AndroidUpdates(private val activity: MainActivity) {
 
     private val allowInstalls = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (activity.packageManager.canRequestPackageInstalls()) openInstaller()
-        else { status = "Tap Update to allow Shikshavertex to install the update."; render() }
+        else { status = "Tap Update to allow $appName to install the update."; render() }
     }
 
     fun onResume() {
@@ -99,7 +100,7 @@ internal class AndroidUpdates(private val activity: MainActivity) {
         val deferred = decisions.getInt("dismissed_version", 0) == available?.versionCode &&
             timeSinceDismissal in 0 until (24L * 60 * 60 * 1000)
         panel?.visibility = if (available != null && !deferred) View.VISIBLE else View.GONE
-        message?.text = status ?: available?.let { "Shikshavertex ${it.versionName} is available." }.orEmpty()
+        message?.text = status ?: available?.let { "$appName ${it.versionName} is available." }.orEmpty()
         update?.isEnabled = transfer?.isActive != true
         later?.isEnabled = transfer?.isActive != true
     }
@@ -130,7 +131,7 @@ internal class AndroidUpdates(private val activity: MainActivity) {
             openInstaller()
             return
         }
-        status = "Allow installs from Shikshavertex in Android settings, then return here."
+        status = "Allow installs from $appName in Android settings, then return here."
         try {
             allowInstalls.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
         } catch (_: ActivityNotFoundException) {

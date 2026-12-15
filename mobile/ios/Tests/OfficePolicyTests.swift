@@ -30,11 +30,20 @@ final class OfficePolicyTests: XCTestCase {
         var second = first
         second["latitude"] = 12.9005
         second["requireWifi"] = false
-        func fix(_ latitude: Double) -> CLLocation {
-            CLLocation(coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: 77.6), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date())
+        func fix(_ latitude: Double, accuracy: Double = 5) -> CLLocation {
+            CLLocation(coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: 77.6), altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: 5, timestamp: Date())
         }
         XCTAssertTrue(try OfficePolicy.locateOffice(at: fix(12.9), offices: [first, second]).requireWifi)
         XCTAssertFalse(try OfficePolicy.locateOffice(at: fix(12.9005), offices: [first, second]).requireWifi)
-        XCTAssertThrowsError(try OfficePolicy.locateOffice(at: fix(13), offices: [first, second]))
+        XCTAssertThrowsError(try OfficePolicy.locateOffice(at: fix(13), offices: [first, second])) {
+            XCTAssertTrue($0.localizedDescription.contains("away from the office"))
+        }
+        XCTAssertThrowsError(try OfficePolicy.locateOffice(at: fix(12.9, accuracy: 24), offices: [first, second])) {
+            XCTAssertTrue($0.localizedDescription.contains("Location is on"))
+        }
+        XCTAssertThrowsError(try OfficePolicy.locateOffice(at: fix(12.90015), offices: [first, second])) {
+            XCTAssertTrue($0.localizedDescription.contains("overlaps the office boundary"))
+        }
+        XCTAssertTrue(try OfficePolicy.locateOffice(at: fix(12.90015, accuracy: 2), offices: [first, second]).requireWifi)
     }
 }

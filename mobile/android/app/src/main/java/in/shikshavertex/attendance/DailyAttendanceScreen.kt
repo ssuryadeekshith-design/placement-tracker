@@ -61,7 +61,7 @@ class DailyAttendanceScreen(
     private val employee: JSONObject,
     initial: JSONObject,
     private val requestLocation: (() -> Unit) -> Unit,
-    private val choosePhoto: () -> Unit,
+    private val choosePhoto: (Boolean, (String?) -> Unit) -> Unit,
     private val export: (String, List<List<String>>, Boolean) -> Unit,
     private val onSignOut: () -> Unit,
     private val onExit: (() -> Unit) -> Unit,
@@ -79,6 +79,15 @@ class DailyAttendanceScreen(
     private val todayKey = "today-$uid"
     private val localPhotoKey = "legacy-profile-photo-$uid"
     private var localPhoto = store.get(localPhotoKey)
+    private var uploadingPhoto = false
+    private var retryPhoto: (() -> Unit)? = null
+    private fun currentPhoto() = if (today.has("photo")) today.opt("photo") as? String else localPhoto
+    private fun photoBitmap(photo: String?) = photo?.let {
+        runCatching {
+            val bytes = Base64.decode(it.substringAfter(','), Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()
+    }
     private val preferences = activity.getSharedPreferences("workday_settings", 0)
     private val ink = AttendanceUi.INK
     private val canvas = AttendanceUi.CANVAS
@@ -191,8 +200,8 @@ class DailyAttendanceScreen(
         val checkedIn = record != null && displayTimestamp(record, "checkIn") != null
         val checkedOut = record != null && displayTimestamp(record, "checkOut") != null
         val avatar = FrameLayout(activity).apply { clipChildren = false; clipToPadding = false }
-        val photo = (today.opt("photo") as? String) ?: localPhoto
-        val bitmap = if (photo == null) null else runCatching { Base64.decode(photo.substringAfter(','), Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()
+        val photo = currentPhoto()
+        val bitmap = photoBitmap(photo)
         val face = ImageView(activity).apply {
             if (bitmap != null) {
                 scaleType = ImageView.ScaleType.CENTER_CROP
@@ -206,7 +215,13 @@ class DailyAttendanceScreen(
                 setImageResource(R.mipmap.ic_launcher)
             }
         }
+        face.contentDescription = if (photo == null) "Choose profile picture" else "Change profile picture"
+        face.setOnClickListener { if (!working && !uploadingPhoto) openProfilePhoto() }
+        face.isEnabled = !working && !uploadingPhoto
         avatar.addView(face, FrameLayout.LayoutParams(-1, -1))
+        if (uploadingPhoto) avatar.addView(android.widget.ProgressBar(activity).apply {
+            contentDescription = "Uploading profile picture"
+        }, FrameLayout.LayoutParams(-1, -1))
         val tick = label("✓", 18f, true).apply {
             setTextColor(AttendanceUi.GREEN); background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL; setColor(Color.WHITE); setStroke(dp(1).coerceAtLeast(1), AttendanceUi.GREEN)
@@ -217,14 +232,20 @@ class DailyAttendanceScreen(
         avatar.addView(tick, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.END))
         val profile = ui.column().apply { gravity = Gravity.CENTER_HORIZONTAL }
         profile.addView(avatar, LinearLayout.LayoutParams(dp(124), dp(124)))
-        area.addView(profile, LinearLayout.LayoutParams(-2, -2))
+        area.addView(profile, LinearLayout.LayoutParams(-1, -2))
         anchors["profile"] = profile
         anchors["confirmation"] = tick
         if (markSuccess && android.animation.ValueAnimator.areAnimatorsEnabled()) {
             avatar.scaleX = .87f; avatar.scaleY = .87f; avatar.animate().scaleX(1f).scaleY(1f).setDuration(420).start()
         }
         profile.addView(label(EmployeePresentation.nameFromEmail(employee.optString("email"), employee.optString("fullName")), 27f, true))
-        profile.addView(label(listOf(employee.optString("email"), employee.opt("employeeId") as? String ?: "").filter(String::isNotBlank).joinToString(" · ")))
+        employee.optString("email").takeIf(String::isNotBlank)?.let { email ->
+            profile.addView(label(email).apply {
+                textDirection = View.TEXT_DIRECTION_LTR
+                setTextIsSelectable(true)
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        (employee.opt("employeeId") as? String)?.takeIf(String::isNotBlank)?.let { profile.addView(label(it)) }
         val instant = Instant.ofEpochMilli(serverTime())
         dayView = add(dateFormat.format(instant), 16f, true)
         clockView = add(timeFormat.format(instant), 32f, true)
@@ -242,6 +263,7 @@ class DailyAttendanceScreen(
         }
         if (record?.optString("status") == "Leave" && !checkedIn) add("Leave recorded for today.", 17f, true)
         if (feedback.isNotBlank()) add(feedback).accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        retryPhoto?.let { retry -> button("Try again", action = retry).isEnabled = !uploadingPhoto && !working }
         phoneIssue?.let { add(it).accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         val pending = legacy == null && store.get(pendingKey) != null
         if (pending) add("Pending sync. Attendance will sync when the phone reconnects.", 15f, true)
@@ -254,7 +276,14 @@ class DailyAttendanceScreen(
             retryAfterWifiSettings = if (checkedIn) "out" else "in"
             activity.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
         }
-        if (feedback.contains("location", true) && !working) button("Open location settings") { activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))) }
+        if (!working) when (feedback) {
+            LocationAccess.DEVICE_LOCATION_OFF -> button("Open location settings") {
+                activity.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            }
+            LocationAccess.PRECISE_LOCATION_REQUIRED -> button("Open app permissions") {
+                activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
+            }
+        }
         button("Refresh attendance") { refresh() }.isEnabled = !working
         button("Attendance history") { guidedTour.interrupt(); showTourView(true) }.also { anchors["history"] = it }.isEnabled = !working
         button("Profile and settings") { guidedTour.interrupt(); settings() }.also { anchors["profile-settings"] = it }.isEnabled = !working
@@ -298,19 +327,22 @@ class DailyAttendanceScreen(
     }
     private fun offices() = today.getJSONArray("offices").objects()
 
-    private fun locateOffice(location: android.location.Location, offices: List<JSONObject>): JSONObject {
-        val age = (android.os.SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1000000
-        val fix = VenueGate.Fix(location.latitude, location.longitude, location.accuracy.toDouble(), location.time, age)
-        val nearest = offices.sortedBy { VenueGate.distanceMeters(fix.latitude, fix.longitude, it.getDouble("latitude"), it.getDouble("longitude")) }
-        val decisions = nearest.map { office ->
-            office to VenueGate.evaluateAttendance(fix, VenueGate.Venue(
-                office.getDouble("latitude"), office.getDouble("longitude"), office.getDouble("radiusMeters"), office.getDouble("maxAccuracyMeters"),
-            ))
+    private suspend fun checkOffice(offices: List<JSONObject>): Pair<android.location.Location, JSONObject> {
+        val venues = offices.map { office ->
+            office to VenueGate.Venue(office.getDouble("latitude"), office.getDouble("longitude"),
+                office.getDouble("radiusMeters"), office.getDouble("maxAccuracyMeters"))
         }
-        return decisions.firstOrNull { (_, decision) -> decision.allowed }?.first ?: run {
-            val failure = decisions.first().second
-            error(if (failure.outside) "${failure.reason} Go to the office and try again." else failure.reason)
+        var acceptedOffice: JSONObject? = null
+        val location = LocationAccess.current(activity) { fix ->
+            val now = System.currentTimeMillis()
+            val candidates = venues.sortedBy { (_, venue) ->
+                VenueGate.distanceMeters(fix.latitude, fix.longitude, venue.latitude, venue.longitude)
+            }.map { (office, venue) -> office to VenueGate.evaluateAttendance(fix, venue, now) }
+            val match = candidates.firstOrNull { (_, decision) -> decision.allowed }
+            acceptedOffice = match?.first
+            match?.second ?: candidates.first().second
         }
+        return location to checkNotNull(acceptedOffice)
     }
 
     private suspend fun observeOfficeWifi(office: JSONObject): AttendanceWifi.Connection? {
@@ -349,8 +381,7 @@ class DailyAttendanceScreen(
                 }
                 val offices = offices()
                 check(offices.isNotEmpty()) { "HR must configure an office geofence before attendance can be marked." }
-                val location = LocationAccess.current(activity, reportMock = true, gpsOnly = true, maxAccuracyMeters = VenueGate.ATTENDANCE_RADIUS_METERS)
-                val office = locateOffice(location, offices)
+                val (location, office) = checkOffice(offices)
                 if (legacy != null) {
                     val event = today.opt("eventId") as? String
                         ?: error("Check-in hasn’t opened for today. Contact HR to open today’s session.")
@@ -359,9 +390,7 @@ class DailyAttendanceScreen(
                     feedback = "Confirm your fingerprint to check in."; home()
                     val receipt = legacy.mark(event) {
                         check(FirebaseAuth.getInstance().currentUser?.uid == uid) { "Your account changed. Try again." }
-                        val fresh = LocationAccess.current(activity, reportMock = true, gpsOnly = true, maxAccuracyMeters = VenueGate.ATTENDANCE_RADIUS_METERS)
-                        locateOffice(fresh, offices)
-                        LocationAccess.point(fresh)
+                        LocationAccess.point(checkOffice(offices).first)
                     }
                     passkeyStatusJob?.cancel()
                     savePasskeyStatus(PasskeySetupState.READY)
@@ -483,7 +512,7 @@ class DailyAttendanceScreen(
         val sounds = preferences.getBoolean("sound", true)
         val reminder = preferences.getString("reminder", null)
         val options = buildList<Pair<String, () -> Unit>> {
-            add("Change profile photo" to choosePhoto)
+            add("Change profile photo" to ::openProfilePhoto)
             add("Set up biometrics" to ::enrollPasskey)
             add("Success sound ${if (sounds) "on" else "off"}" to { preferences.edit().putBoolean("sound", !sounds).apply() })
             add((if (reminder == null) "Set daily reminder" else "Reminder at $reminder IST") to {
@@ -584,28 +613,32 @@ class DailyAttendanceScreen(
         }
     }
     fun locationPermissionDenied() {
-        feedback = "Precise location is needed to verify the office connection and geofence. Enable it in settings and retry."
+        feedback = LocationAccess.PRECISE_LOCATION_REQUIRED
         home()
     }
-    fun profilePhoto(uri: Uri) {
+    private fun openProfilePhoto() {
+        if (uploadingPhoto || working) return
+        guidedTour.interrupt()
+        choosePhoto(currentPhoto() != null) { image -> if (root.isAttachedToWindow) uploadPhoto(image) }
+    }
+
+    private fun uploadPhoto(image: String?) {
+        if (uploadingPhoto || working) return
+        uploadingPhoto = true
+        retryPhoto = null
+        feedback = ""
+        home()
         scope.launch {
             try {
-                val image = AttendancePhoto.jpeg(activity.contentResolver, uri)
-                if (legacy != null) {
-                    store.put(localPhotoKey, image)
-                    localPhoto = image
-                    feedback = "Profile photo saved on this phone."
-                } else {
-                    api.workday("/photo", "PUT", JSONObject().put("photo", image))
-                    today.put("photo", image)
-                    store.put(todayKey, today.toString())
-                    store.put(localPhotoKey, null)
-                    localPhoto = null
-                    feedback = "Profile photo updated."
-                }
-                home()
+                api.workday("/photo", "PUT", JSONObject().put("photo", image ?: JSONObject.NULL))
+                today.put("photo", image ?: JSONObject.NULL)
+                store.put(todayKey, today.toString())
+                store.put(localPhotoKey, null)
+                localPhoto = null
+                feedback = if (image == null) "Profile picture removed." else "Profile picture updated ✓"
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { feedback = error.message ?: "Could not upload your photo."; home() }
+            catch (_: Exception) { feedback = "Upload failed. Try again."; retryPhoto = { uploadPhoto(image) } }
+            finally { uploadingPhoto = false; home() }
         }
     }
     private fun currentHistoryMonth() = YearMonth.from(Instant.ofEpochMilli(serverTime()).atZone(Workday.zone))
@@ -614,6 +647,14 @@ class DailyAttendanceScreen(
         historyJob?.cancel()
         anchors.clear()
         area.removeAllViews(); clockView = null; dayView = null
+        photoBitmap(currentPhoto())?.let { bitmap ->
+            area.addView(ImageView(activity).apply {
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(canvas) }
+                clipToOutline = true
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setImageBitmap(bitmap)
+            }, LinearLayout.LayoutParams(dp(52), dp(52)))
+        }
         add("Attendance history", 24f, true)
         button("Back to today") { guidedTour.interrupt(); showTourView(false) }
         add(month.toString(), 18f, true)

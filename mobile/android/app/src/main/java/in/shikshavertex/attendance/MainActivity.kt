@@ -96,13 +96,21 @@ class MainActivity : FragmentActivity() {
             finally { download.file.delete() }
         }
     }
-    private val approvalPhotoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) runCatching { AttendancePhoto.jpeg(contentResolver, uri) }
-            .onSuccess { approvalPhoto = it; approvalScreen?.setPhotoReady() }
-            .onFailure { showMessage("Could not load that photo. Choose another image.") }
+    private var photoResult: ((String?) -> Unit)? = null
+    private var cameraFile: java.io.File? = null
+    private val photoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> receivePhoto(uri) }
+    private val photoCamera = registerForActivityResult(object : ActivityResultContracts.TakePicture() {
+        override fun createIntent(context: android.content.Context, input: Uri): Intent =
+            super.createIntent(context, input).putExtra("android.intent.extras.CAMERA_FACING", 1)
+                .putExtra("android.intent.extra.USE_FRONT_CAMERA", true)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                .apply { clipData = android.content.ClipData.newRawUri("Profile photo", input) }
+    }) { taken ->
+        val file = cameraFile
+        cameraFile = null
+        receivePhoto(if (taken && file != null) Uri.fromFile(file) else null, file)
     }
     private var exportRows: List<List<String>> = emptyList()
-    private val photoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { dailyScreen?.profilePhoto(it) } }
     private val csvDownload = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) runCatching { contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { out ->
             exportRows.forEach { row -> out.write(row.joinToString(",") { "\"" + it.replace("\"", "\"\"") + "\"" } + "\r\n") }
@@ -115,7 +123,7 @@ class MainActivity : FragmentActivity() {
                 val paint = android.graphics.Paint().apply { textSize = 13f; isAntiAlias = true }
                 exportRows.drop(1).chunked(29).forEachIndexed { index, rows ->
                     val page = document.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, index + 1).create())
-                    page.canvas.drawText("Shikshavertex · Monthly attendance (IST)", 42f, 54f, paint)
+                    page.canvas.drawText("${getString(R.string.app_name)} · Monthly attendance (IST)", 42f, 54f, paint)
                     (exportRows.take(1) + rows).forEachIndexed { rowIndex, row ->
                         row.forEachIndexed { column, value -> page.canvas.drawText(value, 42f + 104f * column, 90f + 22f * rowIndex, paint) }
                     }
@@ -212,7 +220,7 @@ class MainActivity : FragmentActivity() {
         buttons.clear(); trackingLabel = null
         val ui = AttendanceUi(this)
         val body = ui.canvas()
-        body.addView(ui.text("SHIKSHAVERTEX", 12f, AttendanceUi.HEADING, true))
+        body.addView(ui.text(getString(R.string.app_name), 14f, AttendanceUi.HEADING, true))
         ui.space(body, 18)
         content = ui.card(body)
         mountWithConnectionBanner(ScrollView(this).apply { isFillViewport = true; fitsSystemWindows = true; addView(body) }, false)
@@ -292,7 +300,7 @@ class MainActivity : FragmentActivity() {
     private fun showDesignLoading(title: String) {
         val ui = AttendanceUi(this)
         val root = ui.canvas()
-        root.addView(ui.text("SHIKSHAVERTEX", 12f, AttendanceUi.HEADING, true))
+        root.addView(ui.text(getString(R.string.app_name), 14f, AttendanceUi.HEADING, true))
         ui.space(root); ui.section(root, title, "Retrieving your authorized attendance data.")
         ui.space(root)
         val card = ui.card(root)
@@ -420,7 +428,8 @@ class MainActivity : FragmentActivity() {
                 screen.setOperation(ApprovalOperation.REQUESTING)
                 try {
                     val request = JSONObject().put("fullName", name)
-                    if (status.optBoolean("requireWorkdayProfile")) request.put("employeeId", employeeId).put("photo", approvalPhoto)
+                    if (status.optBoolean("requireWorkdayProfile")) request.put("employeeId", employeeId)
+                    approvalPhoto?.let { request.put("photo", it) }
                     api.json("/registration/request", "POST", request)
                     approvalPhoto = null
                 } catch (cancelled: CancellationException) { throw cancelled }
@@ -452,12 +461,63 @@ class MainActivity : FragmentActivity() {
                 if (ApprovalPresentation.state(latest.opt("status") as? String, latest.opt("approved") as? Boolean) == EmployeeApprovalState.APPROVED) establishSession()
             } },
             onSignOut = ::signOutAccount,
-            onPhoto = { approvalPhotoPicker.launch("image/*") }
+            onPhoto = { chooseProfilePhoto(approvalPhoto != null) { image ->
+                if (approvalScreen === screen && screen.root.isAttachedToWindow) {
+                    approvalPhoto = image
+                    screen.setPhoto(image)
+                }
+            } }
         ), emailVerified = auth.currentUser?.isEmailVerified == true)
         approvalScreen = screen
-        if (approvalPhoto != null) screen.setPhotoReady()
+        screen.setPhoto(approvalPhoto)
         mountDesigned(screen.root, screen::setBusy, screen::showMessage, screen::showNotice)
     }
+    private fun chooseProfilePhoto(hasPhoto: Boolean, result: (String?) -> Unit) {
+        val choices = listOf("Take a photo", "Choose from gallery") + if (hasPhoto) listOf("Remove photo") else emptyList()
+        AlertDialog.Builder(this).setTitle("Profile picture").setItems(choices.toTypedArray()) { _, choice ->
+            when (choice) {
+                0 -> {
+                    photoResult = result
+                    try {
+                        val dir = java.io.File(cacheDir, "profile-camera").apply { mkdirs() }
+                        cameraFile = java.io.File.createTempFile("profile-", ".jpg", dir)
+                        val uri = androidx.core.content.FileProvider.getUriForFile(this, "${packageName}.updates", checkNotNull(cameraFile))
+                        photoCamera.launch(uri)
+                    } catch (_: Exception) {
+                        cameraFile?.delete(); cameraFile = null; photoResult = null
+                        android.widget.Toast.makeText(this, "Camera unavailable. Choose from gallery.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+                1 -> {
+                    photoResult = result
+                    try { photoPicker.launch("image/*") }
+                    catch (_: android.content.ActivityNotFoundException) {
+                        photoResult = null
+                        android.widget.Toast.makeText(this, "Photo gallery unavailable.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+                2 -> AlertDialog.Builder(this).setTitle("Remove photo?")
+                    .setMessage("Your profile will show the default picture.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Remove photo") { _, _ -> result(null) }.show()
+            }
+        }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun receivePhoto(uri: Uri?, temporaryFile: java.io.File? = null) {
+        val result = photoResult
+        photoResult = null
+        if (uri == null || result == null) { temporaryFile?.delete(); return }
+        lifecycleScope.launch {
+            try {
+                val image = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { AttendancePhoto.decode(contentResolver, uri) }
+                AttendancePhoto.crop(this@MainActivity, image, result)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { android.widget.Toast.makeText(this@MainActivity, failure.message ?: "This photo could not be opened.", android.widget.Toast.LENGTH_LONG).show() }
+            finally { temporaryFile?.delete() }
+        }
+    }
+
     private fun openCachedWorkday(): Boolean {
         val uid = auth.currentUser?.uid ?: return false
         val store = SecureWorkdayStore(this)
@@ -478,7 +538,7 @@ class MainActivity : FragmentActivity() {
         dashboardScreen = null; viewerScreen = null
         val screen = DailyAttendanceScreen(this, api, employee, today,
             requestLocation = ::requestAttendanceLocation,
-            choosePhoto = { photoPicker.launch("image/*") },
+            choosePhoto = ::chooseProfilePhoto,
             export = { month, rows, pdf ->
                 exportRows = rows
                 if (pdf) pdfDownload.launch("attendance-$month.pdf") else csvDownload.launch("attendance-$month.csv")
@@ -649,11 +709,8 @@ class MainActivity : FragmentActivity() {
             venue?.optDouble("radiusMeters",Double.NaN) ?: Double.NaN,
             venue?.optDouble("maxAccuracyMeters",Double.NaN) ?: Double.NaN, venue?.opt("configured") == true)
     }
-    private fun locationDecision(point: android.location.Location): VenueGate.Decision {
-        @Suppress("DEPRECATION") val mocked = point.isFromMockProvider
-        val age = (android.os.SystemClock.elapsedRealtimeNanos()-point.elapsedRealtimeNanos)/1000000
-        return VenueGate.evaluateAttendance(VenueGate.Fix(point.latitude,point.longitude,point.accuracy.toDouble(),point.time,age,mocked),attendanceVenue())
-    }
+    private fun locationDecision(location: android.location.Location): VenueGate.Decision =
+        VenueGate.evaluateAttendance(LocationAccess.fix(location), attendanceVenue())
     private class CheckInFailure(val feedback: AttendanceFailure): Exception(feedback.primary)
     private fun submitAttendance(eventId: String, consent: Boolean) {
         if (!consent) { showMessage("Confirm the attendance statement first."); return }
@@ -669,15 +726,24 @@ class MainActivity : FragmentActivity() {
                 if(started>0) kotlinx.coroutines.delay(AttendanceFeedback.remainingTransition(
                     android.os.SystemClock.elapsedRealtime()-started,android.animation.ValueAnimator.areAnimatorsEnabled()))
             }
+            suspend fun captureLocation(): android.location.Location {
+                return try {
+                    LocationAccess.current(this@MainActivity) { VenueGate.evaluateAttendance(it, attendanceVenue()) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    val kind = if ((error as? OfficeLocationRejected)?.decision?.outside == true) AttendanceFailureKind.OUTSIDE
+                        else AttendanceFailureKind.LOCATION_UNAVAILABLE
+                    throw CheckInFailure(AttendanceFailure(kind, error.message ?: "Fresh precise location unavailable",
+                        connectionDetail, "No check-in was submitted."))
+                }
+            }
             try {
                 started=android.os.SystemClock.elapsedRealtime()
                 screen.showVerifyingOffice()
                 AttendanceWifi.startObserving(this@MainActivity)
                 connectionDetail="Refreshing the current office connection…"
-                val location = try { LocationAccess.current(this@MainActivity, reportMock = true, gpsOnly = true, maxAccuracyMeters = VenueGate.ATTENDANCE_RADIUS_METERS) }
-                catch(cancelled: CancellationException) { throw cancelled }
-                catch(error: Exception) { throw CheckInFailure(AttendanceFailure(AttendanceFailureKind.LOCATION_UNAVAILABLE,
-                    error.message ?: "Fresh precise location unavailable",connectionDetail,"Enable precise location, move inside the office and retry. No check-in was submitted.")) }
+                val location = captureLocation()
                 // A GPS lookup may take seconds. Read the connection afterwards,
                 // rather than retaining an earlier failure from the phone prompt.
                 val connection = try { Result.success(AttendanceWifi.awaitConnected(this@MainActivity)) }
@@ -692,7 +758,7 @@ class MainActivity : FragmentActivity() {
                 if(connection.isFailure) throw CheckInFailure(AttendanceFailure(AttendanceFailureKind.CONNECTION,gpsDetail,connectionDetail,"Connect this phone to Shikshavertex_5G in Android network settings, then retry."))
                 check(auth.currentUser?.uid==expectedUid) { "Your account changed. Sign in and refresh attendance." }
                 val proof = verifyPasskey(eventId)
-                val fresh = LocationAccess.current(this@MainActivity, reportMock = true, gpsOnly = true, maxAccuracyMeters = VenueGate.ATTENDANCE_RADIUS_METERS)
+                val fresh = captureLocation()
                 val freshDecision = locationDecision(fresh)
                 if (!freshDecision.allowed) throw CheckInFailure(AttendanceFailure(
                     if (freshDecision.outside) AttendanceFailureKind.OUTSIDE else AttendanceFailureKind.LOCATION_UNAVAILABLE,
@@ -920,7 +986,7 @@ class MainActivity : FragmentActivity() {
         if (LocationAccess.precisePermission(this)) { action(); return }
         AlertDialog.Builder(this)
             .setTitle("Allow precise location for attendance")
-            .setMessage("Shikshavertex Attendance uses your precise location when you mark attendance to check whether you’re at the office.")
+            .setMessage("${getString(R.string.app_name)} uses your precise location when you mark attendance to check whether you’re at the office.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Continue") { _, _ ->
                 pendingSharingPermission = null

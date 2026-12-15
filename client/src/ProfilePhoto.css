@@ -1,0 +1,27 @@
+.profile-photo-control { position:relative; width:fit-content; text-align:center }
+.profile-photo-control .profile-photo-trigger { display:grid; place-items:center; position:relative; width:104px; height:104px; padding:0; border-radius:50%; border:1px solid #cbd5e1; background:#f8fafc; color:#1e40af }
+.profile-photo-trigger img { width:100%; height:100%; border-radius:50%; object-fit:cover }
+.profile-photo-trigger .profile-photo-logo { object-fit:contain }
+.profile-photo-camera { position:absolute; left:0; bottom:0; display:grid; place-items:center; width:29px; height:29px; border-radius:50%; background:#fff; color:#1e40af; border:1px solid #cbd5e1 }
+.profile-photo-spinner { position:absolute; inset:-3px; border:3px solid #bfdbfe; border-top-color:#2563eb; border-radius:50%; animation:photo-spin 1s linear infinite }
+@keyframes photo-spin { to { transform:rotate(1turn) } }
+.profile-photo-dialog { color:#f8fafc; background:#111827; border:1px solid #374151; border-radius:16px; width:min(100% - 24px, 550px); max-height:96dvh; padding:20px; text-align:left }
+.profile-photo-dialog::backdrop { background:#0b1120c9 }
+.profile-photo-dialog h2 { color:inherit; margin:0 0 14px; font-size:21px }
+.profile-photo-dialog.profile-photo-dialog button { border:1px solid #64748b; border-radius:9px; background:#1f2937; color:white }
+.profile-photo-dialog input[type=range] { padding:0; height:24px; min-height:24px; accent-color:#60a5fa }
+.profile-photo-dialog video { width:100%; max-height:54dvh }
+.profile-photo-stage { position:relative; width:min(100%, 47dvh, 370px); margin:auto; aspect-ratio:1; overflow:hidden }
+.profile-photo-stage canvas { width:100%; height:100%; touch-action:none; cursor:grab; display:block }
+.profile-photo-guide { position:absolute; inset:0; box-shadow:0 0 0 300px #111827d9; border:2px solid #fff; border-radius:50%; overflow:hidden; pointer-events:none }
+.profile-photo-guide i { display:block; height:100%; background:repeating-linear-gradient(90deg, transparent 0, transparent calc(33.333% - 1px), #fff9 calc(33.333% - 1px), #fff9 33.333%), repeating-linear-gradient(transparent 0, transparent calc(33.333% - 1px), #fff9 calc(33.333% - 1px), #fff9 33.333%) }
+.profile-photo-tools, .profile-photo-actions, .profile-photo-picker { display:flex; align-items:center; gap:10px; margin-top:16px; flex-wrap:wrap }
+.profile-photo-tools canvas { width:52px; height:52px; border-radius:50% }
+.profile-photo-tools label { flex:1 1 96px }
+.profile-photo-picker { flex-direction:column; align-items:stretch }
+.profile-photo-actions { justify-content:flex-end }
+.profile-photo-actions button:last-child { color:white; background:#2563eb; border-color:#2563eb }
+@media (max-width:600px), (pointer:coarse) {
+  .profile-photo-editor { position:fixed; inset:0; width:100%; height:100%; max-width:none; max-height:none; margin:0; border:0; border-radius:0; padding:max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)) }
+}
+@media (prefers-reduced-motion:reduce) { .profile-photo-spinner { animation:none; border-color:#2563eb } }

@@ -1,4 +1,4 @@
-# Shikshavertex Attendance custom domain
+# Shikhavertex employee workspace custom domain
 
 Use a subdomain such as **attendance.shikshavertex.in** if Shikshavertex controls **shikshavertex.in**. Attach it to the existing attendance web service so both addresses use the same backend and Firebase project.
 

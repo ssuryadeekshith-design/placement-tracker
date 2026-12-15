@@ -1,4 +1,5 @@
-import { workdayPhoto } from './workdayPhoto';
+import ProfilePhoto from './ProfilePhoto';
+import { APP_NAME } from './appName';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import api from './api';
 import EmployeeEmailImport from './EmployeeEmailImport';
@@ -38,6 +39,7 @@ export function EmployeeApplication({ email, onApproved }) {
   const [fullName, setName] = useState('');
   const [employeeId, setEmployeeId] = useState('');
   const [photo, setPhoto] = useState(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [status, setStatus] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -72,22 +74,22 @@ export function EmployeeApplication({ email, onApproved }) {
     <p>Verify your work email, enter your full employee name, and request HR approval. Registration alone does not grant attendance access.</p>
     {error && <p role="alert" className="alert error">{error}</p>}
     {!status && busy && <p className="workforce-notice" role="status">Checking your approval status…</p>}
-    {state === 'pending' ? <div className="approval-state pending" role="status"><span className="workforce-badge warning">Pending review</span><h3>Your request is with HR</h3><p>Your request is pending HR approval. You cannot mark attendance yet.</p><p className="field-help">Check your status after HR reviews your request. Once approved, sign in to the Shikshavertex Attendance app on your Android phone and follow the biometric setup.</p></div>
+    {state === 'pending' ? <div className="approval-state pending" role="status"><span className="workforce-badge warning">Pending review</span><h3>Your request is with HR</h3><p>Your request is pending HR approval. You cannot mark attendance yet.</p><p className="field-help">Check your status after HR reviews your request. Once approved, sign in to the {APP_NAME} app on your Android phone and follow the biometric setup.</p></div>
       : state === 'rejected' ? <div className="approval-state rejected" role="status"><span className="workforce-badge danger">Request rejected</span><h3>Contact HR for a review</h3><p>HR rejected this request: {status.reason}. Contact HR for review.</p></div>
         : state === 'access-unavailable' ? <div className="approval-state rejected" role="status"><h3>Administrator assistance required</h3><p>Your account requires HR assistance. A new request cannot restore revoked access.</p></div>
           : state === 'not-listed' ? <p role="status">Ask HR to add your verified email to the active employee directory, then check your approval status again.</p>
-          : status?.approved ? <div className="approval-state approved" role="status"><h3>Access approved</h3><p>Sign in to the Shikshavertex Attendance app on your Android phone and use your fingerprint when you first mark attendance.</p></div>
+          : status?.approved ? <div className="approval-state approved" role="status"><h3>Access approved</h3><p>Sign in to the {APP_NAME} app on your Android phone and use your fingerprint when you first mark attendance.</p></div>
             : status && <form onSubmit={async event => {
-              event.preventDefault(); setBusy(true); setError('');
+              event.preventDefault(); setBusy(true); setError(''); setUploadingPhoto(Boolean(photo));
               try {
-                const profile = status.requireWorkdayProfile ? { employeeId, photo: await workdayPhoto(photo) } : {};
+                const profile = { ...(status.requireWorkdayProfile ? { employeeId } : {}), ...(photo ? { photo } : {}) };
                 const { data } = await api.post('/registration/request', { fullName: fullName.trim(), ...profile }); setStatus(data);
               }
-              catch (failure) { setError(message(failure)); } finally { setBusy(false); }
+              catch (failure) { setError(photo && !failure.response ? 'Upload failed. Try again.' : message(failure)); }
+              finally { setBusy(false); setUploadingPhoto(false); }
             }}><label htmlFor="employee-name">Full employee name</label><input id="employee-name" value={fullName} onChange={event => setName(event.target.value)} required minLength={2} maxLength={120} autoComplete="name" disabled={busy} />{status.requireWorkdayProfile && <>
               <label htmlFor="employee-roster-id">Employee ID</label><input id="employee-roster-id" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,31}" value={employeeId} onChange={event => setEmployeeId(event.target.value)} disabled={busy} />
-              <label htmlFor="employee-profile-photo">Profile photo</label><input id="employee-profile-photo" type="file" accept="image/*" required disabled={busy} onChange={event => setPhoto(event.target.files?.[0] || null)} />
-              </>}<p className="field-help">Use the name in the company employee directory.</p><button className="primary full-width" disabled={busy || fullName.trim().length < 2}>{busy ? 'Sending request…' : 'Request HR approval'}</button></form>}
+              </>}<ProfilePhoto photo={photo} onChange={setPhoto} disabled={busy} busy={uploadingPhoto} /><p className="field-help">Use the name in the company employee directory.</p><button className="primary full-width" disabled={busy || fullName.trim().length < 2 || (status.requireWorkdayProfile && !photo)}>{busy ? 'Sending request…' : 'Request HR approval'}</button></form>}
     <button type="button" className="secondary full-width" disabled={busy} onClick={refresh}>{busy ? 'Checking status…' : 'Check approval status'}</button>
   </section>;
 }

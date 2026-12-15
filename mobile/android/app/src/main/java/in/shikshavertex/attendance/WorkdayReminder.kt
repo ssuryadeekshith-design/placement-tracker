@@ -28,7 +28,7 @@ class WorkdayReminder : BroadcastReceiver() {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("daily_workday", "Attendance reminder", NotificationManager.IMPORTANCE_DEFAULT))
         manager.notify(112, Notification.Builder(context, "daily_workday").setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Mark your attendance").setContentText("Open Shikshavertex when you’re at the office.")
+            .setContentTitle("Mark your attendance").setContentText("Open ${context.getString(R.string.app_name)} when you’re at the office.")
             .setContentIntent(PendingIntent.getActivity(context, 113, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .setAutoCancel(true).build())
     }
