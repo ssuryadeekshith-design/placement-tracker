@@ -41,9 +41,13 @@ final class OfficePolicyTests: XCTestCase {
         XCTAssertThrowsError(try OfficePolicy.locateOffice(at: fix(12.9, accuracy: 24), offices: [first, second])) {
             XCTAssertTrue($0.localizedDescription.contains("Location is on"))
         }
-        XCTAssertThrowsError(try OfficePolicy.locateOffice(at: fix(12.90015), offices: [first, second])) {
-            XCTAssertTrue($0.localizedDescription.contains("overlaps the office boundary"))
+        XCTAssertThrowsError(try OfficePolicy.locateOffice(at: fix(12.9002), offices: [first, second])) {
+            XCTAssertTrue($0.localizedDescription.contains("just outside the 20 m check-in area"))
         }
-        XCTAssertTrue(try OfficePolicy.locateOffice(at: fix(12.90015, accuracy: 2), offices: [first, second]).requireWifi)
+        XCTAssertTrue(try OfficePolicy.locateOffice(at: fix(12.90015), offices: [first, second]).requireWifi)
+        XCTAssertTrue(try OfficePolicy.locateOffice(at: fix(12.90015, accuracy: 15), offices: [first, second]).requireWifi)
+        XCTAssertThrowsError(try OfficePolicy.locateOffice(at: fix(12.9, accuracy: 21), offices: [first, second])) {
+            XCTAssertTrue($0.localizedDescription.contains("Location is on"))
+        }
     }
 }

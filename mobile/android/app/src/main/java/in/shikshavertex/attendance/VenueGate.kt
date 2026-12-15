@@ -44,13 +44,15 @@ object VenueGate {
             return Decision(false, "Location is on, but the reading is only accurate to about ${ceil(fix.accuracyMeters).toInt()} m. Try again from inside the office.")
         }
         val distance = distanceMeters(fix.latitude, fix.longitude, venue.latitude, venue.longitude)
-        if (distance + fix.accuracyMeters <= venue.radiusMeters) return Decision(true, "Fresh location is within the venue area.")
+        // The estimated position must be inside the area. Its uncertainty is already capped at the radius above,
+        // so an indoor reading no longer has to fit its whole uncertainty circle inside a 20 m area.
+        if (distance <= venue.radiusMeters) return Decision(true, "Fresh location is within the venue area.")
         if (distance - fix.accuracyMeters > venue.radiusMeters) {
             return Decision(false, "You’re ${distance.toInt()} m away from the office. Go to the office and try again.", outside = true)
         }
-        return Decision(false, "Your phone estimates you’re ${distance.roundToInt()} m from the office pin, with about " +
-            "${ceil(fix.accuracyMeters).toInt()} m of uncertainty. It couldn’t confirm you’re inside the ${venue.radiusMeters.roundToInt()} m check-in area. " +
-            "Try again near the office pin. If this keeps happening, ask HR to check the pin.", boundaryUncertain = true)
+        return Decision(false, "Your phone places you about ${distance.roundToInt()} m from the office pin (±${ceil(fix.accuracyMeters).toInt()} m), " +
+            "just outside the ${venue.radiusMeters.roundToInt()} m check-in area. Wait a few seconds and try again. " +
+            "If this keeps happening inside the office, ask HR to check the office pin.", boundaryUncertain = true)
     }
 
     fun distanceMeters(fromLat: Double, fromLng: Double, toLat: Double, toLng: Double): Double {
