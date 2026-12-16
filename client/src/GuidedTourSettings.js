@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import api from './api';
 import { ReplayTourButton, useGuidedTour } from './GuidedTour';
+import useUnsavedChanges from './useUnsavedChanges';
 
 const roleNames = { employee: 'Employee', hr: 'HR', viewer: 'Attendance viewer' };
 
@@ -12,6 +13,8 @@ export default function GuidedTourSettings() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  useUnsavedChanges(Boolean(config && (bottomTab !== config.settings.bottomTab || Object.entries(draft).some(([role, entries]) =>
+    Object.entries(entries).some(([id, value]) => value !== config.settings.steps[role][id].text)))));
 
   async function load(totalsOnly = false) {
     setBusy(true); setError('');

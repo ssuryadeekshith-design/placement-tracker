@@ -96,7 +96,7 @@ function locateOffice(location, offices, time) {
     let closestError;
     for (const office of nearest) {
         try {
-            return { office, fix: checkLocation(location, attendanceVenue({ ...office, configured: true }), time, { maxAgeMs: maxEvidenceAge, attendance: true }) };
+            return { office, fix: checkLocation(location, attendanceVenue({ ...office, configured: true }), time, maxEvidenceAge) };
         } catch (error) {
             if (!(error instanceof HttpError)) throw error;
             closestError ??= error;

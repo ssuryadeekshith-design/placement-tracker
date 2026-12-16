@@ -1,8 +1,6 @@
 name: Review integration checks
 on:
   pull_request:
-  push:
-    branches: [codex/remaining-enterprise-views]
 permissions:
   contents: read
 concurrency:

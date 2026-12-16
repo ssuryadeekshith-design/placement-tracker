@@ -237,7 +237,7 @@ function createApp({ db, auth, config, now = Date.now }) {
         if ('email' in req.body || 'uid' in req.body || 'rollNumber' in req.body) throw new HttpError(400, 'You can only mark attendance for your signed-in account.');
         const wifi = checkAttendanceWifi(req.body.wifi, config.wifi, now(), req.ip);
         const locationRequired = config.venue.locationRequired !== false;
-        const savedLocation = locationRequired ? checkLocation(location, attendanceVenue(config.venue), now(), { attendance: true }) : null;
+        const savedLocation = locationRequired ? checkLocation(location, attendanceVenue(config.venue), now()) : null;
         const eventRef = db.collection('Events').doc(eventId);
         const logRef = db.collection('AttendanceLogs').doc(digest(`${eventId}:${req.identity.uid}`));
         let attendance;

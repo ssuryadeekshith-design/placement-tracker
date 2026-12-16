@@ -64,6 +64,7 @@ class DailyAttendanceScreen(
     private val choosePhoto: (Boolean, (String?) -> Unit) -> Unit,
     private val export: (String, List<List<String>>, Boolean) -> Unit,
     private val onSignOut: () -> Unit,
+    private val onExit: (() -> Unit) -> Unit,
     private val onHrControl: ((Boolean) -> Unit)?,
     private val verifyCheckIn: suspend (JSONObject, android.net.Network?) -> String,
     private val setUpPasskey: suspend () -> Unit,
@@ -98,7 +99,9 @@ class DailyAttendanceScreen(
     private var phoneIssue = initialPhoneIssue
     private var retryAfterWifiSettings: String? = null
     private var working = false
-    internal val attendanceBusy get() = working
+    private var syncingAttendance = false
+    val markingAttendance get() = captureJob?.isActive == true || syncingAttendance
+    internal val attendanceBusy get() = working || markingAttendance
     private var onHistory = false
     private var calendar = false
     private var feedback = ""
@@ -285,10 +288,15 @@ class DailyAttendanceScreen(
         button("Refresh attendance") { refresh() }.isEnabled = !working
         button("Attendance history") { guidedTour.interrupt(); showTourView(true) }.also { anchors["history"] = it }.isEnabled = !working
         button("Profile and settings") { guidedTour.interrupt(); settings() }.also { anchors["profile-settings"] = it }.isEnabled = !working
-        button("Sign out", action = onSignOut).isEnabled = !working
     }
 
     fun refreshGuide() = guidedTour.refresh()
+
+    fun goBackFromHistory(): Boolean {
+        if (!onHistory) return false
+        showTourView(false)
+        return true
+    }
 
     private fun showTourView(history: Boolean) {
         if (onHistory == history) return
@@ -476,6 +484,7 @@ class DailyAttendanceScreen(
             store.put(pendingKey, null); feedback = "Your saved office checks expired. Mark attendance again or request a correction."; home(); return
         }
         working = true
+        syncingAttendance = true
         try {
             val network = if (request.optBoolean("requireWifi", true)) {
                 AttendanceWifi.awaitConnected(activity, setOf(request.getJSONObject("wifi").getString("bssid").lowercase())).network
@@ -483,7 +492,7 @@ class DailyAttendanceScreen(
             submit(request, network)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { /* Keep the verified attempt while the office network reconnects. */ }
-        finally { AttendanceWifi.stopObserving(); working = false; home() }
+        finally { AttendanceWifi.stopObserving(); syncingAttendance = false; working = false; home() }
     }
     private fun refresh() {
         if (working) return
@@ -517,10 +526,14 @@ class DailyAttendanceScreen(
             add(activity.updateSettingsLabel() to activity::showUpdateSettings)
             add("Replay tour" to { guidedTour.open(replay = true) })
             onHrControl?.let { open -> add("Replay HR tour" to { open(true) }) }
+            add("Log out" to onSignOut)
         }
-        AlertDialog.Builder(activity).setTitle("Profile and settings").setItems(options.map { it.first }.toTypedArray()) { _, index ->
-            options[index].second()
-        }.show()
+        val menu = AlertDialog.Builder(activity).setTitle("Profile and settings")
+            .setItems((options.map { it.first } + "Exit app").toTypedArray(), null).show()
+        menu.listView.setOnItemClickListener { _, _, index, _ ->
+            if (index == options.size) onExit(menu::dismiss)
+            else { menu.dismiss(); options[index].second() }
+        }
     }
 
     private fun savePasskeyStatus(state: PasskeySetupState) {

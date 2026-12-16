@@ -7,6 +7,7 @@ import { auth } from './firebase';
 import { hrNative, isAndroidHr } from './hrNative';
 import ProfilePhoto from './ProfilePhoto';
 import HrAttendanceHistory from './HrAttendanceHistory';
+import useUnsavedChanges from './useUnsavedChanges';
 import './HrAttendance.css';
 
 const base = '/hr/attendance';
@@ -152,8 +153,10 @@ function Register({ sheet, onCell }) {
 
 function CellEditor({ edit, close, submit, busy, error }) {
   const { employee, cell, initial, closed } = edit;
-  const [status, setStatus] = useState(initial || (editStatuses.includes(cell.status) ? cell.status : 'Present'));
+  const savedStatus = editStatuses.includes(cell.status) ? cell.status : 'Present';
+  const [status, setStatus] = useState(initial || savedStatus);
   const [note, setNote] = useState(cell.note || ''), [editing, setEditing] = useState(!closed);
+  useUnsavedChanges(editing && (busy || status !== savedStatus || note !== (cell.note || '')));
   return <Dialog title={employee.fullName} onClose={close} busy={busy}>
     <p>{dayLabel.format(new Date(cell.date))} · {cell.status || 'Unrecorded'}</p>
     <dl className="hr-cell-details">{[['Check-in', time(cell.checkIn)], ['Check-out', time(cell.checkOut)], ['Hours worked', duration(cell.workedSeconds)],
@@ -174,6 +177,9 @@ function Employees({ roster, onChanged }) {
   const [query, setQuery] = useState(''), [editor, setEditor] = useState(null), [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [editorDirty, setEditorDirty] = useState(false);
+  const importInput = useRef(null);
+  useUnsavedChanges(Boolean(file) || Boolean(editor && (editorDirty || busy)));
   const blank = { employeeId: '', fullName: '', email: '', department: '', designation: '', active: true };
   const filtered = roster.filter(row => [row.fullName, row.email, row.employeeId, row.department].some(value => value.toLowerCase().includes(query.trim().toLowerCase())));
   async function run(action) {
@@ -185,18 +191,24 @@ function Employees({ roster, onChanged }) {
     form.set('file', file);
     return api.post(`${base}/import/${mode}`, form);
   };
+  function discardImport() {
+    setFile(null); setPreview(null);
+    importInput.current.value = '';
+  }
+  function closeEditor() { setEditor(null); setEditorDirty(false); }
   return <>
     <div className="hr-section-title"><div><h2>Employee directory</h2><p>{roster.filter(row => row.active).length} active employees</p></div><button type="button" className="hr-primary" onClick={() => { setError(''); setEditor({ ...blank, adding: true }); }}><Plus size={17} /> Add employee</button></div>
     {notice && <p role="status" className="hr-notice">{notice}</p>}
     {!editor && error && <p role="alert" className="hr-error">{error}</p>}
     <details className="hr-panel hr-import"><summary>Import Excel or CSV</summary>
       <p>Employee ID, Name, Email, Department, Designation, Shift Start</p>
-      <label>Employee file<input type="file" accept=".xlsx,.csv" disabled={busy} onChange={event => { setFile(event.target.files[0]); setPreview(null); setError(''); }} /></label>
+      <label>Employee file<input ref={importInput} type="file" accept=".xlsx,.csv" disabled={busy} onChange={event => { setFile(event.target.files[0]); setPreview(null); setError(''); }} /></label>
       <button disabled={!file || busy} type="button" onClick={() => run(async () => setPreview((await upload('preview')).data))}>Preview import</button>
+      {file && <button disabled={busy} type="button" onClick={() => { discardImport(); setError(''); }}>Discard import</button>}
       {preview && <><div className="hr-data-scroll"><table className="hr-data"><thead><tr>{['Row', 'ID', 'Name', 'Email', 'Department', 'Designation', 'Shift', 'Check'].map(label => <th key={label}>{label}</th>)}</tr></thead>
         <tbody>{preview.rows.map(row => <tr key={row.row}><td>{row.row}</td><td>{row.employeeId}</td><td>{row.fullName}</td><td>{row.email}</td><td>{row.department}</td><td>{row.designation}</td><td>{row.shiftStart}</td><td>{row.errors.join(' ') || 'Ready'}</td></tr>)}</tbody></table></div>
         <button className="hr-primary" type="button" disabled={!preview.valid || busy} onClick={() => run(async () => {
-          const { data } = await upload('commit'); setPreview(null); setFile(null); setNotice(`${data.saved} employees saved.`); onChanged();
+          const { data } = await upload('commit'); discardImport(); setNotice(`${data.saved} employees saved.`); onChanged();
         })}>Save {preview.rows.length} employees</button></>}
     </details>
     <div className="hr-toolbar"><label className="hr-search"><Search size={17} /><input placeholder="Search employees" aria-label="Search employees" value={query} onChange={event => setQuery(event.target.value)} /></label></div>
@@ -205,9 +217,12 @@ function Employees({ roster, onChanged }) {
       <Badge code={employee.active ? 'P' : 'H'}>{employee.active ? 'Active' : 'Inactive'}</Badge>
       <button type="button" aria-label={`Edit ${employee.fullName}`} onClick={() => { setError(''); setEditor(employee); }}>Edit</button>
     </article>)}</div>
-    {editor && <Dialog title={editor.adding ? 'Add employee' : 'Edit employee'} onClose={() => setEditor(null)} busy={busy}>
+    {editor && <Dialog title={editor.adding ? 'Add employee' : 'Edit employee'} onClose={closeEditor} busy={busy}>
       {error && <p role="alert" className="hr-error">{error}</p>}
-      <form className="hr-form" onSubmit={event => {
+      <form className="hr-form" onChange={event => {
+        const values = new FormData(event.currentTarget);
+        setEditorDirty(Boolean(values.get('photo')?.name) || [...values].some(([key, value]) => key !== 'photo' && value !== String(editor[key] ?? '')));
+      }} onSubmit={event => {
         event.preventDefault();
         const values = Object.fromEntries(new FormData(event.currentTarget));
         run(async () => {
@@ -215,7 +230,7 @@ function Employees({ roster, onChanged }) {
           const payload = { ...values, active: values.active === 'true', photo };
           if (editor.adding) await api.post(`${base}/employees`, payload);
           else await api.patch(`${base}/employees/${editor.employeeId}`, payload);
-          setEditor(null); setNotice('Employee saved.'); onChanged();
+          closeEditor(); setNotice('Employee saved.'); onChanged();
         });
       }}>
         <label>Employee ID<input name="employeeId" required maxLength={32} defaultValue={editor.employeeId} readOnly={!editor.adding} /></label>
@@ -235,16 +250,25 @@ function Employees({ roster, onChanged }) {
 
 function Requests({ requests, onChanged }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [drafts, setDrafts] = useState({});
+  const hasDraft = requests.some(({ id }) => drafts[id]);
+  useUnsavedChanges(busy || hasDraft);
   return <><div className="hr-section-title"><h2>Correction requests</h2></div>
     {error && <p role="alert" className="hr-error">{error}</p>}
     {!requests.length && <p className="hr-empty">No correction requests are pending.</p>}
     <div className="hr-request-list">{requests.map(request => <article key={request.id} className="hr-panel">
       <h3>{request.fullName || request.email}</h3><p>{request.date}</p><p>{request.reason}</p>
-      <form className="hr-form" onSubmit={async event => {
+      <form className="hr-form" onChange={event => {
+        const { resolution, checkIn, checkOut } = Object.fromEntries(new FormData(event.currentTarget));
+        setDrafts(current => ({ ...current, [request.id]: resolution !== 'approve' || Boolean(checkIn || checkOut) }));
+      }} onSubmit={async event => {
         event.preventDefault();
         const values = Object.fromEntries(new FormData(event.currentTarget));
         setBusy(true); setError('');
-        try { await api.patch(`/workday/admin/corrections/${request.id}`, values); onChanged(); }
+        try {
+          await api.patch(`/workday/admin/corrections/${request.id}`, values);
+          setDrafts(current => ({ ...current, [request.id]: false })); onChanged();
+        }
         catch (failure) { setError(problem(failure)); } finally { setBusy(false); }
       }}>
         <label>Decision<select name="resolution"><option value="approve">Approve corrected hours</option><option value="leave">Approve as leave</option><option value="reject">Reject request</option></select></label>
@@ -259,9 +283,16 @@ function Requests({ requests, onChanged }) {
 function CalendarSettings({ schedule, onChanged }) {
   const [workDays, setDays] = useState(schedule.workDays), [holidays, setHolidays] = useState(schedule.holidays), [date, setDate] = useState('');
   const [status, setStatus] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(schedule);
+  const unsaved = workDays.length !== saved.workDays.length || workDays.some(day => !saved.workDays.includes(day)) ||
+    holidays.length !== saved.holidays.length || holidays.some(day => !saved.holidays.includes(day));
+  useUnsavedChanges(busy || unsaved);
   return <form className="hr-panel hr-calendar hr-form" onSubmit={async event => {
     event.preventDefault(); setError(''); setStatus(''); setBusy(true);
-    try { await api.put(`${base}/calendar`, { workDays, holidays }); setStatus('Calendar saved.'); onChanged(); }
+    try {
+      await api.put(`${base}/calendar`, { workDays, holidays });
+      setSaved({ workDays, holidays }); setStatus('Calendar saved.'); onChanged();
+    }
     catch (failure) { setError(problem(failure)); } finally { setBusy(false); }
   }}>
     <h3>Holidays and weekly offs</h3>
@@ -316,6 +347,22 @@ export default function HrAttendance({ children }) {
   const [tab, setTab] = useState('today'), [month, setMonth] = useState('');
   const [view, setView] = useState(null), [error, setError] = useState(''), [revision, setRevision] = useState(0);
   useEffect(() => { if (tourView) { setTab(tourView); setError(''); } }, [tourView]);
+  useEffect(() => {
+    if (!isAndroidHr) return;
+    function goBack(event) {
+      if (event.defaultPrevented) return;
+      const dialog = document.querySelector('dialog.hr-dialog[open]');
+      if (dialog) {
+        event.preventDefault();
+        dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+      } else if (tab !== 'today') {
+        event.preventDefault();
+        setTab('today'); setError('');
+      }
+    }
+    window.addEventListener('attendance-native-back', goBack);
+    return () => window.removeEventListener('attendance-native-back', goBack);
+  }, [tab]);
   const [edit, setEdit] = useState(null), [editError, setEditError] = useState(''), [busy, setBusy] = useState(false);
   const refresh = useCallback(() => setRevision(value => value + 1), []);
   useLiveRegister(month, refresh);
