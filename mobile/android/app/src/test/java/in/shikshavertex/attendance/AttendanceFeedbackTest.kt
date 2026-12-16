@@ -19,7 +19,7 @@ class AttendanceFeedbackTest {
     @Test fun onlyAnUnambiguouslyOutsidePositionUsesTheExactOutsideAlert() {
         val outside=VenueGate.evaluate(fix(offset=.002),venue,now)
         assertFalse(outside.allowed); assertTrue(outside.outside)
-        val edge=VenueGate.evaluate(fix(offset=.00072,accuracy=30.0),venue,now)
+        val edge=VenueGate.evaluate(fix(offset=.00099,accuracy=30.0),venue,now)
         assertFalse(edge.allowed); assertFalse(edge.outside)
         for(point in listOf(null,fix(age=15001),fix(accuracy=60.0),fix(mocked=true),fix(offset=.002,mocked=true))) {
             assertFalse(VenueGate.evaluate(point,venue,now).outside)
