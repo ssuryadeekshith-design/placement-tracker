@@ -29,7 +29,7 @@ enum OfficePolicy {
         let nearest = offices.compactMap(Site.init).map { ($0, fix.distance(from: $0.center)) }.sorted { $0.1 < $1.1 }
         guard let closest = nearest.first else { throw OfficeFailure.message("HR must configure an office geofence before attendance can be marked.") }
         if let match = nearest.first(where: { site, distance in
-            fix.horizontalAccuracy <= min(site.maxAccuracy, site.radius) && distance <= site.radius
+            fix.horizontalAccuracy <= site.maxAccuracy && distance + fix.horizontalAccuracy <= site.radius
         }) {
             return match.0
         }
@@ -43,7 +43,7 @@ enum OfficePolicy {
         let distanceMeters = Int(distance.rounded())
         let accuracyMeters = Int(fix.horizontalAccuracy.rounded(.up))
         let radiusMeters = Int(site.radius.rounded())
-        throw OfficeFailure.message("Your phone places you about \(distanceMeters) m from the office pin (±\(accuracyMeters) m), just outside the \(radiusMeters) m check-in area. Wait a few seconds and try again. If this keeps happening inside the office, ask HR to check the office pin.")
+        throw OfficeFailure.message("Your phone estimates you’re \(distanceMeters) m from the office pin, with about \(accuracyMeters) m of uncertainty. It couldn’t confirm you’re inside the \(radiusMeters) m check-in area. Try again near the office pin. If this keeps happening, ask HR to check the pin.")
     }
 
     static func trusted(_ url: URL?) -> Bool {

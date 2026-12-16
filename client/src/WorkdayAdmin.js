@@ -46,7 +46,11 @@ export default function WorkdayAdmin({ onChanged, settingsOnly = false }) {
       <label>Shift ends (India time)<input type="time" required disabled={busy} value={policy.shiftEnd} onChange={e => set('shiftEnd', e.target.value)} /></label>
       <fieldset><legend>Scheduled workdays</legend>{weekdays.map((day, i) => <label key={day}><input type="checkbox" checked={policy.workDays.includes(i)} disabled={busy} onChange={e => set('workDays', e.target.checked ? [...policy.workDays, i] : policy.workDays.filter(d => d !== i))} />{day} </label>)}</fieldset>
       <label>Holiday dates (YYYY-MM-DD)<textarea disabled={busy} value={policy.holidays} onChange={e => set('holidays', e.target.value)} /></label>
-      {policy.offices.map((office, i) => <fieldset key={office.id}><legend>{office.name || 'New office'}</legend>
+      {policy.offices.map((office, i) => {
+        const savedOffice = savedPolicy?.offices.find(site => site.id === office.id);
+        return <fieldset key={office.id}><legend>{office.name || 'New office'}</legend>
+        {savedOffice && <p><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${savedOffice.latitude},${savedOffice.longitude}`)}`}
+          target="_blank" rel="noopener noreferrer">Open saved office pin in Maps</a></p>}
         {Object.entries({ name:'Office name', latitude:'Latitude', longitude:'Longitude', radiusMeters:'Geofence radius (m)', maxAccuracyMeters:'Maximum GPS uncertainty (m)' }).map(([key, label]) => (
           <label key={key}>{label}<input required type={key === 'name' ? 'text' : 'number'} step="any" disabled={busy} value={office[key]} onChange={e => edit(i, key, e.target.value)} /></label>
         ))}
@@ -58,7 +62,8 @@ export default function WorkdayAdmin({ onChanged, settingsOnly = false }) {
         <label>Approved BSSIDs<input required={office.requireWifi} disabled={busy} value={office.bssids} onChange={e => edit(i, 'bssids', e.target.value)} /></label>
         {office.requireWifi && <label>Approved public IPs (optional)<input disabled={busy} value={office.allowedIps} onChange={e => edit(i, 'allowedIps', e.target.value)} /></label>}
         {policy.offices.length > 1 && <button type="button" disabled={busy} onClick={() => set('offices', policy.offices.filter((_, n) => n !== i))}>Remove office</button>}
-      </fieldset>)}
+      </fieldset>;
+      })}
       <button type="button" disabled={busy} onClick={() => set('offices', [...policy.offices, officeTemplate(crypto.randomUUID())])}>Add office</button><button type="submit" disabled={busy}>Save attendance policy</button>
     </form></details> : <button type="button" onClick={() => load().catch(e => setError(errorText(e)))}>Reload settings</button>}
     <details><summary>Reset an attendance phone</summary><form onSubmit={event => { event.preventDefault(); if (window.confirm('Reset this employee’s attendance phone? They will need to register their replacement phone.')) run(() => api.post('/workday/admin/reset-phone', { uid: phone }), 'Phone reset. The employee can register a replacement.'); }}>

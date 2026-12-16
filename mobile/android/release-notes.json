@@ -12,8 +12,7 @@
     "Lets HR see that you're on the latest version."
   ],
   "1.39": [
-    "Office check-in now works indoors: you're accepted anywhere within 20 m of the office, so you no longer need to stand near a window.",
-    "If a reading is just outside the office area, the app says how far away it placed you and asks you to try again.",
-    "The app keeps checking for a better location reading for longer before giving up."
+    "If the phone cannot confirm you are inside the office check-in area, the app shows the estimated distance and GPS uncertainty.",
+    "The app waits longer for a more accurate location when a reading overlaps the office boundary."
   ]
 }
