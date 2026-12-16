@@ -35,6 +35,14 @@ class AttendanceReleaseTest {
         assertNull(release(size = AttendanceRelease.maxApkBytes + 1))
     }
 
+    @Test fun onlyAppendsTheRequestedRangeOfTheSameSizedAPK() {
+        assertTrue(AndroidUpdateSource.matchesRange("bytes 100-999/1000", 100, 1000))
+        assertFalse(AndroidUpdateSource.matchesRange("bytes 99-999/1000", 100, 1000))
+        assertFalse(AndroidUpdateSource.matchesRange("bytes 100-998/1000", 100, 1000))
+        assertFalse(AndroidUpdateSource.matchesRange("bytes 100-999/1001", 100, 1000))
+        assertFalse(AndroidUpdateSource.matchesRange(null, 100, 1000))
+    }
+
     @Test fun permitsHttpsReleaseRedirectsWithoutExpandingTheTrustBoundary() {
         assertTrue(AttendanceRelease.allowedDownloadHost(URI("https://release-assets.githubusercontent.com/download?token=sample")))
         assertFalse(AttendanceRelease.allowedDownloadHost(URI("https://github.com@evil.example/install.apk")))

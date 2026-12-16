@@ -46,11 +46,13 @@ test('invalid venue coordinates fail at startup, and either missing coordinate r
 test('geofence accepts an estimated position inside the area when its uncertainty is no wider than the area', () => {
   const OFFICE = { ...VENUE, radiusMeters: 20 };
   const indoor = location({ latitude: 12.90015, accuracyMeters: 15 });
-  assert.equal(checkLocation(indoor, OFFICE, NOW).distanceMeters, 17);
-  assert.equal(checkLocation(location({ accuracyMeters: 20 }), OFFICE, NOW).distanceMeters, 0);
-  assert.throws(() => checkLocation(location({ latitude: 12.9002, accuracyMeters: 5 }), OFFICE, NOW),
+  const attendance = { attendance: true };
+  assert.equal(checkLocation(indoor, OFFICE, NOW, attendance).distanceMeters, 17);
+  assert.throws(() => checkLocation(indoor, OFFICE, NOW), error => error.status === 403);
+  assert.equal(checkLocation(location({ accuracyMeters: 20 }), OFFICE, NOW, attendance).distanceMeters, 0);
+  assert.throws(() => checkLocation(location({ latitude: 12.9002, accuracyMeters: 5 }), OFFICE, NOW, attendance),
     error => error.status === 403 && /22 m away/.test(error.message));
-  assert.throws(() => checkLocation(location({ accuracyMeters: 21 }), OFFICE, NOW),
+  assert.throws(() => checkLocation(location({ accuracyMeters: 21 }), OFFICE, NOW, attendance),
     error => error.status === 403 && /accurate to about 21 m/.test(error.message));
   const nearBoundary = location({ latitude: 12.90095, accuracyMeters: 30 });
   assert.ok(distanceMeters(nearBoundary.latitude, nearBoundary.longitude, VENUE.latitude, VENUE.longitude) > 100);

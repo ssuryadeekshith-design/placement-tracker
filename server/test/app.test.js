@@ -89,6 +89,17 @@ async function fixture(t, extra = {}, venueOverrides = {}, access = { required: 
   return { db, url, request, session, code, location, config, advance: ms => { clock += ms; } };
 }
 
+test('publishes only validated App Store update metadata before sign-in', async t => {
+  assert.throws(() => loadConfig({ IOS_STORE_APP_ID: 'https://invalid.example' }), /IOS_STORE_APP_ID/);
+  assert.throws(() => loadConfig({ IOS_STORE_APP_ID: '123456789', IOS_STORE_VERSION: '1.3-beta' }), /IOS_STORE_APP_ID/);
+  const { ios } = loadConfig({ IOS_STORE_APP_ID: '123456789', IOS_STORE_VERSION: '1.3', IOS_STORE_UPDATE_REQUIRED: 'true' });
+  const { request } = await fixture(t, {}, {}, undefined, { ios });
+  const { status, data, cookie } = await request('/app-updates/ios', { token: null });
+  assert.equal(status, 200);
+  assert.deepEqual(data, { appId: '123456789', version: '1.3', required: true });
+  assert.equal(cookie, undefined);
+});
+
 test('only HR can privately import official emails, without creating login permission', async t => {
   const f = await fixture(t, { 'Employees/SV001': { ...employeeRoster[0], active: true } });
   const payload = { employees: [{ employeeId: 'SV001', fullName: employeeRoster[0].fullName, email: 'test.joe@shikshavertex.in' }] };

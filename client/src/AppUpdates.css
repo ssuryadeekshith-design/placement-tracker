@@ -1,0 +1,19 @@
+.app-update-banner {
+  display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 14px; margin-bottom:14px;
+  color:#16305a; background:#eff6ff; border:1px solid #bfdbfe; border-radius:12px;
+}
+.app-update-banner p { margin:4px 0 0 }
+.app-update-dialog {
+  width:min(100% - 32px, 430px); border:1px solid #bfdbfe; border-radius:16px; padding:22px;
+  color:#17243a; background:#fff;
+}
+.app-update-dialog::backdrop { background:#101827a3 }
+.app-update-dialog h2 { margin:0 }
+.app-update-dialog progress { width:100%; margin-top:14px; accent-color:#2563eb }
+button.app-update-primary { background:#1d4ed8; border:1px solid #1d4ed8; color:#fff }
+.app-update-actions { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap }
+.app-update-settings { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:8px 12px; margin:8px 0 }
+.app-update-settings p { width:100%; margin:0 }
+@media(prefers-color-scheme: dark) {
+  .app-update-dialog, .app-update-banner { color:#eff6ff; background:#17243a; border-color:#415b85 }
+}

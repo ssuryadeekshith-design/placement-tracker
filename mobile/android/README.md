@@ -103,3 +103,19 @@ Compilation/unit tests do not validate phone GPS, a passkey provider, Firebase e
 5. Stop using both the app and notification action, revoke location permission, sign out, force-stop, disable network, and disable GPS. Confirm collection stops or reports show gaps as appropriate; no unsupported uptime claim.
 6. Test exactly before 10:30 AM and at/after 8:30 PM India time, including while offline/screen-locked. Confirm no out-of-hours points are accepted.
 7. Compare reports against a known visit: outside/inside uncertainty and gaps must remain explicit. Test second-floor versus ground-floor positions; GPS cannot prove a floor.
+
+
+## Update channels
+
+The signed GitHub APK stays on the direct channel. The app downloads the approved
+APK, checks its SHA-256 and signing identity, and hands the installer to Android.
+On the first update Android asks the employee to allow installation from
+Shikshavertex. A partial download can resume, and **Continue in background** keeps
+the attendance screen available while the app is running.
+
+For Google Play, build the release app bundle with
+`bash gradlew :app:bundleRelease -PATTENDANCE_DISTRIBUTION=play`. This release
+excludes the sideload permission and uses Google's In-App Updates API. Test the
+Play build and its next update on the same Play testing track and signing
+identity before rollout. Play decides update availability from its published
+track. The two channels must use compatible signing for an in-place migration.
