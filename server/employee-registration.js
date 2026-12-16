@@ -4,6 +4,7 @@ const { employeeAuthStatus } = require('./employee-auth-status');
 const { bootstrapHr } = require('./hr-bootstrap');
 const { importEmployeeEmails } = require('./employee-email-import');
 const { HttpError, normalizeEmail } = require('./security');
+const { appVersionOf } = require('./app-version');
 const data = snapshot => snapshot.exists ? snapshot.data() : null;
 const idValid = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 
@@ -57,7 +58,8 @@ function registerEmployeeRoutes({ app, db, auth, config, now, interactiveRoute, 
         const snapshot = await db.collection('Employees').get();
         const employees = snapshot.docs.map(doc => ({ employeeId: doc.id, ...doc.data() }));
         const statuses = await employeeAuthStatus(employees, auth);
-        res.json(employees.map(employee => ({ ...employee, authStatus: statuses.get(employee.employeeId) })).sort((a, b) => a.fullName.localeCompare(b.fullName)));
+        const users = new Map((await db.collection('Users').get()).docs.map(doc => [doc.id, doc.data()]));
+        res.json(employees.map(employee => ({ ...employee, authStatus: statuses.get(employee.employeeId), appVersion: employee.uid ? appVersionOf(users.get(employee.uid)) : null })).sort((a, b) => a.fullName.localeCompare(b.fullName)));
     }));
     app.get('/api/registration-requests', ...interactiveRoute, committee, asyncRoute(async (req, res) => {
         const snapshot = await db.collection('RegistrationRequests').where('status', '==', 'pending').get();

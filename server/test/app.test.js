@@ -62,10 +62,10 @@ async function fixture(t, extra = {}, venueOverrides = {}, access = { required: 
   await once(server, 'listening');
   t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
   const url = `http://127.0.0.1:${server.address().port}/api`;
-  async function request(path, { token = 'alice', cookie, venueToken, forwardedFor, phone, body, raw, method = body === undefined && raw === undefined ? 'GET' : 'POST' } = {}) {
+  async function request(path, { token = 'alice', cookie, venueToken, forwardedFor, phone, appVersion, body, raw, method = body === undefined && raw === undefined ? 'GET' : 'POST' } = {}) {
     const response = await fetch(`${url}${path}`, {
       method,
-      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(cookie ? { Cookie: cookie } : {}), ...(phone ? { 'X-Attendance-Phone': phone } : {}), ...(venueToken ? { 'X-Venue-Access': venueToken } : {}), ...(forwardedFor ? { 'X-Forwarded-For': forwardedFor } : {}), ...(body !== undefined || raw !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(cookie ? { Cookie: cookie } : {}), ...(phone ? { 'X-Attendance-Phone': phone } : {}), ...(appVersion ? { 'X-App-Version': String(appVersion[0]), 'X-App-Version-Name': appVersion[1] } : {}), ...(venueToken ? { 'X-Venue-Access': venueToken } : {}), ...(forwardedFor ? { 'X-Forwarded-For': forwardedFor } : {}), ...(body !== undefined || raw !== undefined ? { 'Content-Type': 'application/json' } : {}) },
       ...(raw !== undefined ? { body: raw } : body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     const text = await response.text();
@@ -1216,4 +1216,29 @@ test('only designated HR can read everyone’s history or download the workbook'
   assert.equal(history.status, 200);
   assert.equal(history.data.rows.find(row => row.email === ALICE).arrivedAt, '2026-11-04T05:30:00Z');
   assert.equal((await f.request('/attendance-history/export', { token: 'hr', cookie: hr.cookie })).status, 200);
+});
+
+
+test('the Android app reports its version and HR sees who has not updated', async t => {
+  const f = await fixture(t, { 'Users/alice': { uid: 'alice', email: ALICE, fullName: 'Supriti', employeeId: 'SV997' },
+    'Employees/SV997': { active: true, fullName: 'Supriti', uid: 'alice', email: ALICE },
+    'Employees/SV998': { active: true, fullName: 'Bavitha', registrationEmail: BOB } });
+  const employee = await f.session();
+  assert.equal((await f.request('/employees', { cookie: employee.cookie })).status, 403);
+  assert.equal(f.db.dump()['Users/alice'].appVersionCode, undefined, 'a browser without the header records nothing');
+  await f.request('/attendance-history', { cookie: employee.cookie, appVersion: [38, '1.36'] });
+  const saved = f.db.dump()['Users/alice'];
+  assert.equal(saved.appVersionCode, 38); assert.equal(saved.appVersionName, '1.36'); assert.equal(saved.appPlatform, 'android');
+  assert.equal(saved.fullName, 'Supriti', 'other profile fields are kept');
+  await f.request('/attendance-history', { cookie: employee.cookie, appVersion: ['nonsense', '<b>'] });
+  assert.equal(f.db.dump()['Users/alice'].appVersionCode, 38, 'malformed headers are ignored');
+  await f.request('/attendance-history', { cookie: employee.cookie, appVersion: [39, '1.37'] });
+  assert.equal(f.db.dump()['Users/alice'].appVersionName, '1.37');
+  const admin = await f.session('committee');
+  const listed = await f.request('/employees', { token: 'committee', cookie: admin.cookie });
+  assert.equal(listed.status, 200, JSON.stringify(listed.data));
+  const byId = Object.fromEntries(listed.data.map(e => [e.employeeId, e]));
+  assert.equal(byId.SV997.appVersion.versionName, '1.37');
+  assert.equal(byId.SV997.appVersion.versionCode, 39);
+  assert.equal(byId.SV998.appVersion, null, 'never reported');
 });

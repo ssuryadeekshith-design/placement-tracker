@@ -37,11 +37,18 @@ class AttendanceUpdateWorker(context: Context, parameters: WorkerParameters) : C
         val launch = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(notificationVersion, release.versionCode)
+        val summary = "Open the app to update to ${release.versionName}."
+        val features = release.notes.filter(String::isNotBlank).take(6)
         try {
             notifications.notify(notificationId, Notification.Builder(context, channel)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle("${context.getString(R.string.app_name)} update available")
-                .setContentText("Open the app to update to ${release.versionName}.")
+                .setContentText(summary)
+                .apply {
+                    // Expanded notification lists what's new, so employees know why to update.
+                    if (features.isNotEmpty()) setStyle(Notification.BigTextStyle().bigText(
+                        "$summary\n\nWhat's new:\n" + features.joinToString("\n") { "• $it" }))
+                }
                 .setContentIntent(PendingIntent.getActivity(context, notificationId, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
                 .setAutoCancel(true).build())
             preferences.edit().putInt("notified_version", release.versionCode).apply()

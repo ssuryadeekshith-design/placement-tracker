@@ -122,6 +122,9 @@ class ApiClient(context: Context, onConnecting: (Boolean) -> Unit = {}) {
                 connection.connectTimeout = 15000
                 connection.readTimeout = 20000
                 connection.setRequestProperty("Authorization", "Bearer $token")
+                // Lets HR see which employees still need to update the app.
+                connection.setRequestProperty("X-App-Version", BuildConfig.VERSION_CODE.toString())
+                connection.setRequestProperty("X-App-Version-Name", BuildConfig.VERSION_NAME)
                 phone?.let { connection.setRequestProperty("X-Attendance-Phone", it) }
                 val cookie = secureStore.get("placement_device") ?: preferences.getString("placement_device", null)?.also {
                     secureStore.put("placement_device", it)
