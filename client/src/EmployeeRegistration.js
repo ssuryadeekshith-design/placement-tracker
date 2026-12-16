@@ -22,6 +22,26 @@ function validateDirectory(directory, pending) {
     throw new Error('Directory data is incomplete. Refresh before reviewing requests.');
 }
 
+export function newestAppVersion(employees) {
+  return employees.reduce((newest, employee) => {
+    const version = employee.appVersion;
+    return version && Number.isInteger(version.versionCode) && version.versionCode > (newest?.versionCode || 0) ? version : newest;
+  }, null);
+}
+
+export function needsAppUpdate(employee, newest) {
+  if (!employee.uid || !newest) return false;
+  return !employee.appVersion || employee.appVersion.versionCode < newest.versionCode;
+}
+
+function AppVersionBadge({ employee, newest }) {
+  if (!employee.uid) return null;
+  const version = employee.appVersion;
+  if (!version) return <span className="workforce-badge muted">App version not reported</span>;
+  const latest = newest && version.versionCode >= newest.versionCode;
+  return <span className={`workforce-badge ${latest ? 'neutral' : 'warning'}`}>App {version.versionName || version.versionCode}{latest ? ' · latest' : ' · update needed'}</span>;
+}
+
 function AuthStatusBadge({ status, linked }) {
   if (!linked) return null;
   const states = {
@@ -98,6 +118,7 @@ export function EmployeeAdministration({ onChanged }) {
   const [employees, setEmployees] = useState([]); const [requests, setRequests] = useState([]);
   const [choices, setChoices] = useState({}); const [reasons, setReasons] = useState({}); const [matchQueries, setMatchQueries] = useState({});
   const [confirmed, setConfirmed] = useState({}); const [checkedAt, setCheckedAt] = useState(null);
+  const [onlyOutdated, setOnlyOutdated] = useState(false);
   const [query, setQuery] = useState(''); const [queueQuery, setQueueQuery] = useState('');
   const [busy, setBusy] = useState(true); const [loaded, setLoaded] = useState(false); const [error, setError] = useState(''); const [notice, setNotice] = useState('');
   const sequence = useRef(0);
@@ -149,7 +170,11 @@ export function EmployeeAdministration({ onChanged }) {
       if (current === sequence.current) { clearSnapshot(); setError(`The change could not be confirmed. Refresh before trying again. ${message(failure)}`); }
     } finally { if (current === sequence.current) setBusy(false); }
   }
-  const filtered = employees.filter(employee => matches(employee, query));
+  const newest = newestAppVersion(employees);
+  const linkedEmployees = employees.filter(employee => employee.uid);
+  const outdated = linkedEmployees.filter(employee => needsAppUpdate(employee, newest));
+  const unreported = outdated.filter(employee => !employee.appVersion);
+  const filtered = employees.filter(employee => matches(employee, query) && (!onlyOutdated || needsAppUpdate(employee, newest)));
   const queue = requests.filter(request => `${request.fullName} ${request.email}`.toLowerCase().includes(queueQuery.trim().toLowerCase()));
   return <section className="card committee-card workforce-admin" aria-labelledby="workforce-admin-title">
     <header className="workforce-panel-heading"><div><p className="eyebrow">People & access</p><h2 id="workforce-admin-title">Employee directory and HR approvals</h2><p>Match the right person to the right work account.</p></div><button className="secondary" type="button" onClick={reload} disabled={busy}>{busy ? 'Refreshing…' : 'Refresh directory & requests'}</button></header>
@@ -184,9 +209,15 @@ export function EmployeeAdministration({ onChanged }) {
       <section className="employee-directory" aria-labelledby="directory-title"><div className="workforce-subheading"><h3 id="directory-title">Directory ({loaded ? employees.length : '—'})</h3><span className="workforce-badge neutral">Employee profiles</span></div>
         <label htmlFor="employee-search">Search employees, departments or teams</label><input id="employee-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Employee ID, name, designation, department, team or email" />
         <p className="field-help">{loaded ? `${filtered.length} of ${employees.length} profiles.` : 'Directory counts are not loaded yet.'} A linked profile is not a live Firebase Authentication status check. Auth badges reflect the latest loaded lookup; they do not grant attendance approval or an HR role.</p>
+        {loaded && <div className="app-version-summary" role="status">
+          <p className="field-help">{newest
+            ? `App updates: ${linkedEmployees.length - outdated.length} of ${linkedEmployees.length} linked employees are on the newest app seen (${newest.versionName || newest.versionCode}). ${outdated.length - unreported.length} on an older version, ${unreported.length} not reported yet (their app is older than the version that started reporting, or they haven't opened it since).`
+            : 'App updates: no employee has reported an app version yet. Versions appear after employees open an updated app.'}</p>
+          <label className="checkbox-row"><input type="checkbox" checked={onlyOutdated} onChange={event => setOnlyOutdated(event.target.checked)} disabled={!newest} /> Show only employees who need to update ({outdated.length})</label>
+        </div>}
         {checkedAt && <p className="field-help">Directory loaded: {checkedAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'medium' })} IST. Refresh to recheck account status.</p>}
         {loaded && !filtered.length && <p className="workforce-empty">No employee profiles match these filters.</p>}
-        <div className="directory-list" role="region" aria-label="Employee directory results" tabIndex={0}>{filtered.map(employee => <article key={employee.employeeId} className="directory-person"><div className="workforce-avatar" aria-hidden="true">{String(employee.fullName || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(name => name[0]).join('').toUpperCase()}</div><div><div className="workforce-subheading"><strong>{employee.fullName}</strong><span className={`workforce-badge ${employee.uid && employee.email ? 'neutral' : employee.uid ? 'warning' : 'muted'}`}>{employee.uid && employee.email ? 'Profile linked' : employee.uid ? 'Profile link incomplete' : 'No login linked'}</span><span className={`workforce-badge ${employee.active === true ? 'neutral' : employee.active === false ? 'warning' : 'muted'}`}>{employee.active === true ? 'Directory profile active' : employee.active === false ? 'Directory profile inactive' : 'Directory activity unavailable'}</span><AuthStatusBadge status={employee.authStatus} linked={Boolean(employee.uid)} /></div><p>{employee.employeeId} · {employee.designation}</p><p>{employee.department} · {employee.team}</p><p className="workforce-email">{employee.email || employee.registrationEmail || 'No login email linked yet'}{!employee.email && employee.registrationEmail && ' · Official registration email; login not linked'}</p></div></article>)}</div>
+        <div className="directory-list" role="region" aria-label="Employee directory results" tabIndex={0}>{filtered.map(employee => <article key={employee.employeeId} className="directory-person"><div className="workforce-avatar" aria-hidden="true">{String(employee.fullName || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(name => name[0]).join('').toUpperCase()}</div><div><div className="workforce-subheading"><strong>{employee.fullName}</strong><span className={`workforce-badge ${employee.uid && employee.email ? 'neutral' : employee.uid ? 'warning' : 'muted'}`}>{employee.uid && employee.email ? 'Profile linked' : employee.uid ? 'Profile link incomplete' : 'No login linked'}</span><span className={`workforce-badge ${employee.active === true ? 'neutral' : employee.active === false ? 'warning' : 'muted'}`}>{employee.active === true ? 'Directory profile active' : employee.active === false ? 'Directory profile inactive' : 'Directory activity unavailable'}</span><AuthStatusBadge status={employee.authStatus} linked={Boolean(employee.uid)} /><AppVersionBadge employee={employee} newest={newest} /></div><p>{employee.employeeId} · {employee.designation}</p><p>{employee.department} · {employee.team}</p><p className="workforce-email">{employee.email || employee.registrationEmail || 'No login email linked yet'}{!employee.email && employee.registrationEmail && ' · Official registration email; login not linked'}</p></div></article>)}</div>
       </section>
     </div>
   </section>;

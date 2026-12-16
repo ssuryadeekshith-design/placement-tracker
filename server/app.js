@@ -14,6 +14,7 @@ const { registerHrAttendance, findListedEmployee, canViewLiveAttendance } = requ
 const { registerTrackingRoutes } = require('./tracking');
 const { registerBiometricRoutes, readAttendanceProof } = require('./biometrics');
 const { HttpError, digest, normalizeEmail, hmac, safeEqual, readDevice, checkLocation, attendanceVenue, checkEvent, indiaDate } = require('./security');
+const { recordAppVersion } = require('./app-version');
 
 const asyncRoute = handler => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 const snapshotData = snapshot => snapshot.exists ? snapshot.data() : null;
@@ -97,6 +98,7 @@ function createApp({ db, auth, config, now = Date.now }) {
             throw new HttpError(403, 'This browser is linked to a different email or its binding was revoked. Contact the committee.');
         }
         req.user = profile(user, req.identity, req);
+        await recordAppVersion({ db, uid: req.identity.uid, user, headers: req.headers, now });
         next();
     });
     function committee(req, res, next) {
