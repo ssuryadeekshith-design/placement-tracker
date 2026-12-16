@@ -19,8 +19,10 @@ async function start() {
     // One origin supports secure browser binding cookies and location over HTTPS.
     const build = path.join(__dirname, '../client/build');
     if (fs.existsSync(path.join(build, 'index.html'))) {
-        app.use(express.static(build));
-        app.get('/{*path}', (req, res) => res.sendFile(path.join(build, 'index.html')));
+        app.use(express.static(build, { setHeaders(res, file) {
+            if (['asset-manifest.json', 'index.html'].includes(path.basename(file))) res.set('Cache-Control', 'no-cache');
+        } }));
+        app.get('/{*path}', (req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(build, 'index.html')));
     }
     const server = app.listen(config.port, () => {
         console.log(`Shikhavertex employee workspace listening on port ${config.port}. Venue configured: ${config.venue.configured}`);

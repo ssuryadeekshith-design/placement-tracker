@@ -189,6 +189,27 @@ private extension WKHTTPCookieStore {
 
 private extension WorkspaceController {
     func receiveWorkday(_ action: String, body: [String: Any], reply: @escaping (Any?, String?) -> Void) {
+        if action == "appUpdateInfo" {
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+            let previous = UserDefaults.standard.string(forKey: "attendance-last-app-version")
+            UserDefaults.standard.set(version, forKey: "attendance-last-app-version")
+            let upgraded = previous.map { version.compare($0, options: .numeric) == .orderedDescending } ?? false
+            reply(["version": version, "language": Locale.preferredLanguages.first ?? "en", "upgraded": upgraded], nil)
+            return
+        }
+        if action == "openAppStore" {
+            guard !checking, UIApplication.shared.applicationState == .active,
+                  let id = body["appId"] as? String, id.range(of: #"^[0-9]{5,20}$"#, options: .regularExpression) != nil,
+                  let url = URL(string: "https://apps.apple.com/app/id\(id)") else {
+                reply(nil, "The App Store link is unavailable right now."); return
+            }
+            UIApplication.shared.open(url, options: [:]) { opened in
+                if opened { reply(NSNull(), nil) }
+                else { reply(nil, "The App Store could not be opened.") }
+            }
+            return
+        }
+
         if action == "authVault" {
             guard let key = body["key"] as? String, key.hasPrefix("firebase:"), key.count <= 256 else { reply(nil, "Invalid authentication storage key."); return }
             do {

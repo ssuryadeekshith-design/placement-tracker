@@ -1,3 +1,4 @@
+import { AppUpdateSettings, startAttendanceForUpdate } from './AppUpdates';
 import ProfilePhoto, { useProfilePhotoUpload } from './ProfilePhoto';
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Clock } from 'lucide-react';
@@ -95,6 +96,7 @@ export default function WorkdayAttendance({ user, onRecorded }) {
       setConfirm(true);
       return;
     }
+    const finishAttendance = startAttendanceForUpdate();
     setConfirm(false); setBusy(true); setError(''); setStep('Checking location...');
     try {
       const result = await native('markWorkday', { kind, date: today.date, uid: user.uid, offices: today.offices, confirmedEarly, sound });
@@ -103,7 +105,7 @@ export default function WorkdayAttendance({ user, onRecorded }) {
     } catch (e) {
       if (e.response?.data?.code === 'EARLY_CHECK_OUT') { native('checkoutAlert').catch(() => {}); setConfirm(true); }
       else { setNeedsPasskey(e.response?.data?.code === 'PASSKEY_REQUIRED'); setError(message(e)); }
-    } finally { setBusy(false); setStep(''); }
+    } finally { finishAttendance(); setBusy(false); setStep(''); }
   }
   const { photoBusy, photoNotice, failedPhoto, savePhoto } = useProfilePhotoUpload(photo => {
     setToday(current => current && ({ ...current, photo }));
@@ -140,7 +142,7 @@ export default function WorkdayAttendance({ user, onRecorded }) {
       {error && <div className="workday-notice" role="alert"><p>{error}</p><button type="button" onClick={refresh}>Refresh attendance</button>{bridge() && /wi-fi|location/i.test(error) && <button type="button" onClick={() => native('officeSettings').catch(() => {})}>{/wi-fi/i.test(error) ? 'Connect to office Wi-Fi' : 'Open location settings'}</button>}</div>}
       {!today && !error && <p role="status">Loading today’s attendance…</p>}
       {today && !record?.checkOut && record?.status !== 'Leave' && (bridge() ? <button type="button" className="workday-primary" data-tour-attendance-action data-tour={kind === 'out' ? 'employee-checkout' : 'employee-mark'} data-tour-copy={kind === 'in' && officeWifi ? 'check-in-wifi' : undefined} disabled={busy || pending} onClick={() => mark()}>{kind === 'out' ? 'Mark check-out' : 'Tap here to mark your attendance today'}</button> : <p className="workday-notice" data-tour="employee-mark" data-tour-copy="check-in-web">Use the Android or iPhone app on your registered phone to mark attendance.</p>)}
-      <details className="workday-settings" open={needsPasskey || undefined}><summary data-tour="employee-settings">Profile and settings</summary><ReplayTourButton />{bridge() && <PhoneVerification verification={verification} busy={busy} />}{photoPicker()}
+      <details className="workday-settings" open={needsPasskey || undefined}><summary data-tour="employee-settings">Profile and settings</summary><ReplayTourButton /><AppUpdateSettings />{bridge() && <PhoneVerification verification={verification} busy={busy} />}{photoPicker()}
         {bridge() && <label><input type="checkbox" checked={sound} onChange={event => { setSound(event.target.checked); localStorage.setItem('workday-sound', event.target.checked ? 'on' : 'off'); }} /> Play attendance success sound</label>}
         {bridge() && <><label>Daily reminder (India time)<input type="time" value={reminder} onChange={event => setReminder(event.target.value)} /></label><button type="button" onClick={saveReminder}>Save reminder</button></>}
       </details>

@@ -130,6 +130,7 @@ function createApp({ db, auth, config, now = Date.now }) {
     registerEmployeeRoutes({ app, db, auth, config, now, interactiveRoute, committee, asyncRoute, limit });
     registerGuidedTour({ app, db, now, protectedRoute, employeeRoute, committee, asyncRoute, limit });
 
+    app.get('/api/app-updates/ios', (_req, res) => res.json(config.ios?.store || null));
     app.get('/api/health', (req, res) => res.json({ status: 'ok', venueConfigured: config.venue.configured, deploymentCommit: config.deploymentCommit || null }));
     app.get('/api/venue', (req, res) => res.json({ ...attendanceVenue(config.venue), workdayAttendance: config.workdayAttendance === true }));
     app.post('/api/session', authenticate, asyncRoute(async (req, res) => {

@@ -185,7 +185,16 @@ class MainActivity : FragmentActivity() {
         AttendanceWifi.stopObserving()
         super.onPause()
     }
+    // Include pending location permissions and foreground saves when handing off to an installer.
+    internal fun installationBlocked(): Boolean =
+        busy || ceremonyInProgress || pendingPermissions != null ||
+            dailyScreen?.let { it.root.isAttachedToWindow && it.attendanceBusy } == true
+
+    internal fun updateSettingsLabel() = updates.text("settings") + " · " + updates.text("version", "version" to BuildConfig.VERSION_NAME)
+    internal fun showUpdateSettings() = updates.openSettings()
+
     override fun onDestroy() {
+        updates.close()
         hrWorkspace?.close(); hrWorkspace = null
         pendingExcel?.file?.delete()
         if (pendingSharingPermission != null || sharingStartJob?.isActive == true) stopDailySharing()

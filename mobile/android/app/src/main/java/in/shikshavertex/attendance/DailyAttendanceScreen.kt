@@ -98,6 +98,7 @@ class DailyAttendanceScreen(
     private var phoneIssue = initialPhoneIssue
     private var retryAfterWifiSettings: String? = null
     private var working = false
+    internal val attendanceBusy get() = working
     private var onHistory = false
     private var calendar = false
     private var feedback = ""
@@ -510,6 +511,7 @@ class DailyAttendanceScreen(
                 android.app.TimePickerDialog(activity, { _, hour, minute -> WorkdayReminder.schedule(activity, hour, minute) }, 11, 15, false).show()
             })
             add("Turn off reminder" to { WorkdayReminder.cancel(activity) })
+            add(activity.updateSettingsLabel() to activity::showUpdateSettings)
             add("Replay tour" to { guidedTour.open(replay = true) })
             onHrControl?.let { open -> add("Replay HR tour" to { open(true) }) }
         }

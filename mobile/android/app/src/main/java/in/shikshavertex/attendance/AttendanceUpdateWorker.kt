@@ -23,6 +23,7 @@ import kotlinx.coroutines.CancellationException
 class AttendanceUpdateWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         val context = applicationContext
+        if (playManagesUpdates(context)) return Result.success()
         val notifications = context.getSystemService(NotificationManager::class.java)
         if (!notifications.areNotificationsEnabled() ||
             Build.VERSION.SDK_INT >= 33 &&

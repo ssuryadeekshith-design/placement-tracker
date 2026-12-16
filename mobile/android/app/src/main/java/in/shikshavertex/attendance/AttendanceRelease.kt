@@ -8,6 +8,8 @@ internal data class AttendanceRelease(
     val apk: URI,
     val sha256: String,
     val size: Long,
+    val notes: List<String> = emptyList(),
+    val required: Boolean = false,
 ) {
     companion object {
         private const val repository = "ssuryadeekshith-design/placement-tracker"

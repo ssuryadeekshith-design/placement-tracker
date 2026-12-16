@@ -20,7 +20,7 @@ def identity(package):
     return int(match[1]), match[2]
 
 
-def prepare(folder, tools, pin, repo, commit):
+def prepare(folder, tools, pin, repo, commit, required=False):
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo) or not re.fullmatch(r'[0-9a-f]{40}', commit):
         raise ValueError('Invalid release repository or commit.')
     apk = folder / 'attendance.apk'
@@ -44,17 +44,22 @@ def prepare(folder, tools, pin, repo, commit):
         'apkUrl': f'https://github.com/{repo}/releases/download/{tag}/attendance.apk',
         'sha256': sha256,
         'size': size,
+        'required': required,
+        'notes': [
+            'See update download progress and safely resume after losing your connection.',
+            'Finish marking attendance before installing a verified update.',
+        ] if version_name == '1.30' else ['Attendance app improvements and fixes.'],
     }
     (folder / 'attendance-update.json').write_text(json.dumps(update, indent=2) + '\n')
     (folder / 'SHA256SUMS').write_text(f'{sha256}  attendance.apk\n')
     (folder / 'certificate.txt').write_text(certificate)
-    detail = ''
+    detail = '\n'.join('- ' + note for note in update['notes']) + '\n\n'
     if version_name == '1.14':
         detail = ('This version adds the daily attendance workspace, the HR register, '
                   'the employee and HR guided tours, and checks for future updates.\n\n')
     (folder / 'release-notes.md').write_text(
         'Install **attendance.apk** directly on Android 9 or later. '
-        'Use this link for the first installation or to upgrade from version 1.13.\n\n'
+        'Use this link for the first installation or to upgrade a compatible direct installation.\n\n'
         + detail +
         'When a newer version is published, open the app and tap **Update**, then confirm in Android. '
         'Use the same app and signing identity to keep its local data.\n\n'
@@ -69,8 +74,9 @@ def main():
     parser.add_argument('--pin', required=True, type=Path)
     parser.add_argument('--repo', required=True)
     parser.add_argument('--commit', required=True)
+    parser.add_argument('--required', action='store_true', help='Omit Later in the update prompt')
     args = parser.parse_args()
-    prepare(args.folder, args.tools, args.pin, args.repo, args.commit)
+    prepare(args.folder, args.tools, args.pin, args.repo, args.commit, args.required)
 
 
 if __name__ == '__main__':
