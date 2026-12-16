@@ -1,16 +1,23 @@
 import { useId, useState } from 'react';
 import api from './api';
+import useUnsavedChanges from './useUnsavedChanges';
 
 export default function AttendanceAmendment({ record, date, onSaved }) {
   const id = useId();
-  const [departure, setDeparture] = useState(record.departureTime ? new Date(Date.parse(record.departureTime) + 19800000).toISOString().slice(11, 16) : '');
-  const [leave, setLeave] = useState(record.halfDayLeave || '');
+  const [saved, setSaved] = useState(() => ({
+    departure: record.departureTime ? new Date(Date.parse(record.departureTime) + 19800000).toISOString().slice(11, 16) : '',
+    leave: record.halfDayLeave || '',
+  }));
+  const [departure, setDeparture] = useState(saved.departure);
+  const [leave, setLeave] = useState(saved.leave);
   const [reason, setReason] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  useUnsavedChanges(busy || departure !== saved.departure || leave !== saved.leave || Boolean(reason));
   async function save(event) {
     event.preventDefault(); if (busy) return;
     setBusy(true); setError('');
     try {
       await api.patch(`/attendance/${encodeURIComponent(record.id)}`, { departureTime: departure ? new Date(`${date}T${departure}:00+05:30`).toISOString() : null, halfDayLeave: leave || null, reason });
+      setSaved({ departure, leave }); setReason('');
       await onSaved();
     } catch (failure) { setError(failure.response?.data?.error || 'Could not save attendance changes. Refresh and retry.'); }
     finally { setBusy(false); }

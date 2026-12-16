@@ -9,6 +9,7 @@ import { attendanceCsvText, downloadAttendanceCsv } from './attendanceReport';
 import { indiaDay, shiftMonth } from './AttendanceHistory';
 import { ReplayTourButton, useGuidedTour } from './GuidedTour';
 import PhoneVerification, { useAttendanceVerification } from './PhoneVerification';
+import useUnsavedChanges from './useUnsavedChanges';
 import './WorkdayAttendance.css';
 
 const zone = 'Asia/Kolkata';
@@ -31,7 +32,7 @@ async function native(action, fields = {}) {
   return reply?.data;
 }
 
-export default function WorkdayAttendance({ user, onRecorded }) {
+export default function WorkdayAttendance({ user, onRecorded, onLogOut }) {
   const guide = useGuidedTour();
   const tourView = guide?.type === 'employee' ? guide.view : null;
   const [today, setToday] = useState(null), [now, setNow] = useState(Date.now);
@@ -145,6 +146,7 @@ export default function WorkdayAttendance({ user, onRecorded }) {
       <details className="workday-settings" open={needsPasskey || undefined}><summary data-tour="employee-settings">Profile and settings</summary><ReplayTourButton /><AppUpdateSettings />{bridge() && <PhoneVerification verification={verification} busy={busy} />}{photoPicker()}
         {bridge() && <label><input type="checkbox" checked={sound} onChange={event => { setSound(event.target.checked); localStorage.setItem('workday-sound', event.target.checked ? 'on' : 'off'); }} /> Play attendance success sound</label>}
         {bridge() && <><label>Daily reminder (India time)<input type="time" value={reminder} onChange={event => setReminder(event.target.value)} /></label><button type="button" onClick={saveReminder}>Save reminder</button></>}
+        {onLogOut && <button type="button" disabled={busy} onClick={onLogOut}>Log out</button>}
       </details>
       {confirm && <div className="workday-overlay" onKeyDown={event => { if (event.key === 'Escape') setConfirm(false); }}>
         <section role="alertdialog" aria-modal="true" aria-labelledby="early-title" aria-describedby="early-message"><h3 id="early-title">Early Check-Out?</h3>
@@ -161,6 +163,7 @@ function WorkdayHistory({ user, photo }) {
   const [month, setMonth] = useState(currentMonth), [history, setHistory] = useState(null), [layout, setLayout] = useState('list');
   const [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [correction, setCorrection] = useState({ date, reason: '' });
+  useUnsavedChanges(Boolean(correction.reason));
   useEffect(() => {
     let current = true; setHistory(null); setError('');
     api.get(`/workday/history?month=${encodeURIComponent(month)}`).then(({ data }) => { if (current) setHistory(data); }).catch(e => { if (current) setError(message(e)); });

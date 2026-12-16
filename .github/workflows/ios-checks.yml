@@ -2,7 +2,7 @@ name: iPhone app checks
 on:
   workflow_dispatch:
   push:
-    branches: [main, codex/remaining-enterprise-views]
+    branches: [main]
     paths: ['mobile/ios/**', '.github/workflows/ios-checks.yml']
   pull_request:
     paths: ['mobile/ios/**', '.github/workflows/ios-checks.yml']
