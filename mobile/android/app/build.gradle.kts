@@ -33,8 +33,8 @@ android {
         applicationId = "in.shikshavertex.attendance"
         minSdk = 28
         targetSdk = 35
-        versionCode = 38
-        versionName = "1.36"
+        versionCode = 40
+        versionName = "1.38"
         buildConfigField("String", "API_BASE_URL", literal(attendanceApiUrl()))
         buildConfigField("boolean", "PLAY_BUILD", playBuild.toString())
     }

@@ -1,6 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { EmployeeApplication, EmployeeAdministration } from './EmployeeRegistration';
+import { EmployeeApplication, EmployeeAdministration, needsAppUpdate, newestAppVersion } from './EmployeeRegistration';
 import api from './api';
 jest.mock('./api', () => ({ get: jest.fn(), post: jest.fn() }));
 beforeEach(() => { jest.clearAllMocks(); });
@@ -146,4 +146,27 @@ test('a contradictory request UID is not offered for identity matching', async (
   expect(await screen.findByRole('alert')).toHaveTextContent('Directory data is incomplete');
   expect(screen.queryByRole('button', { name: 'Approve employee' })).not.toBeInTheDocument();
   expect(api.post).not.toHaveBeenCalled();
+});
+
+test('HR sees each employee app version and can list only those who need to update', async () => {
+  const base = { designation: 'Executive', department: 'Sales', team: 'Alpha', active: true };
+  const employees = [
+    { ...base, employeeId: 'SV001', fullName: 'Asha Updated', uid: 'a', email: 'a@shikshavertex.in', appVersion: { versionCode: 39, versionName: '1.37' } },
+    { ...base, employeeId: 'SV002', fullName: 'Bala Older', uid: 'b', email: 'b@shikshavertex.in', appVersion: { versionCode: 38, versionName: '1.36' } },
+    { ...base, employeeId: 'SV003', fullName: 'Chitra Unreported', uid: 'c', email: 'c@shikshavertex.in', appVersion: null },
+    { ...base, employeeId: 'SV004', fullName: 'Dev Unlinked', appVersion: null },
+  ];
+  expect(newestAppVersion(employees).versionName).toBe('1.37');
+  expect(employees.map(employee => needsAppUpdate(employee, newestAppVersion(employees)))).toEqual([false, true, true, false]);
+  api.get.mockImplementation(path => Promise.resolve({ data: path === '/employees' ? employees : [] }));
+  render(<EmployeeAdministration />);
+  expect(await screen.findByText('App 1.37 · latest')).toBeInTheDocument();
+  expect(screen.getByText('App 1.36 · update needed')).toBeInTheDocument();
+  expect(screen.getByText('App version not reported')).toBeInTheDocument();
+  expect(screen.getByText(/1 of 3 linked employees are on the newest app seen \(1\.37\)/)).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText(/Show only employees who need to update \(2\)/));
+  expect(screen.queryByText('Asha Updated')).not.toBeInTheDocument();
+  expect(screen.queryByText('Dev Unlinked')).not.toBeInTheDocument();
+  expect(screen.getByText('Bala Older')).toBeInTheDocument();
+  expect(screen.getByText('Chitra Unreported')).toBeInTheDocument();
 });

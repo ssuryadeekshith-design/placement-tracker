@@ -20,6 +20,24 @@ def identity(package):
     return int(match[1]), match[2]
 
 
+NOTES_FILE = Path(__file__).resolve().parents[2] / 'mobile' / 'android' / 'release-notes.json'
+DEFAULT_NOTES = ['Attendance app improvements and fixes.']
+
+
+def release_notes(version_name, notes_file=NOTES_FILE):
+    """What's new for this version, shown in the update notification and dialog."""
+    try:
+        notes = json.loads(Path(notes_file).read_text()).get(version_name)
+    except FileNotFoundError:
+        notes = None
+    if notes is None:
+        return list(DEFAULT_NOTES)
+    if (not isinstance(notes, list) or not 1 <= len(notes) <= 8
+            or not all(isinstance(note, str) and note.strip() and len(note) <= 160 for note in notes)):
+        raise ValueError(f'Release notes for {version_name} must be 1-8 short lines.')
+    return [note.strip() for note in notes]
+
+
 def prepare(folder, tools, pin, repo, commit, required=False):
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo) or not re.fullmatch(r'[0-9a-f]{40}', commit):
         raise ValueError('Invalid release repository or commit.')
@@ -45,10 +63,7 @@ def prepare(folder, tools, pin, repo, commit, required=False):
         'sha256': sha256,
         'size': size,
         'required': required,
-        'notes': [
-            'See update download progress and safely resume after losing your connection.',
-            'Finish marking attendance before installing a verified update.',
-        ] if version_name == '1.30' else ['Attendance app improvements and fixes.'],
+        'notes': release_notes(version_name),
     }
     (folder / 'attendance-update.json').write_text(json.dumps(update, indent=2) + '\n')
     (folder / 'SHA256SUMS').write_text(f'{sha256}  attendance.apk\n')
