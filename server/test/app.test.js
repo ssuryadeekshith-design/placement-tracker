@@ -1282,3 +1282,12 @@ test('HR writes release highlights, employees and HR see their own, and update c
   assert.equal(listed.data.releases[0].version, '1.40');
   assert.ok(listed.data.tourTargets.includes('history'));
 });
+
+test('the Android app has a short download address on our own site', async t => {
+  const f = await fixture(t);
+  for (const path of ['/download/android', '/download/android.apk']) {
+    const response = await fetch(`${f.url.replace(/\/api$/, '')}${path}`, { redirect: 'manual' });
+    assert.equal(response.status, 302);
+    assert.match(response.headers.get('location'), /^https:\/\/github\.com\/ssuryadeekshith-design\/.+\/releases\/latest\/download\/Shikhavertex-employee-workspace\.apk$/);
+  }
+});
