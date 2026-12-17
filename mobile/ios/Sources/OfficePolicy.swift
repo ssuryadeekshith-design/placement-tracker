@@ -18,8 +18,9 @@ enum OfficePolicy {
                   let maxAccuracy = fields["maxAccuracyMeters"] as? Double, maxAccuracy.isFinite, maxAccuracy > 0,
                   CLLocationCoordinate2DIsValid(CLLocationCoordinate2D(latitude: latitude, longitude: longitude)) else { return nil }
             self.center = CLLocation(latitude: latitude, longitude: longitude)
-            self.radius = min(radius, 20)
-            self.maxAccuracy = maxAccuracy
+            // Indoor GPS often lands 20-40 m off: accept within 50 m of the pin, from a reading of 30 m or better.
+            self.radius = min(radius, 50)
+            self.maxAccuracy = min(maxAccuracy, 30)
             self.requireWifi = fields["requireWifi"] as? Bool ?? true
             self.bssids = fields["bssids"] as? [String] ?? []
         }

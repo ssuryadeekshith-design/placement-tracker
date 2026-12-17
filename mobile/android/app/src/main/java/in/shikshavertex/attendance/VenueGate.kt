@@ -20,10 +20,14 @@ object VenueGate {
                    val capturedAt: Long, val elapsedAgeMillis: Long, val mocked: Boolean = false)
     data class Decision(val allowed: Boolean, val reason: String, val outside: Boolean = false, val boundaryUncertain: Boolean = false)
     const val MAX_AGE_MILLIS = 15000L
-    const val ATTENDANCE_RADIUS_METERS = 20.0
+    // Indoor phone GPS often lands 20-40 m off, so accept an estimated position within 50 m of the office pin
+    // from a reading no less precise than 30 m. The server applies the same limits.
+    const val ATTENDANCE_RADIUS_METERS = 50.0
+    const val ATTENDANCE_MAX_ACCURACY_METERS = 30.0
 
     fun evaluateAttendance(fix: Fix, venue: Venue, now: Long = System.currentTimeMillis()): Decision =
-        evaluate(fix, venue.copy(radiusMeters = minOf(venue.radiusMeters, ATTENDANCE_RADIUS_METERS)), now)
+        evaluate(fix, venue.copy(radiusMeters = minOf(venue.radiusMeters, ATTENDANCE_RADIUS_METERS),
+            maxAccuracyMeters = minOf(venue.maxAccuracyMeters, ATTENDANCE_MAX_ACCURACY_METERS)), now)
 
     internal fun validReading(fix: Fix) = fix.latitude in -90.0..90.0 && fix.longitude in -180.0..180.0 &&
         fix.accuracyMeters.isFinite() && fix.accuracyMeters > 0

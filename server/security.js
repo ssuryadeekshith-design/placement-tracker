@@ -30,8 +30,13 @@ function distanceMeters(fromLat, fromLng, toLat, toLng) {
     return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
 }
 
+// Indoor phone GPS often lands 20-40 m from where someone really is, so check-in accepts an estimated
+// position within 50 m of the office pin, from a reading no less precise than 30 m.
+const ATTENDANCE_RADIUS_METERS = 50;
+const ATTENDANCE_MAX_ACCURACY_METERS = 30;
 function attendanceVenue(venue) {
-    return { ...venue, radiusMeters: Math.min(venue.radiusMeters, 20) };
+    return { ...venue, radiusMeters: Math.min(venue.radiusMeters, ATTENDANCE_RADIUS_METERS),
+        maxAccuracyMeters: Math.min(venue.maxAccuracyMeters ?? ATTENDANCE_MAX_ACCURACY_METERS, ATTENDANCE_MAX_ACCURACY_METERS) };
 }
 
 function checkLocation(location, venue, now, maxAgeMs = 60000) {
@@ -44,7 +49,7 @@ function checkLocation(location, venue, now, maxAgeMs = 60000) {
         throw new HttpError(400, 'A fresh location with latitude, longitude, accuracy and capture time is required.');
     }
     if (capturedAt < now - maxAgeMs || capturedAt > now + 5000) throw new HttpError(400, 'Location has expired. Get a fresh location and try again.');
-    if (accuracyMeters > venue.maxAccuracyMeters) throw new HttpError(400, 'Location is not accurate enough. Enable precise location and try again.');
+    if (accuracyMeters > venue.maxAccuracyMeters) throw new HttpError(400, `Location is on, but the reading is only accurate to about ${Math.ceil(accuracyMeters)} m. Enable precise location and try again from inside the office.`);
     const distance = distanceMeters(latitude, longitude, venue.latitude, venue.longitude);
     // The reading's uncertainty may be no wider than the venue radius, and its estimated position must be inside it.
     if (accuracyMeters > venue.radiusMeters) throw new HttpError(403, `Location is on, but the reading is only accurate to about ${Math.ceil(accuracyMeters)} m. Try again from inside the office.`);
@@ -57,4 +62,4 @@ function checkEvent(event, now) {
     if (!event || event.checkInOpen !== true || event.date !== indiaDate(now)) throw new HttpError(403, 'Check-in is closed for this event. It must be open and scheduled for today (India time).');
 }
 
-module.exports = { HttpError, digest, normalizeEmail, hmac, safeEqual, readDevice, checkLocation, attendanceVenue, checkEvent, distanceMeters, indiaDate };
+module.exports = { HttpError, digest, normalizeEmail, hmac, safeEqual, readDevice, checkLocation, attendanceVenue, checkEvent, distanceMeters, indiaDate, ATTENDANCE_RADIUS_METERS, ATTENDANCE_MAX_ACCURACY_METERS };

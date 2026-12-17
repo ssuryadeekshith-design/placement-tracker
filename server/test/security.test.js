@@ -43,6 +43,16 @@ test('invalid venue coordinates fail at startup, and either missing coordinate r
   assert.equal(loadConfig({ VENUE_LONGITUDE: '77.6' }).venue.configured, false);
 });
 
+test('check-in accepts up to 50 m from the pin with readings of 30 m or better, whatever HR configured', () => {
+  const { attendanceVenue } = require('../security');
+  assert.deepEqual([attendanceVenue({ radiusMeters: 100, maxAccuracyMeters: 50 }).radiusMeters, attendanceVenue({ radiusMeters: 100, maxAccuracyMeters: 50 }).maxAccuracyMeters], [50, 30]);
+  assert.deepEqual([attendanceVenue({ radiusMeters: 25, maxAccuracyMeters: 20 }).radiusMeters, attendanceVenue({ radiusMeters: 25, maxAccuracyMeters: 20 }).maxAccuracyMeters], [25, 20]);
+  const OFFICE = attendanceVenue({ ...VENUE, radiusMeters: 100, maxAccuracyMeters: 50 });
+  assert.equal(checkLocation(location({ latitude: 12.90025, accuracyMeters: 5 }), OFFICE, NOW).distanceMeters, 28);
+  assert.throws(() => checkLocation(location({ latitude: 12.9005, accuracyMeters: 5 }), OFFICE, NOW), error => error.status === 403 && /56 m away/.test(error.message));
+  assert.throws(() => checkLocation(location({ accuracyMeters: 31 }), OFFICE, NOW), error => error.status === 400 && /about 31 m/.test(error.message));
+});
+
 test('geofence accepts an estimated position inside the area when its uncertainty is no wider than the area', () => {
   const OFFICE = { ...VENUE, radiusMeters: 20 };
   assert.equal(checkLocation(location({ latitude: 12.90015, accuracyMeters: 15 }), OFFICE, NOW).distanceMeters, 17);
