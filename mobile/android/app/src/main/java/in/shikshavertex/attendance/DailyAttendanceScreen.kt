@@ -303,7 +303,7 @@ class DailyAttendanceScreen(
         button.contentDescription = if (activity.hasUpdateBadge()) "$label, update available" else label
     }
 
-    fun openWhatsNewTour(steps: List<WhatsNewStep>, labels: WhatsNewLabels) {
+    internal fun openWhatsNewTour(steps: List<WhatsNewStep>, labels: WhatsNewLabels) {
         if (onHistory) goBackFromHistory()
         root.post { guidedTour.openWhatsNew(steps, labels) }
     }
