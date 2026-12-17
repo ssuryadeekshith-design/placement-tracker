@@ -72,6 +72,16 @@ class HrWorkspace(
         }
     }
 
+    /** For HR at the office: the name and router address (BSSID) of the Wi-Fi this phone is on. */
+    private suspend fun currentOfficeWifi(): JSONObject {
+        check(LocationAccess.precisePermission(activity)) { "Allow precise location for this app first. Android shares the Wi-Fi router address only with location access." }
+        try {
+            val connection = AttendanceWifi.awaitConnected(activity, attempts = 6)
+            val bssid = connection.bssid ?: error("Android did not share this Wi-Fi router’s address. Turn on Location and try again.")
+            return JSONObject().put("ssid", connection.ssid).put("bssid", bssid.lowercase())
+        } finally { AttendanceWifi.stopObserving() }
+    }
+
     private fun handle(source: WebMessagePort, message: WebMessage) {
         val request = runCatching { JSONObject(message.data ?: "") }.getOrNull() ?: return
         if (closed || view.url != address || source != port) return
@@ -88,6 +98,7 @@ class HrWorkspace(
                         if (!closed && view.url == address && FirebaseAuth.getInstance().currentUser?.uid == uid) saveExport(file)
                         else file.file.delete()
                     }
+                    "officeWifi" -> result.put("value", currentOfficeWifi())
                     "personal" -> { personal(); return@launch }
                     "signOut" -> { signOut(); return@launch }
                     else -> error("Unknown workspace action.")

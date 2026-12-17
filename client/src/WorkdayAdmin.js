@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from './api';
+import { hrNative, isAndroidHr } from './hrNative';
 import useUnsavedChanges from './useUnsavedChanges';
 import './WorkdayAttendance.css';
 
@@ -30,6 +31,19 @@ export default function WorkdayAdmin({ onChanged, settingsOnly = false }) {
   }
   const set = (key, value) => setPolicy(current => ({ ...current, [key]: value }));
   const edit = (index, key, value) => setPolicy(current => ({ ...current, offices: current.offices.map((office, i) => index === i ? { ...office, [key]: value } : office) }));
+  // Inside the Android app, HR can add the router of the Wi-Fi the phone is connected to right now.
+  async function addCurrentWifi(index) {
+    setError(''); setNotice('');
+    try {
+      const wifi = await hrNative('officeWifi');
+      const bssid = String(wifi?.bssid || '').toLowerCase();
+      if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(bssid)) throw new Error('Android did not share this Wi-Fi router’s address. Turn on Location and try again.');
+      const current = split(policy.offices[index].bssids).map(value => value.toLowerCase());
+      if (current.includes(bssid)) { setNotice(`${wifi.ssid || 'This Wi-Fi'} (${bssid}) is already approved.`); return; }
+      edit(index, 'bssids', [...current, bssid].join(', '));
+      setNotice(`Added ${wifi.ssid || 'this Wi-Fi'} (${bssid}). Tap Save attendance policy to keep it. Offices with several routers or 2.4 GHz and 5 GHz bands have one address each: add them the same way from different spots.`);
+    } catch (e) { setError(errorText(e)); }
+  }
   function save(event) {
     event.preventDefault();
     const offices = policy.offices.map(office => ({ ...office, latitude: Number(office.latitude), longitude: Number(office.longitude), radiusMeters: Number(office.radiusMeters),
@@ -60,6 +74,8 @@ export default function WorkdayAdmin({ onChanged, settingsOnly = false }) {
         </label>
         <p className="field-help">{office.requireWifi ? 'Attendance requires a location inside the geofence and an approved Wi-Fi connection.' : 'Attendance requires a location inside the geofence. A matching BSSID adds Wi-Fi proof when available.'}</p>
         <label>Approved BSSIDs<input required={office.requireWifi} disabled={busy} value={office.bssids} onChange={e => edit(i, 'bssids', e.target.value)} /></label>
+        {isAndroidHr ? <button type="button" className="secondary" disabled={busy} onClick={() => addCurrentWifi(i)}>Add the Wi-Fi this phone is connected to</button>
+          : <p className="field-help">To add the office Wi-Fi, open HR Control in the Android app while connected to it at the office.</p>}
         {office.requireWifi && <label>Approved public IPs (optional)<input disabled={busy} value={office.allowedIps} onChange={e => edit(i, 'allowedIps', e.target.value)} /></label>}
         {policy.offices.length > 1 && <button type="button" disabled={busy} onClick={() => set('offices', policy.offices.filter((_, n) => n !== i))}>Remove office</button>}
       </fieldset>;

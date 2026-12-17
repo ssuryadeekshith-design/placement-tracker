@@ -572,8 +572,18 @@ class MainActivity : FragmentActivity() {
             },
             onSignOut = ::signOutAccount,
             onExit = ::requestExit,
-            onHrControl = if (session != null && canOpenLiveAttendance(employee)) ({ replay ->
-                runAction { if (legacy == null) openHrWorkspace(employee, replay) else renderDashboard(legacyControls = true, replayHrTour = replay) }
+            // HR keeps the HR Control button even while the saved screen is shown; tapping it reconnects first.
+            onHrControl = if (canOpenLiveAttendance(employee)) ({ replay ->
+                runAction {
+                    if (session == null) establishSession()
+                    val live = session?.optJSONObject("user")
+                    when {
+                        live == null -> android.widget.Toast.makeText(this@MainActivity, "Still connecting to the server. HR Control opens once it responds – try again in a moment.", android.widget.Toast.LENGTH_LONG).show()
+                        !canOpenLiveAttendance(live) -> android.widget.Toast.makeText(this@MainActivity, "This account no longer has HR access.", android.widget.Toast.LENGTH_LONG).show()
+                        legacy == null -> openHrWorkspace(live, replay)
+                        else -> renderDashboard(legacyControls = true, replayHrTour = replay)
+                    }
+                }
             }) else null,
             verifyCheckIn = { request, network ->
                 verifyAttendanceBiometrics { api.workday("/passkey/options", "POST", request, network) }

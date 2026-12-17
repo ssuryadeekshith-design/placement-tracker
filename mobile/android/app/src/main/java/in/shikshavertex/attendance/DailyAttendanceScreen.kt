@@ -369,7 +369,7 @@ class DailyAttendanceScreen(
         val required = office.optBoolean("requireWifi", true)
         val bssids = office.getJSONArray("bssids").strings().toSet()
         if (bssids.isEmpty()) {
-            check(!required) { "HR must configure approved Wi-Fi BSSIDs for this office." }
+            check(!required) { "Office Wi-Fi is required, but HR has not added the office Wi-Fi yet. Ask HR to add it in Settings." }
             return null
         }
         feedback = if (required) "Checking office Wi-Fi..." else "Checking for optional office Wi-Fi..."
