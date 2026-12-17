@@ -1,0 +1,11 @@
+.release-highlights { margin:12px 0 }
+.release-highlights .release-row { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end }
+.release-highlights .release-row label { flex:1 1 140px }
+.release-highlights .highlight-editor { margin:12px 0; padding:10px 12px; border:1px solid #d4d4d8; border-radius:12px }
+.release-highlights .icon-input { max-width:5em; font-size:1.2rem; text-align:center }
+.release-highlights .release-list { display:flex; flex-wrap:wrap; gap:6px; align-items:center }
+.update-stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:8px; margin:12px 0 0 }
+.update-stats div { padding:10px 12px; border-radius:12px; background:#eff6ff }
+.update-stats dt { font-size:.8rem; color:#52607a }
+.update-stats dd { margin:2px 0 0; font-size:1.4rem; font-weight:700; color:#1d4ed8 }
+@media(prefers-color-scheme: dark) { .update-stats div { background:#27272a } .update-stats dd { color:#60a5fa } .update-stats dt { color:#a1a1aa } }

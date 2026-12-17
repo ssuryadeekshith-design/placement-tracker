@@ -47,6 +47,8 @@ class ApiClient(context: Context, onConnecting: (Boolean) -> Unit = {}) {
     suspend fun workday(path: String, method: String = "GET", body: JSONObject? = null, network: android.net.Network? = null): JSONObject =
         JSONObject(request("/workday$path", method, body, network, secureStore.phone()))
     suspend fun array(path: String): JSONArray = JSONArray(request(path))
+    /** For endpoints that reply with no body, such as update-card events. */
+    suspend fun send(path: String, body: JSONObject) { request(path, "POST", body) }
 
     data class ExcelDownload(val file: File, val filename: String)
 

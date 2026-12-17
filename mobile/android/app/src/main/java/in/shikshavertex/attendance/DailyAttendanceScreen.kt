@@ -287,10 +287,26 @@ class DailyAttendanceScreen(
         }
         button("Refresh attendance") { refresh() }.isEnabled = !working
         button("Attendance history") { guidedTour.interrupt(); showTourView(true) }.also { anchors["history"] = it }.isEnabled = !working
-        button("Profile and settings") { guidedTour.interrupt(); settings() }.also { anchors["profile-settings"] = it }.isEnabled = !working
+        button("Profile and settings") { guidedTour.interrupt(); settings() }.also { anchors["profile-settings"] = it; settingsButton = it; refreshUpdateBadge() }.isEnabled = !working
     }
 
     fun refreshGuide() = guidedTour.refresh()
+
+    private var settingsButton: android.widget.TextView? = null
+    /** A small blue dot on Profile and settings while an update is waiting. */
+    fun refreshUpdateBadge() {
+        val button = settingsButton ?: return
+        val label = "Profile and settings"
+        button.text = if (activity.hasUpdateBadge()) android.text.SpannableString("$label  ●").apply {
+            setSpan(android.text.style.ForegroundColorSpan(UpdatePalette(activity).blue), label.length + 2, length, 0)
+        } else label
+        button.contentDescription = if (activity.hasUpdateBadge()) "$label, update available" else label
+    }
+
+    fun openWhatsNewTour(steps: List<WhatsNewStep>, labels: WhatsNewLabels) {
+        if (onHistory) goBackFromHistory()
+        root.post { guidedTour.openWhatsNew(steps, labels) }
+    }
 
     fun goBackFromHistory(): Boolean {
         if (!onHistory) return false
@@ -446,6 +462,8 @@ class DailyAttendanceScreen(
     private fun showReceipt() {
         preferences.edit().putString("marked_date", today.getString("date")).apply()
         markSuccess = true; feedback = ""
+        // The tick animation takes ~0.4 s; give people 2 more seconds to enjoy it before anything else appears.
+        root.postDelayed({ if (root.isAttachedToWindow && !attendanceBusy) activity.onAttendanceCelebrated() }, 2420)
         runCatching {
             activity.getSystemService(android.os.Vibrator::class.java)?.vibrate(
                 android.os.VibrationEffect.createOneShot(100, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
@@ -524,6 +542,7 @@ class DailyAttendanceScreen(
             })
             add("Turn off reminder" to { WorkdayReminder.cancel(activity) })
             add(activity.updateSettingsLabel() to activity::showUpdateSettings)
+            add(activity.whatsNewLabel() to activity::showWhatsNew)
             add("Replay tour" to { guidedTour.open(replay = true) })
             onHrControl?.let { open -> add("Replay HR tour" to { open(true) }) }
             add("Log out" to onSignOut)

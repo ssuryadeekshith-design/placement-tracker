@@ -17,3 +17,67 @@ button.app-update-primary { background:#1d4ed8; border:1px solid #1d4ed8; color:
 @media(prefers-color-scheme: dark) {
   .app-update-dialog, .app-update-banner { color:#eff6ff; background:#17243a; border-color:#415b85 }
 }
+
+/* ---------- Friendly update card (iPhone app + shared pieces) ---------- */
+:root { --update-blue:#2563eb; --update-blue-deep:#1d4ed8; --update-sheet:#fff; --update-card:#eff6ff; --update-ink:#17243a; --update-muted:#52607a; --update-track:#e2e8f0 }
+@media(prefers-color-scheme: dark) {
+  :root { --update-blue:#60a5fa; --update-blue-deep:#3b82f6; --update-sheet:#18181b; --update-card:#27272a; --update-ink:#f4f4f5; --update-muted:#a1a1aa; --update-track:#3f3f46 }
+}
+.app-update-banner small { display:block; margin-top:2px; opacity:.85 }
+.update-sheet { margin:auto auto 0; width:min(100%, 520px); max-width:100%; max-height:92vh; padding:0; border:0; background:transparent; color:var(--update-ink) }
+.update-sheet::backdrop { background:#0f172a73 }
+.update-sheet-body { position:relative; overflow:hidden auto; max-height:92vh; padding:10px 22px calc(22px + env(safe-area-inset-bottom)); background:var(--update-sheet);
+  border-radius:26px 26px 0 0; box-shadow:0 -8px 30px #0f172a33; text-align:center; animation:update-slide .32s cubic-bezier(.2,.9,.3,1) }
+.update-grabber { display:block; width:40px; height:5px; margin:0 auto 6px; border-radius:3px; background:var(--update-track) }
+.update-sheet h2 { margin:4px 0 2px; font-size:1.3rem; line-height:1.3 }
+.update-meta { margin:0 0 14px; color:var(--update-muted); font-size:.9rem }
+.update-rocket { display:block; width:112px; height:112px; margin:0 auto }
+.update-rocket-body { animation:update-liftoff 1.5s cubic-bezier(.2,.8,.3,1) both }
+.update-flame { animation:update-flicker .12s ease-in-out 12 alternate; transform-origin:60px 84px }
+.update-sparkles { animation:update-sparkle 1.5s ease-out both; transform-origin:60px 80px }
+.update-highlights { text-align:start }
+.update-highlights h3 { margin:0 0 8px; font-size:.82rem; color:var(--update-muted); font-weight:700 }
+.update-highlights ul { display:flex; gap:10px; margin:0; padding:0 0 4px; list-style:none; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none }
+.update-highlights ul::-webkit-scrollbar { display:none }
+.update-highlights li { flex:0 0 196px; scroll-snap-align:start; display:flex; flex-direction:column; gap:6px; padding:12px 14px 14px; border-radius:16px;
+  background:var(--update-card); font-weight:600; font-size:.92rem; line-height:1.35 }
+.update-highlights ul.single li { flex-basis:100% }
+.update-highlight-icon { font-size:1.6rem; line-height:1 }
+.update-note { margin:12px 0 0; color:var(--update-muted); font-size:.85rem }
+.update-store-note { margin:6px 0 0; color:var(--update-muted); font-size:.78rem }
+button.update-shine { position:relative; overflow:hidden; display:block; width:100%; min-height:54px; margin-top:18px; border:0; border-radius:16px;
+  background:var(--update-blue); color:#fff; font-size:1.06rem; font-weight:700; animation:update-pulse 1.3s ease-in-out .9s 3 }
+@media(prefers-color-scheme: dark) { button.update-shine { color:#0a1428 } }
+button.update-shine::after { content:''; position:absolute; inset:0; background:linear-gradient(110deg, transparent 30%, #ffffff5c 50%, transparent 70%);
+  transform:translateX(-120%); animation:update-sweep 1.3s linear .9s 3 }
+button.update-shine.small { display:inline-block; width:auto; min-height:40px; margin:0; padding:0 18px; font-size:.95rem }
+button.update-link { display:block; width:100%; margin-top:12px; padding:8px; border:0; background:none; color:var(--update-muted); font-size:.95rem }
+.update-remind { margin-top:10px }
+.update-remind p { margin:0 0 8px; color:var(--update-muted); font-size:.85rem }
+.update-remind div { display:flex; justify-content:center; gap:10px; flex-wrap:wrap }
+.update-remind button { padding:9px 16px; border-radius:20px; border:1px solid var(--update-blue); background:var(--update-card); color:var(--update-blue); font-weight:600 }
+.update-list { margin:0; padding:0; list-style:none; text-align:start }
+.update-list li { display:flex; gap:12px; align-items:center; margin-bottom:8px; padding:12px 14px; border-radius:14px; background:var(--update-card) }
+.update-list li span { font-size:1.4rem }
+.update-confetti { position:fixed; inset:0; pointer-events:none; overflow:hidden }
+.update-confetti i { position:absolute; top:-12px; width:9px; height:5px; border-radius:1px; animation:update-confetti 1.6s ease-in forwards }
+.update-spotlight { position:relative; z-index:5; border-radius:12px; box-shadow:0 0 0 3px var(--update-blue), 0 0 0 9999px #0f172a40 !important; transition:box-shadow .2s }
+.update-tour { position:fixed; z-index:6; left:12px; right:12px; bottom:calc(16px + env(safe-area-inset-bottom)); max-width:420px; margin:0 auto; padding:14px 16px;
+  border-radius:16px; background:var(--update-sheet); color:var(--update-ink); box-shadow:0 10px 30px #0f172a40 }
+.update-tour small { color:var(--update-muted); font-weight:700 }
+.update-tour p { margin:6px 0 10px }
+.update-tour div { display:flex; justify-content:space-between; align-items:center; gap:10px }
+.update-tour button.update-link { width:auto; margin:0 }
+.update-dot { display:inline-block; width:8px; height:8px; margin-inline-start:6px; border-radius:50%; background:var(--update-blue); vertical-align:middle }
+@keyframes update-slide { from { transform:translateY(100%) } }
+@keyframes update-liftoff { 0% { transform:translateY(26px) } 60% { transform:translateY(-6px) } 100% { transform:translateY(0) } }
+@keyframes update-flicker { to { transform:scaleY(.75) } }
+@keyframes update-sparkle { 0% { opacity:0; transform:scale(.3) } 35% { opacity:1 } 100% { opacity:.55; transform:scale(1) } }
+@keyframes update-pulse { 50% { transform:scale(1.025) } }
+@keyframes update-sweep { to { transform:translateX(120%) } }
+@keyframes update-confetti { to { transform:translate(var(--drift), 105vh) rotate(540deg); opacity:.2 } }
+@media(prefers-reduced-motion: reduce) {
+  .update-sheet-body, .update-rocket-body, .update-flame, .update-sparkles, button.update-shine, button.update-shine::after, .update-confetti i { animation:none !important }
+  button.update-shine::after { display:none }
+  .update-spotlight { transition:none }
+}

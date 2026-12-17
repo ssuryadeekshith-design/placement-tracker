@@ -37,17 +37,24 @@ class AttendanceUpdateWorker(context: Context, parameters: WorkerParameters) : C
         val launch = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(notificationVersion, release.versionCode)
-        val summary = "Open the app to update to ${release.versionName}."
-        val features = release.notes.filter(String::isNotBlank).take(6)
+        val copy = runCatching {
+            val all = org.json.JSONObject(context.assets.open("updates.json").bufferedReader().use { it.readText() })
+            all.optJSONObject(context.resources.configuration.locales[0].language) ?: all.getJSONObject("en")
+        }.getOrNull()
+        val title = copy?.optString("pushTitle")?.takeIf(String::isNotBlank) ?: "New features are ready in the attendance app ✨"
+        val summary = copy?.optString("version")?.takeIf(String::isNotBlank)?.replace("{version}", release.versionName) ?: "Version ${release.versionName}"
+        val english = context.resources.configuration.locales[0].language == "en"
+        val features = release.notes.filter(String::isNotBlank).takeIf { english }.orEmpty().take(6)
         try {
             notifications.notify(notificationId, Notification.Builder(context, channel)
                 .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("${context.getString(R.string.app_name)} update available")
+                // Sent once per version only ("notified_version" below).
+                .setContentTitle(title)
                 .setContentText(summary)
                 .apply {
                     // Expanded notification lists what's new, so employees know why to update.
                     if (features.isNotEmpty()) setStyle(Notification.BigTextStyle().bigText(
-                        "$summary\n\nWhat's new:\n" + features.joinToString("\n") { "• $it" }))
+                        "$summary\n\n" + (copy?.optString("whatsNew")?.ifBlank { null } ?: "What's new") + ":\n" + features.joinToString("\n") { "• $it" }))
                 }
                 .setContentIntent(PendingIntent.getActivity(context, notificationId, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
                 .setAutoCancel(true).build())
