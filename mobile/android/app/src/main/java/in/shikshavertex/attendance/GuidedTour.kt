@@ -58,8 +58,8 @@ internal class GuidedTour(
     private val pendingKey = "guided-tour-pending-$uid"
     private val hiddenKey = "hide-$uid"
     private val ink = AttendanceUi.INK
-    private val paper = Color.WHITE
-    private val soft = Color.rgb(248, 248, 248)
+    private val paper = AttendanceUi.SURFACE_SOLID
+    private val soft = Color.rgb(100, 24, 48)
     private val line = AttendanceUi.BORDER
     private val bundled = activity.assets.open("attendance-guide.json").bufferedReader().use { JSONObject(it.readText()).getJSONObject(role) }
     private val extras = if (workday && role == "employee") buildList {

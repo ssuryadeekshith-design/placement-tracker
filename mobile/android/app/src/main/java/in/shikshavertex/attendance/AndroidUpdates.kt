@@ -76,9 +76,8 @@ internal class AndroidUpdates(private val activity: MainActivity) {
     private val locale get() = activity.resources.configuration.locales[0]
     private val strings by lazy { JSONObject(activity.assets.open("updates.json").bufferedReader().use { it.readText() }) }
     private val dark get() = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    private val blue get() = if (dark) Color.rgb(96, 165, 250) else Color.rgb(37, 99, 235)
-    private fun builder() = AlertDialog.Builder(activity, if (dark) android.R.style.Theme_DeviceDefault_Dialog_Alert
-        else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+    private val blue get() = AttendanceUi.FOCUS
+    private fun builder() = AlertDialog.Builder(activity)
     private val play by lazy { AppUpdateManagerFactory.create(activity) }
     private val playManaged by lazy { playManagesUpdates(activity) }
     private var playConnection: Job? = null

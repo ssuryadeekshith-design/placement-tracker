@@ -1,11 +1,25 @@
 <resources>
-    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+    <!-- Maroon workspace: dark maroon system bars and backgrounds with light text. -->
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">@font/inter</item>
-        <item name="android:colorAccent">#282828</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:statusBarColor">#FFFFFF</item>
-        <item name="android:navigationBarColor">#FFFFFF</item>
-        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:colorAccent">#F9A8D4</item>
+        <item name="android:colorPrimary">#80122F</item>
+        <item name="android:colorPrimaryDark">#4A0B1E</item>
+        <item name="android:colorBackground">#3D0A18</item>
+        <item name="android:colorBackgroundFloating">#541226</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">#4A0B1E</item>
+        <item name="android:navigationBarColor">#24050E</item>
+        <item name="android:windowBackground">#3D0A18</item>
+        <item name="android:alertDialogTheme">@style/AppDialog</item>
+    </style>
+    <style name="AppDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="android:colorAccent">#F9A8D4</item>
+        <item name="android:colorBackgroundFloating">#541226</item>
+        <item name="android:colorBackground">#541226</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+        <item name="android:textColorSecondary">#F0C4D2</item>
     </style>
 </resources>

@@ -37,14 +37,15 @@ import kotlin.random.Random
 /** Colours and motion settings shared by the update card, its progress and the celebration. */
 internal class UpdatePalette(context: Context) {
     val dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    val blue = if (dark) Color.rgb(96, 165, 250) else Color.rgb(37, 99, 235)
-    val blueDeep = if (dark) Color.rgb(59, 130, 246) else Color.rgb(29, 78, 216)
-    val onBlue = if (dark) Color.rgb(10, 20, 40) else Color.WHITE
-    val sheet = if (dark) Color.rgb(24, 24, 27) else Color.WHITE
-    val card = if (dark) Color.rgb(39, 39, 42) else Color.rgb(239, 246, 255)
-    val ink = if (dark) Color.rgb(244, 244, 245) else AttendanceUi.INK
-    val muted = if (dark) Color.rgb(161, 161, 170) else AttendanceUi.MUTED
-    val track = if (dark) Color.rgb(63, 63, 70) else Color.rgb(226, 232, 240)
+    // The update card follows the maroon workspace in light and dark mode alike.
+    val blue = Color.rgb(190, 24, 93)
+    val blueDeep = Color.rgb(128, 18, 48)
+    val onBlue = Color.WHITE
+    val sheet = Color.rgb(74, 11, 30)
+    val card = Color.argb(34, 255, 255, 255)
+    val ink = AttendanceUi.INK
+    val muted = AttendanceUi.MUTED
+    val track = Color.argb(50, 255, 255, 255)
     /** Respects Android's "Remove animations" accessibility setting. */
     val motion = ValueAnimator.areAnimatorsEnabled()
 }

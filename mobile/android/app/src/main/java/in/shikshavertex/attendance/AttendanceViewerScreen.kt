@@ -76,7 +76,7 @@ class AttendanceViewerScreen(
     private lateinit var filterCard: LinearLayout
     val root: View = ScrollView(context).apply {
         isFillViewport = true
-        setBackgroundColor(AttendanceUi.CANVAS)
+        background = AttendanceUi.backdrop()
         clipToPadding = false
         addView(content)
     }
@@ -194,7 +194,7 @@ class AttendanceViewerScreen(
     private fun metric(parent: LinearLayout, title: String, value: Int, color: Int) {
         val card = ui.column().apply {
             setPadding(ui.dp(10), ui.dp(14), ui.dp(8), ui.dp(14))
-            background = rounded(0xFFFFFFFF.toInt(), AttendanceUi.BORDER)
+            background = rounded(AttendanceUi.SURFACE, AttendanceUi.BORDER)
         }
         parent.addView(card, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = ui.dp(6) })
         card.addView(ui.text(value.toString(), 25f, color, true).apply { fontFeatureSettings = "tnum" })
@@ -207,7 +207,7 @@ class AttendanceViewerScreen(
         return Spinner(context).apply {
             this.id = id; contentDescription = label
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, options)
-            minimumHeight = ui.dp(52); background = rounded(0xFFFFFFFF.toInt(), AttendanceUi.BORDER)
+            minimumHeight = ui.dp(52); background = rounded(AttendanceUi.SURFACE, AttendanceUi.BORDER)
             setPadding(ui.dp(12), ui.dp(6), ui.dp(8), ui.dp(6))
             parent.addView(this, LinearLayout.LayoutParams(-1, -2))
             setSelection(selected)
@@ -251,8 +251,8 @@ class AttendanceViewerScreen(
         for ((value, button) in statusButtons) {
             val active = value == status
             button.isSelected = active
-            button.setTextColor(if (active) 0xFFFFFFFF.toInt() else AttendanceUi.INK)
-            button.background = rounded(if (active) AttendanceUi.ACCENT else AttendanceUi.CANVAS, if (active) AttendanceUi.ACCENT else AttendanceUi.BORDER)
+            button.setTextColor(if (active) AttendanceUi.SURFACE else AttendanceUi.INK)
+            button.background = rounded(if (active) AttendanceUi.ACCENT else AttendanceUi.SURFACE, if (active) AttendanceUi.ACCENT else AttendanceUi.BORDER)
         }
     }
 

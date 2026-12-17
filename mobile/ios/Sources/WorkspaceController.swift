@@ -22,9 +22,12 @@ final class WorkspaceController: UIViewController, WKNavigationDelegate, WKUIDel
     private let retry = UIButton(type: .system)
     private var exports: [ObjectIdentifier: URL] = [:]
 
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        // Maroon behind the web page (and under the status bar) so loading never flashes white.
+        view.backgroundColor = UIColor(red: 61/255, green: 10/255, blue: 24/255, alpha: 1)
         let handler = AttendanceHandler(); handler.owner = self
         let configuration = WKWebViewConfiguration()
         WorkdayPhone.prepareInstallation()
@@ -33,6 +36,9 @@ final class WorkspaceController: UIViewController, WKNavigationDelegate, WKUIDel
         configuration.limitsNavigationsToAppBoundDomains = true
         configuration.userContentController.addScriptMessageHandler(handler, contentWorld: .page, name: "attendance")
         web = WKWebView(frame: .zero, configuration: configuration)
+        web.isOpaque = false
+        web.backgroundColor = view.backgroundColor
+        web.scrollView.backgroundColor = view.backgroundColor
         web.navigationDelegate = self; web.uiDelegate = self
         web.translatesAutoresizingMaskIntoConstraints = false
         web.allowsBackForwardNavigationGestures = true
