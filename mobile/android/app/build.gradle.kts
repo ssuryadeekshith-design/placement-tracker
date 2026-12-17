@@ -67,4 +67,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
     testImplementation("junit:junit:4.13.2")
+    // Android unit tests only get empty org.json stubs; use the real library so JSON parsing can be tested.
+    testImplementation("org.json:json:20240303")
 }
