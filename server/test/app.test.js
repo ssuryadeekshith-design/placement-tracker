@@ -1291,3 +1291,10 @@ test('the Android app has a short download address on our own site', async t => 
     assert.match(response.headers.get('location'), /^https:\/\/github\.com\/ssuryadeekshith-design\/.+\/releases\/latest\/download\/Shikhavertex-employee-workspace\.apk$/);
   }
 });
+
+test('the public venue endpoint tells browsers the company web address once configured', async t => {
+  const plain = await fixture(t);
+  assert.equal((await plain.request('/venue', { token: null })).data.publicWebOrigin, null);
+  const company = await fixture(t, {}, {}, { required: false }, { publicWebOrigin: 'https://attendance.shikshavertex.in' });
+  assert.equal((await company.request('/venue', { token: null })).data.publicWebOrigin, 'https://attendance.shikshavertex.in');
+});
