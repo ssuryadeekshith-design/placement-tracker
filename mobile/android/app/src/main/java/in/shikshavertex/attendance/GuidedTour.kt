@@ -24,8 +24,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-private data class TourLesson(val id: String, val target: String? = id, val history: Boolean = false)
-private data class TourRun(val lessons: List<TourLesson>, val index: Int, val track: Boolean, val optional: Boolean = false) {
+private data class TourLesson(val id: String, val target: String? = id, val history: Boolean = false,
+    val title: String? = null, val body: String? = null)
+
+/** One step of the post-update "What's new" tour: a highlight shown next to the screen area it changed. */
+internal data class WhatsNewStep(val target: String, val title: String, val body: String)
+internal data class WhatsNewLabels(val guide: String, val next: String, val done: String, val skip: String, val step: (Int, Int) -> String)
+private data class TourRun(val lessons: List<TourLesson>, val index: Int, val track: Boolean, val optional: Boolean = false,
+    val whatsNew: WhatsNewLabels? = null) {
     val current get() = lessons.getOrNull(index)
 }
 
@@ -230,6 +236,18 @@ internal class GuidedTour(
         present()
     }
 
+    /** Mini tour after an update. Untracked: it never changes the onboarding tour's saved progress. */
+    fun openWhatsNew(steps: List<WhatsNewStep>, labels: WhatsNewLabels): Boolean {
+        val lessons = steps.mapIndexed { index, step -> TourLesson("whats-new-$index", step.target, title = step.title, body = step.body) }
+            .filter { lesson -> lesson.target?.let(findAnchor)?.isShown == true }
+        if (lessons.isEmpty() || run != null) return false
+        engaged = true
+        origin = activity.currentFocus
+        run = TourRun(lessons, 0, track = false, optional = true, whatsNew = labels)
+        present()
+        return true
+    }
+
     fun interrupt() {
         engaged = true
         pause(false)
@@ -252,6 +270,7 @@ internal class GuidedTour(
     private fun move(delta: Int) {
         val current = run ?: return
         val next = current.copy(index = (current.index + delta).coerceIn(0, current.lessons.size))
+        if (current.whatsNew != null && next.index >= current.lessons.size) { pause(); navigate(false); return }
         if (next.track) next.current?.let { save("progress", it.id) }
         run = next
         present()
@@ -308,15 +327,18 @@ internal class GuidedTour(
             background = ui.rounded(paper, line, 14)
         }
         val top = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
-        val guideName = if (role == "hr") "HR guide" else "Attendance guide"
-        val count = if (step == null) guideName else "$guideName · ${current.index + 1} of ${current.lessons.size}"
+        val labels = current.whatsNew
+        val guideName = labels?.guide ?: if (role == "hr") "HR guide" else "Attendance guide"
+        val count = if (step == null) guideName else "$guideName · ${labels?.step?.invoke(current.index + 1, current.lessons.size) ?: "${current.index + 1} of ${current.lessons.size}"}"
         top.addView(ui.text(count, 12f, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(button("✕") { pause() }.apply { contentDescription = "Pause tour" })
         card.addView(top)
-        val title = if (step == null) "Guide complete" else content(step.id).getString("title")
+        val title = if (step == null) "Guide complete" else step.title ?: content(step.id).getString("title")
         val heading = ui.text(title, 19f, ink, true).apply { isFocusableInTouchMode = true; setAccessibilityHeading(true) }
         card.addView(heading)
-        if (step != null) {
+        if (step?.body != null) {
+            card.addView(ui.text(step.body, 14f, ink).apply { setPadding(0, ui.dp(7), 0, ui.dp(9)) })
+        } else if (step != null) {
             val copy = when {
                 step.id == "check-in" && legacyService -> "check-in-legacy"
                 step.id == "check-in" && wifiRequired() -> "check-in-wifi"
@@ -335,9 +357,15 @@ internal class GuidedTour(
         }
 
         val controls = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
+        if (labels != null) {
+            controls.addView(button(labels.skip) { pause(); navigate(false) }, LinearLayout.LayoutParams(0, -2, 1f))
+            val last = current.index >= current.lessons.size - 1
+            controls.addView(button(if (last) labels.done else labels.next, true) { move(1) }, LinearLayout.LayoutParams(0, -2, 1f))
+        } else {
         controls.addView(button("Back") { move(-1) }.apply { isEnabled = current.index > 0 }, LinearLayout.LayoutParams(0, -2, 1f))
         if (step != null) controls.addView(button("Skip tour") { finish("skipped") }, LinearLayout.LayoutParams(0, -2, 1.35f))
         controls.addView(if (step == null) button("Finish", true) { finish("completed") } else button("Next", true) { move(1) }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
         card.addView(controls)
         panel.removeAllViews()
         panel.addView(card)
@@ -349,7 +377,7 @@ internal class GuidedTour(
             panel.animate().alpha(1f).setDuration(160).start()
         }
         heading.requestFocus()
-        val announcement = listOf(count, title, if (step == null) "" else content(step.id).getString("text"))
+        val announcement = listOf(count, title, if (step == null) "" else step.body ?: content(step.id).getString("text"))
             .filter { it.isNotBlank() }.joinToString(". ")
         panel.announceForAccessibility(announcement)
     }

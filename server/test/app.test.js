@@ -1242,3 +1242,39 @@ test('the Android app reports its version and HR sees who has not updated', asyn
   assert.equal(byId.SV997.appVersion.versionCode, 39);
   assert.equal(byId.SV998.appVersion, null, 'never reported');
 });
+
+test('HR writes release highlights, employees and HR see their own, and update choices are counted', async t => {
+  const f = await fixture(t);
+  const employee = await f.session();
+  const admin = await f.session('committee');
+  const highlights = [
+    { icon: '⚡', audience: 'employee', text: { en: 'Mark attendance 2x faster', kn: 'ಎರಡು ಪಟ್ಟು ವೇಗದ ಹಾಜರಾತಿ' } },
+    { icon: '📊', audience: 'hr', text: { en: 'Faster Excel download' }, tourTarget: 'reports' },
+    { icon: '🛠️', audience: 'everyone', text: { en: 'Fixed the location issue some of you had' } },
+  ];
+  assert.equal((await f.request('/app-updates/admin/highlights', { cookie: employee.cookie, method: 'PUT', body: { platform: 'android', version: '1.40', highlights } })).status, 403, 'employees cannot write highlights');
+  const saved = await f.request('/app-updates/admin/highlights', { token: 'committee', cookie: admin.cookie, method: 'PUT', body: { platform: 'android', version: '1.40', highlights } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  const mine = await f.request('/app-updates/highlights?platform=android&version=1.40&lang=kn', { cookie: employee.cookie });
+  assert.deepEqual(mine.data.highlights.map(h => h.text), ['ಎರಡು ಪಟ್ಟು ವೇಗದ ಹಾಜರಾತಿ', 'Fixed the location issue some of you had']);
+  const hr = await f.request('/app-updates/highlights?platform=android&version=1.40', { token: 'committee', cookie: admin.cookie });
+  assert.deepEqual(hr.data.highlights.map(h => h.text), ['Faster Excel download', 'Fixed the location issue some of you had']);
+  assert.equal(hr.data.highlights[0].tourTarget, 'reports');
+  assert.deepEqual((await f.request('/app-updates/highlights?platform=android&version=9.9', { cookie: employee.cookie })).data.highlights, []);
+  assert.equal((await f.request('/app-updates/highlights?platform=windows&version=1.40', { cookie: employee.cookie })).status, 400);
+
+  const event = (who, cookie, name) => f.request('/app-updates/events', { token: who, cookie, body: { platform: 'android', version: '1.40', event: name } });
+  assert.equal((await event('alice', employee.cookie, 'seen')).status, 204);
+  await event('alice', employee.cookie, 'later_tonight');
+  await event('alice', employee.cookie, 'update_now');
+  await event('alice', employee.cookie, 'updated');
+  await event('committee', admin.cookie, 'seen');
+  await event('committee', admin.cookie, 'update_now');
+  assert.equal((await event('alice', employee.cookie, 'hack')).status, 400);
+  assert.equal((await f.request('/app-updates/admin/stats?platform=android&version=1.40', { cookie: employee.cookie })).status, 403);
+  const stats = await f.request('/app-updates/admin/stats?platform=android&version=1.40', { token: 'committee', cookie: admin.cookie });
+  assert.deepEqual(stats.data, { platform: 'android', version: '1.40', sawCard: 2, updatedRightAway: 1, postponed: 1, postponedThenUpdated: 1, updated: 1 });
+  const listed = await f.request('/app-updates/admin/highlights', { token: 'committee', cookie: admin.cookie });
+  assert.equal(listed.data.releases[0].version, '1.40');
+  assert.ok(listed.data.tourTargets.includes('history'));
+});

@@ -424,7 +424,10 @@ class EmployeeDashboardScreen(
             renderedReceipt = receiptKey
             receiptContainer.removeAllViews(); verifying = false; feedback.clear()
             val saved = AttendanceFeedbackPanel(context,receiptContainer) {}
-            saved.root.post { if(saved.root.isAttachedToWindow) saved.receipt(receipt,selected?.id==model.celebrateEventId) }
+            val celebrate = selected?.id == model.celebrateEventId
+            saved.root.post { if(saved.root.isAttachedToWindow) saved.receipt(receipt,celebrate) }
+            // After the circle-and-tick animation (~0.8 s) plus 2 s, the update card may appear.
+            if (celebrate) saved.root.postDelayed({ if (saved.root.isAttachedToWindow) (context as? MainActivity)?.onAttendanceCelebrated() }, 2800)
             saved.root.visibility = View.VISIBLE
             if (!receiptFocused && selected?.id == model.preferredSessionId) {
                 receiptFocused = true

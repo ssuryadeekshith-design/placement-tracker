@@ -5,13 +5,14 @@ import WorkdayAttendance from './WorkdayAttendance';
 import { APP_NAME } from './appName';
 import ProfilePhoto, { useProfilePhotoUpload } from './ProfilePhoto';
 import WorkdayAdmin from './WorkdayAdmin';
-import { AppUpdateBanner, AppUpdateSettings, startAttendanceForUpdate, UpdateProvider } from './AppUpdates';
+import { AppUpdateBanner, AppUpdateSettings, celebrateAttendanceForUpdate, startAttendanceForUpdate, UpdateProvider, useUpdateIdentity } from './AppUpdates';
 import LogOutConfirmation from './LogOutConfirmation';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import AttendanceDashboard from './AttendanceDashboard';
 import History from './AttendanceHistory';
 import GuidedTour, { ReplayTourButton } from './GuidedTour';
 import GuidedTourSettings from './GuidedTourSettings';
+import ReleaseHighlightsAdmin from './ReleaseHighlightsAdmin';
 import Committee from './HrCommandCenter';
 import {
   createUserWithEmailAndPassword, onAuthStateChanged, reload,
@@ -87,6 +88,7 @@ function CheckIn({ events, logs, venue, employeeUid, onRecorded, onRefresh, busy
       const record = data?.attendance;
       if (data?.success !== true || !record || record.uid !== employeeUid || record.eventId !== eventId) throw new Error('The attendance result could not be confirmed. Refresh before trying again.');
       onRecorded(record);
+      if (!data.alreadyMarked) celebrateAttendanceForUpdate();
       setNotice(data.alreadyMarked ? 'Attendance was already recorded. The original check-in is preserved.' : 'Attendance recorded successfully.');
       setConsent(false); setEventId('');
       try { await onRefresh(); } catch (failure) { if (mounted.current) { setRefreshRequired(true); setError(`Attendance saved, but current records could not refresh. The saved receipt is retained; refresh before another check-in. ${messageFor(failure)}`); } }
@@ -152,6 +154,7 @@ function AccountApp() {
   const [approvalRequired, setApprovalRequired] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState(null);
   const [session, setSession] = useState(null);
+  useUpdateIdentity(session?.user?.fullName, session?.user?.role === 'committee');
   const [hrControlsOpen, setHrControlsOpen] = useState(false);
   const [events, setEvents] = useState([]);
   const [reportRevision, setReportRevision] = useState(0);
@@ -310,7 +313,7 @@ function AccountApp() {
                   {session.user.canViewLiveAttendance === true && <HrAttendanceHistory revision={reportRevision} />}
                   <AttendanceDashboard key={session.user.uid} revision={reportRevision} canEdit={committee} onRecordDeleted={removeRecord} />
                 </div>}
-                {showCommitteeTools && <><div id="hr-directory" className="workspace-section"><EmployeeAdministration onChanged={accountsChanged} /></div><div id="hr-controls" className="workspace-section">{workday && <WorkdayAdmin onChanged={accountsChanged} />}<GuidedTourSettings /><Committee venue={session.venue} events={events} logs={summary.logs} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></div></>}
+                {showCommitteeTools && <><div id="hr-directory" className="workspace-section"><EmployeeAdministration onChanged={accountsChanged} /></div><div id="hr-controls" className="workspace-section">{workday && <WorkdayAdmin onChanged={accountsChanged} />}<GuidedTourSettings /><ReleaseHighlightsAdmin /><Committee venue={session.venue} events={events} logs={summary.logs} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></div></>}
                 {session.user.role !== 'attendance-viewer' && (workday ? <WorkdayAttendance key={session.user.uid} user={session.user} onRecorded={accountsChanged}
                   onLogOut={personalWorkday && firebaseUser ? () => setConfirmLogout(true) : undefined} /> : <><section id="my-check-in" className="workspace-section"><LegacyProfilePhoto key={session.user.uid} uid={session.user.uid} photo={legacyAvatar} onPhoto={setLegacyPhoto} /><Venue venue={session.venue} /><CheckIn key={session.user.uid} employeeUid={session.user.uid} onRecorded={recorded} events={events} logs={ownLogs} venue={session.venue} onRefresh={refresh} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} /></section>
                   <section id="my-history" className="card workspace-section"><div className="section-heading">{legacyAvatar ? <img className="profile-history-photo" src={legacyAvatar} alt="" /> : <div className="icon-box"><CalendarDays aria-hidden="true" /></div>}<div><h2>Your attendance</h2><p>Your original recorded session check-ins.</p></div></div><History logs={ownLogs} events={events} /></section></>)}
@@ -335,7 +338,7 @@ function AndroidHr() {
   return <GuidedTour key={access?.uid || 'android-access'} user={access} workday replayOnOpen={replayOnOpen}><main className="workspace-main">
     <div className="hr-mobile-header"><strong>{APP_NAME} · HR</strong><ReplayTourButton label="Replay HR tour" /><button className="secondary" type="button" onClick={() => launch('signOut')}>Log out</button></div>
     {error && <p className="alert error" role="alert">{error}</p>}
-    {access ? <HrAttendance><WorkdayAdmin settingsOnly />
+    {access ? <HrAttendance><WorkdayAdmin settingsOnly /><ReleaseHighlightsAdmin />
       <details className="hr-panel hr-import"><summary data-tour="hr-approvals">Registration approvals</summary><EmployeeAdministration /></details>
       <button type="button" onClick={() => launch('personal')}>My attendance</button>
     </HrAttendance> : !error && <p role="status">Loading your HR workspace…</p>}

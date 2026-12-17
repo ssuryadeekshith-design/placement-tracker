@@ -200,6 +200,24 @@ class MainActivity : FragmentActivity() {
 
     internal fun updateSettingsLabel() = updates.text("settings") + " · " + updates.text("version", "version" to BuildConfig.VERSION_NAME)
     internal fun showUpdateSettings() = updates.openSettings()
+    internal fun whatsNewLabel() = updates.text("whatsNew")
+    internal fun showWhatsNew() = updates.showWhatsNew()
+    internal fun updateIdentity(): UpdateIdentity? = session?.optJSONObject("user")?.let { user ->
+        UpdateIdentity(user.optString("fullName").ifBlank { EmployeePresentation.nameFromEmail(user.optString("email"), "") },
+            user.optString("role") == "committee")
+    }
+    internal fun updateApi(): ApiClient? = if (::api.isInitialized && auth.currentUser != null && session != null) api else null
+    private var updateBadge = false
+    internal fun hasUpdateBadge() = updateBadge
+    internal fun onUpdateBadge(visible: Boolean) {
+        if (updateBadge == visible) return
+        updateBadge = visible
+        dailyScreen?.refreshUpdateBadge()
+    }
+    internal fun onUpdateInstalled() { updateBadge = false; dailyScreen?.refreshUpdateBadge() }
+    /** After the success tick finishes, wait 2 s, then let the update card decide whether to appear. */
+    internal fun onAttendanceCelebrated() = updates.onAttendanceCelebrated()
+    internal fun openWhatsNewTour(steps: List<WhatsNewStep>, labels: WhatsNewLabels) { dailyScreen?.openWhatsNewTour(steps, labels) }
 
     override fun onDestroy() {
         updates.close()
@@ -565,6 +583,7 @@ class MainActivity : FragmentActivity() {
         dailyScreen = screen
         mountDesigned(screen.root, {}, { message -> if (message.isNotBlank()) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show() },
             onBack = { if (!screen.goBackFromHistory()) requestExit() })
+        screen.root.post { if (dailyScreen === screen) updates.onHomeShown() }
     }
     private suspend fun renderWorkday(employee: JSONObject) {
         val store = SecureWorkdayStore(this)

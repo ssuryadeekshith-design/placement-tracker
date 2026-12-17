@@ -15,6 +15,7 @@ const { registerTrackingRoutes } = require('./tracking');
 const { registerBiometricRoutes, readAttendanceProof } = require('./biometrics');
 const { HttpError, digest, normalizeEmail, hmac, safeEqual, readDevice, checkLocation, attendanceVenue, checkEvent, indiaDate } = require('./security');
 const { recordAppVersion } = require('./app-version');
+const { registerReleaseHighlights } = require('./release-highlights');
 
 const asyncRoute = handler => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 const snapshotData = snapshot => snapshot.exists ? snapshot.data() : null;
@@ -131,6 +132,7 @@ function createApp({ db, auth, config, now = Date.now }) {
 
     registerEmployeeRoutes({ app, db, auth, config, now, interactiveRoute, committee, asyncRoute, limit });
     registerGuidedTour({ app, db, now, protectedRoute, employeeRoute, committee, asyncRoute, limit });
+    registerReleaseHighlights({ app, db, now, protectedRoute, committee, asyncRoute, limit });
 
     app.get('/api/app-updates/ios', (_req, res) => res.json(config.ios?.store || null));
     app.get('/api/health', (req, res) => res.json({ status: 'ok', venueConfigured: config.venue.configured, deploymentCommit: config.deploymentCommit || null }));
