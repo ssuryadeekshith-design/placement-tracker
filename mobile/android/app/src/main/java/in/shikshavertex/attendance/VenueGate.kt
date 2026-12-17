@@ -1,7 +1,9 @@
 package `in`.shikshavertex.attendance
 
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -16,7 +18,7 @@ object VenueGate {
     )
     data class Fix(val latitude: Double, val longitude: Double, val accuracyMeters: Double,
                    val capturedAt: Long, val elapsedAgeMillis: Long, val mocked: Boolean = false)
-    data class Decision(val allowed: Boolean, val reason: String, val outside: Boolean = false)
+    data class Decision(val allowed: Boolean, val reason: String, val outside: Boolean = false, val boundaryUncertain: Boolean = false)
     const val MAX_AGE_MILLIS = 15000L
     const val ATTENDANCE_RADIUS_METERS = 20.0
 
@@ -39,14 +41,18 @@ object VenueGate {
         if (!validReading(fix)) return Decision(false, "The location is invalid. Get a new precise location.")
         if (!freshReading(fix, now)) return Decision(false, "The location reading expired. Try again for a fresh reading.")
         if (fix.accuracyMeters > minOf(venue.maxAccuracyMeters, venue.radiusMeters)) {
-            return Decision(false, "Location is on, but the reading is only accurate to about ${kotlin.math.ceil(fix.accuracyMeters).toInt()} m. Try again from inside the office.")
+            return Decision(false, "Location is on, but the reading is only accurate to about ${ceil(fix.accuracyMeters).toInt()} m. Try again from inside the office.")
         }
         val distance = distanceMeters(fix.latitude, fix.longitude, venue.latitude, venue.longitude)
-        if (distance + fix.accuracyMeters > venue.radiusMeters) return Decision(false,
-            if (distance - fix.accuracyMeters > venue.radiusMeters) "You’re ${distance.toInt()} m away from the office. Go to the office and try again."
-            else "The location reading overlaps the office boundary. Move further inside and retry.",
-            outside = distance - fix.accuracyMeters > venue.radiusMeters)
-        return Decision(true, "Fresh location is within the venue area.")
+        // The estimated position must be inside the area. Its uncertainty is already capped at the radius above,
+        // so an indoor reading no longer has to fit its whole uncertainty circle inside the area.
+        if (distance <= venue.radiusMeters) return Decision(true, "Fresh location is within the venue area.")
+        if (distance - fix.accuracyMeters > venue.radiusMeters) {
+            return Decision(false, "You’re ${distance.toInt()} m away from the office. Go to the office and try again.", outside = true)
+        }
+        return Decision(false, "Your phone places you about ${distance.roundToInt()} m from the office pin (±${ceil(fix.accuracyMeters).toInt()} m), " +
+            "just outside the ${venue.radiusMeters.roundToInt()} m check-in area. Wait a few seconds and try again. " +
+            "If this keeps happening inside the office, ask HR to check the office pin.", boundaryUncertain = true)
     }
 
     fun distanceMeters(fromLat: Double, fromLng: Double, toLat: Double, toLng: Double): Double {

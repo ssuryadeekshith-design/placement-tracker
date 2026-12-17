@@ -46,8 +46,9 @@ function checkLocation(location, venue, now, maxAgeMs = 60000) {
     if (capturedAt < now - maxAgeMs || capturedAt > now + 5000) throw new HttpError(400, 'Location has expired. Get a fresh location and try again.');
     if (accuracyMeters > venue.maxAccuracyMeters) throw new HttpError(400, 'Location is not accurate enough. Enable precise location and try again.');
     const distance = distanceMeters(latitude, longitude, venue.latitude, venue.longitude);
-    // Require the reported accuracy circle to fit inside the venue radius.
-    if (distance + accuracyMeters > venue.radiusMeters) throw new HttpError(403, `You’re ${Math.round(distance)} m away from the office. Move inside the check-in area and try again.`);
+    // The reading's uncertainty may be no wider than the venue radius, and its estimated position must be inside it.
+    if (accuracyMeters > venue.radiusMeters) throw new HttpError(403, `Location is on, but the reading is only accurate to about ${Math.ceil(accuracyMeters)} m. Try again from inside the office.`);
+    if (distance > venue.radiusMeters) throw new HttpError(403, `You’re ${Math.round(distance)} m away from the office. Move inside the check-in area and try again.`);
     return { latitude, longitude, accuracyMeters, capturedAt: new Date(capturedAt).toISOString(), distanceMeters: Math.round(distance) };
 }
 

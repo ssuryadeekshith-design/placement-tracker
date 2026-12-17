@@ -893,7 +893,8 @@ test('workday check-in needs no open HR session, verifies the office, and consum
   const outside = { ...attempt, location: f.location({ latitude: 12.90025 }) };
   assert.equal((await options(outside)).status, 403);
   assert.equal((await mark(outside)).status, 403);
-  assert.equal((await options({ ...attempt, location: f.location({ latitude: 12.90015 }) })).status, 403, 'GPS uncertainty crosses the boundary');
+  assert.equal((await options({ ...attempt, location: f.location({ latitude: 12.9002 }) })).status, 403, 'estimated position is outside the 20 m check-in area');
+  assert.equal((await options({ ...attempt, location: f.location({ latitude: 12.90015, accuracyMeters: 15 }) })).data.code, 'PASSKEY_REQUIRED', 'indoor reading inside the area reaches the passkey step');
   assert.match((await options({ ...attempt, location: f.location({ latitude: 13 }) })).data.error, /away from the office/);
   assert.equal((await options(attempt)).data.code, 'PASSKEY_REQUIRED');
   assert.equal((await mark(attempt)).status, 403);

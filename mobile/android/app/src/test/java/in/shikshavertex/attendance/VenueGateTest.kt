@@ -17,7 +17,8 @@ class VenueGateTest {
         assertFalse(VenueGate.evaluate(fix(capturedAt = now + 5001), venue, now).allowed)
     }
     @Test fun uncertainBoundaryAndLowQualityOrMockedFixRemainLocked() {
-        assertFalse(VenueGate.evaluate(fix(latitude = venue.latitude + .00072, accuracy = 30.0), venue, now).allowed)
+        assertFalse(VenueGate.evaluate(fix(latitude = venue.latitude + .00099, accuracy = 30.0), venue, now).allowed)
+        assertTrue(VenueGate.evaluate(fix(latitude = venue.latitude + .00072, accuracy = 30.0), venue, now).allowed)
         assertFalse(VenueGate.evaluate(fix(accuracy = 51.0), venue, now).allowed)
         assertFalse(VenueGate.evaluate(fix(accuracy = 0.0), venue, now).allowed)
         assertFalse(VenueGate.evaluate(fix(latitude = Double.NaN), venue, now).allowed)
@@ -37,13 +38,24 @@ class VenueGateTest {
         assertFalse(weakReading.allowed)
         assertTrue(weakReading.reason.contains("Location is on"))
         assertTrue(weakReading.reason.contains("24 m"))
-        val boundary = venue.latitude + .00015
-        val overlappingReading = VenueGate.evaluateAttendance(fix(latitude = boundary), venue, now)
-        assertFalse(overlappingReading.allowed)
-        assertFalse(overlappingReading.outside)
-        assertTrue(overlappingReading.reason.contains("overlaps the office boundary"))
-        assertTrue(VenueGate.evaluateAttendance(fix(latitude = boundary, accuracy = 2.0), venue, now).allowed)
-        assertTrue(VenueGate.evaluateAttendance(fix(latitude = venue.latitude + .00025), venue, now).outside)
+        // Inside the office: about 17 m from the pin with 5–20 m indoor uncertainty is accepted.
+        val indoor = venue.latitude + .00015
+        assertTrue(VenueGate.evaluateAttendance(fix(latitude = indoor), venue, now).allowed)
+        assertTrue(VenueGate.evaluateAttendance(fix(latitude = indoor, accuracy = 15.0), venue, now).allowed)
+        assertTrue(VenueGate.evaluateAttendance(fix(latitude = indoor, accuracy = 20.0), venue, now).allowed)
+        // Estimated just outside the area but within its uncertainty: rejected with a retry message.
+        val justOutside = VenueGate.evaluateAttendance(fix(latitude = venue.latitude + .0002, accuracy = 5.0), venue, now)
+        assertFalse(justOutside.allowed)
+        assertFalse(justOutside.outside)
+        assertTrue(justOutside.boundaryUncertain)
+        assertTrue(justOutside.reason.contains("22 m from the office pin"))
+        assertTrue(justOutside.reason.contains("±5 m"))
+        assertTrue(justOutside.reason.contains("20 m check-in area"))
+        assertFalse(justOutside.reason.contains("overlaps"))
+        assertFalse(weakReading.boundaryUncertain)
+        val outside = VenueGate.evaluateAttendance(fix(latitude = venue.latitude + .00025), venue, now)
+        assertTrue(outside.outside)
+        assertFalse(outside.boundaryUncertain)
         assertFalse(VenueGate.evaluateAttendance(fix(accuracy = 15.0), venue.copy(radiusMeters = 10.0), now).allowed)
     }
     @Test fun readingFiltersKeepFreshnessAndValidityLimits() {

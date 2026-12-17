@@ -334,7 +334,10 @@ class DailyAttendanceScreen(
                 office.getDouble("radiusMeters"), office.getDouble("maxAccuracyMeters"))
         }
         var acceptedOffice: JSONObject? = null
-        val location = LocationAccess.current(activity) { fix ->
+        val location = LocationAccess.current(activity, onRefining = {
+            feedback = "Still checking location… Keep your phone still while we look for a more accurate reading."
+            home()
+        }) { fix ->
             val now = System.currentTimeMillis()
             val candidates = venues.sortedBy { (_, venue) ->
                 VenueGate.distanceMeters(fix.latitude, fix.longitude, venue.latitude, venue.longitude)
