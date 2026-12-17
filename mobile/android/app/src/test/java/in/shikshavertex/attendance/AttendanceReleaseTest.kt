@@ -25,9 +25,16 @@ class AttendanceReleaseTest {
         assertNull(release(name = "1.14"))
     }
 
+    @Test fun acceptsTheRenamedRepositoryAndKeepsTheOriginalUpdateAddress() {
+        assertEquals(16, release(url = installer.replace("placement-tracker", "shikshavertex-employee-login"))?.versionCode)
+        assertEquals("https://github.com/ssuryadeekshith-design/placement-tracker/releases/latest/download/attendance-update.json",
+            AttendanceRelease.latestMetadata.toString())
+    }
+
     @Test fun requiresTheExactInstallerAndIntegrityMetadata() {
         assertNull(release(url = installer.replace("github.com", "github.com.example.org")))
         assertNull(release(url = installer.replace("placement-tracker", "another-repo")))
+        assertNull(release(url = installer.replace("ssuryadeekshith-design/placement-tracker", "someone-else/shikshavertex-employee-login")))
         assertNull(release(url = installer.replace("/attendance.apk", "/other.apk")))
         assertNull(release(url = "$installer?url=other"))
         assertNull(release(checksum = "a".repeat(63)))

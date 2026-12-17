@@ -16,6 +16,7 @@ const { registerBiometricRoutes, readAttendanceProof } = require('./biometrics')
 const { HttpError, digest, normalizeEmail, hmac, safeEqual, readDevice, checkLocation, attendanceVenue, checkEvent, indiaDate } = require('./security');
 const { recordAppVersion } = require('./app-version');
 const { registerReleaseHighlights } = require('./release-highlights');
+const { registerFirebaseAuthProxy } = require('./firebase-auth-proxy');
 
 const asyncRoute = handler => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 const snapshotData = snapshot => snapshot.exists ? snapshot.data() : null;
@@ -133,6 +134,7 @@ function createApp({ db, auth, config, now = Date.now }) {
     registerEmployeeRoutes({ app, db, auth, config, now, interactiveRoute, committee, asyncRoute, limit });
     registerGuidedTour({ app, db, now, protectedRoute, employeeRoute, committee, asyncRoute, limit });
     registerReleaseHighlights({ app, db, now, protectedRoute, committee, asyncRoute, limit });
+    registerFirebaseAuthProxy(app, { authDomain: config.firebaseAuthDomain });
 
     app.get('/api/app-updates/ios', (_req, res) => res.json(config.ios?.store || null));
     app.get('/api/health', (req, res) => res.json({ status: 'ok', venueConfigured: config.venue.configured, deploymentCommit: config.deploymentCommit || null }));
@@ -140,7 +142,7 @@ function createApp({ db, auth, config, now = Date.now }) {
     // repository path after the rename, so this keeps working before and after it.
     app.get(['/download/android', '/download/android.apk'], (_req, res) => res.redirect(302,
         'https://github.com/ssuryadeekshith-design/placement-tracker/releases/latest/download/Shikhavertex-employee-workspace.apk'));
-    app.get('/api/venue', (req, res) => res.json({ ...attendanceVenue(config.venue), workdayAttendance: config.workdayAttendance === true }));
+    app.get('/api/venue', (req, res) => res.json({ ...attendanceVenue(config.venue), workdayAttendance: config.workdayAttendance === true, publicWebOrigin: config.publicWebOrigin || null }));
     app.post('/api/session', authenticate, asyncRoute(async (req, res) => {
         limit(`session:${req.identity.uid}`, 30);
         const oldToken = readDevice(req, config.cookieSecret);

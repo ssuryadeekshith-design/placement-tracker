@@ -23,6 +23,10 @@ concurrency:
   cancel-in-progress: false
 permissions:
   contents: read
+# Phones on 1.40 or older only accept update links on the original repository path.
+# GitHub redirects it to the renamed repository, so keep writing it there.
+env:
+  UPDATE_LINK_REPOSITORY: ssuryadeekshith-design/placement-tracker
 
 jobs:
   build:
@@ -140,7 +144,7 @@ jobs:
           PY
           python3 scripts/android/prepare-attendance-release.py --folder . \
             --tools "$ANDROID_HOME/build-tools/35.0.0" --pin mobile/android/signing-certificate.sha256 \
-            --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA"
+            --repo "$UPDATE_LINK_REPOSITORY" --commit "$GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.ready == 'true'
         with:
@@ -212,7 +216,7 @@ jobs:
           grep -Fx "Commit: $SOURCE_COMMIT" release/build-info.txt
           python3 scripts/android/prepare-attendance-release.py --folder release \
             --tools "$ANDROID_HOME/build-tools/35.0.0" --pin mobile/android/signing-certificate.sha256 \
-            --repo "$GITHUB_REPOSITORY" --commit "$SOURCE_COMMIT"
+            --repo "$UPDATE_LINK_REPOSITORY" --commit "$SOURCE_COMMIT"
       - name: Publish the signed installer
         env:
           GH_TOKEN: ${{ github.token }}

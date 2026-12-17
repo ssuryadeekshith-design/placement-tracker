@@ -2,7 +2,7 @@
 
 The signed Android installer has one public link. Share it for first installs and for the one-time manual upgrade from version 1.13 to the first release with an in-app updater.
 
-[Download Shikhavertex employee workspace for Android](https://github.com/ssuryadeekshith-design/placement-tracker/releases/latest/download/Shikhavertex-employee-workspace.apk)
+[Download Shikhavertex employee workspace for Android](https://github.com/ssuryadeekshith-design/shikshavertex-employee-login/releases/latest/download/Shikhavertex-employee-workspace.apk)
 
 ## What employees see
 

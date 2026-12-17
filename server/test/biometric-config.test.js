@@ -30,3 +30,14 @@ test('Android public certificate fingerprint supplies exact passkey origin and a
     assert.throws(() => loadConfig({ ANDROID_SHA256_CERT_FINGERPRINTS: 'wrong' }));
     assert.throws(() => loadConfig({ ANDROID_APP_ID: '../untrusted' }));
 });
+
+test('the company web address must be an exact https origin; passkeys keep their existing RP', () => {
+    assert.equal(loadConfig({}).publicWebOrigin, '');
+    assert.equal(loadConfig({ PUBLIC_WEB_ORIGIN: 'https://attendance.shikshavertex.in' }).publicWebOrigin, 'https://attendance.shikshavertex.in');
+    for (const value of ['http://attendance.shikshavertex.in', 'https://attendance.shikshavertex.in/', 'attendance.shikshavertex.in', 'https://attendance.shikshavertex.in/login']) {
+        assert.throws(() => loadConfig({ PUBLIC_WEB_ORIGIN: value }), /PUBLIC_WEB_ORIGIN/);
+    }
+    const hosted = loadConfig({ NODE_ENV: 'production', DEVICE_COOKIE_SECRET: 'a'.repeat(64), RENDER_EXTERNAL_HOSTNAME: 'placement-tracker-lyjf.onrender.com', PUBLIC_WEB_ORIGIN: 'https://attendance.shikshavertex.in' });
+    assert.equal(hosted.biometrics.rpID, 'placement-tracker-lyjf.onrender.com');
+    assert.equal(hosted.firebaseAuthDomain, 'placementtracker-a1a87.firebaseapp.com');
+});

@@ -54,6 +54,11 @@ function loadConfig(env = process.env) {
     if (!/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(androidAppId)) throw new Error('Invalid ANDROID_APP_ID');
     const allowedBssids = (env.WIFI_ATTENDANCE_BSSIDS || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
     if (allowedBssids.some(value => !/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(value) || ['02:00:00:00:00:00', '00:00:00:00:00:00'].includes(value))) throw new Error('Invalid WIFI_ATTENDANCE_BSSIDS');
+    // Browsers on the Render address are sent here once it is set (the apps keep using the Render address).
+    const publicWebOrigin = (env.PUBLIC_WEB_ORIGIN || '').trim();
+    if (publicWebOrigin && (() => { try { const url = new URL(publicWebOrigin); return url.protocol !== 'https:' || url.origin !== publicWebOrigin; } catch { return true; } })()) {
+        throw new Error('PUBLIC_WEB_ORIGIN must be an https origin such as https://attendance.shikshavertex.in');
+    }
     const allowedIps = (env.WIFI_ATTENDANCE_ALLOWED_IPS || '').split(',').map(value => value.trim()).filter(Boolean).map(value => {
         const normalized = normalizeIp(value);
         if (!normalized) throw new Error('Invalid WIFI_ATTENDANCE_ALLOWED_IPS');
@@ -86,6 +91,9 @@ function loadConfig(env = process.env) {
         cookieSecret,
         port: numeric(env.PORT, 5001, 1, 65535, 'PORT'),
         trustProxy: numeric(env.TRUST_PROXY_HOPS, 0, 0, 10, 'TRUST_PROXY_HOPS'),
+        publicWebOrigin,
+        // Firebase's own address for email action pages; served from our domain by firebase-auth-proxy.js.
+        firebaseAuthDomain: (env.FIREBASE_AUTH_DOMAIN || 'placementtracker-a1a87.firebaseapp.com').trim(),
         allowedOrigins: (env.ALLOWED_ORIGINS || '').split(',').map(value => value.trim()).filter(Boolean),
         venue: {
             attendanceMode: 'onsite',

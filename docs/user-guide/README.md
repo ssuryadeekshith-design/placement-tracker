@@ -6,9 +6,9 @@ Shikshavertex Attendance - Employee & HR Guide | Android 1.9 | Updated 9 Novembe
 
 ### Download and access
 
-[Download the signed Android app](https://github.com/ssuryadeekshith-design/placement-tracker/releases/latest/download/attendance.apk)
+[Download the signed Android app](https://github.com/ssuryadeekshith-design/shikshavertex-employee-login/releases/latest/download/attendance.apk)
 
-[Open the computer web portal](https://placement-tracker-lyjf.onrender.com)
+[Open the computer web portal](https://attendance.shikshavertex.in)
 
 1. On Android 9 or later, download attendance.apk, open My Files > Downloads and tap Install or Update. Follow Android's installation-source prompt if shown. Do not extract the APK.
 
