@@ -37,13 +37,16 @@ final class OfficePolicyTests: XCTestCase {
         XCTAssertThrowsError(try OfficePolicy.locateOffice(at: fix(13), offices: [first, second])) {
             XCTAssertTrue($0.localizedDescription.contains("away from the office"))
         }
-        XCTAssertThrowsError(try OfficePolicy.locateOffice(at: fix(12.9, accuracy: 24), offices: [first, second])) {
+        XCTAssertNoThrow(try OfficePolicy.locateOffice(at: fix(12.9, accuracy: 30), offices: [first, second]))
+        XCTAssertThrowsError(try OfficePolicy.locateOffice(at: fix(12.9, accuracy: 31), offices: [first, second])) {
             XCTAssertTrue($0.localizedDescription.contains("Location is on"))
         }
-        XCTAssertThrowsError(try OfficePolicy.locateOffice(at: fix(12.9002), offices: [first, second])) {
-            XCTAssertTrue($0.localizedDescription.contains("±5 m"))
-            XCTAssertTrue($0.localizedDescription.contains("just outside the 20 m check-in area"))
+        XCTAssertThrowsError(try OfficePolicy.locateOffice(at: fix(12.8995, accuracy: 10), offices: [first, second])) {
+            XCTAssertTrue($0.localizedDescription.contains("±10 m"))
+            XCTAssertTrue($0.localizedDescription.contains("just outside the 50 m check-in area"))
         }
+        // Indoor GPS drifting 28 m from the pin is accepted.
+        XCTAssertTrue(try OfficePolicy.locateOffice(at: fix(12.89975), offices: [first, second]).requireWifi)
         XCTAssertTrue(try OfficePolicy.locateOffice(at: fix(12.90015), offices: [first, second]).requireWifi)
         XCTAssertTrue(try OfficePolicy.locateOffice(at: fix(12.90015, accuracy: 15), offices: [first, second]).requireWifi)
     }

@@ -17,6 +17,7 @@
     "The app keeps checking for a better location reading for longer before giving up."
   ],
   "1.40": [
+    "Check-in works anywhere in the office building, even when indoor GPS drifts a little.",
     "A friendlier update screen that shows what's new before you update.",
     "Update reminders never interrupt marking attendance, and you can pick Tonight or Tomorrow morning.",
     "Find this release's highlights any time in Profile and settings → What's new."

@@ -369,7 +369,7 @@ test('successful attendance stores the authenticated person and location exactly
   const { cookie } = await f.session();
   const roomCode = await f.code();
   const body = { eventId: 'current', roomCode, location: f.location() };
-  const outside = await f.request('/attendance', { cookie, body: { ...body, location: f.location({ latitude: 12.90025 }) } });
+  const outside = await f.request('/attendance', { cookie, body: { ...body, location: f.location({ latitude: 12.9006 }) } });
   assert.equal(outside.status, 403);
   assert.equal(Object.keys(f.db.dump()).some(key => key.startsWith('AttendanceLogs/')), false);
   const first = await f.request('/attendance', { cookie, body });
@@ -889,12 +889,16 @@ test('workday check-in needs no open HR session, verifies the office, and consum
   assert.equal(f.db.dump()[dailyEvent], undefined, 'HR has not created or opened the daily session');
   assert.equal(Object.entries(f.db.dump()).some(([key, value]) => key.startsWith('Events/') && value.date === attempt.date && value.checkInOpen), false);
   await f.request('/workday/phone', { ...phone, body: {} });
-  assert.equal((await f.request('/workday/today', phone)).data.offices[0].radiusMeters, 20);
-  const outside = { ...attempt, location: f.location({ latitude: 12.90025 }) };
+  const office = (await f.request('/workday/today', phone)).data.offices[0];
+  assert.equal(office.radiusMeters, 50);
+  assert.equal(office.maxAccuracyMeters, 30);
+  const outside = { ...attempt, location: f.location({ latitude: 12.9006 }) };
   assert.equal((await options(outside)).status, 403);
   assert.equal((await mark(outside)).status, 403);
-  assert.equal((await options({ ...attempt, location: f.location({ latitude: 12.9002 }) })).status, 403, 'estimated position is outside the 20 m check-in area');
+  assert.equal((await options({ ...attempt, location: f.location({ latitude: 12.9005 }) })).status, 403, 'estimated position 56 m away is outside the 50 m check-in area');
+  assert.equal((await options({ ...attempt, location: f.location({ latitude: 12.90025, accuracyMeters: 5 }) })).data.code, 'PASSKEY_REQUIRED', 'indoor GPS drifting 28 m inside the building still reaches the passkey step');
   assert.equal((await options({ ...attempt, location: f.location({ latitude: 12.90015, accuracyMeters: 15 }) })).data.code, 'PASSKEY_REQUIRED', 'indoor reading inside the area reaches the passkey step');
+  assert.match((await options({ ...attempt, location: f.location({ accuracyMeters: 31 }) })).data.error, /accurate to about 31 m/, 'readings less precise than 30 m are rejected');
   assert.match((await options({ ...attempt, location: f.location({ latitude: 13 }) })).data.error, /away from the office/);
   assert.equal((await options(attempt)).data.code, 'PASSKEY_REQUIRED');
   assert.equal((await mark(attempt)).status, 403);
@@ -1277,4 +1281,13 @@ test('HR writes release highlights, employees and HR see their own, and update c
   const listed = await f.request('/app-updates/admin/highlights', { token: 'committee', cookie: admin.cookie });
   assert.equal(listed.data.releases[0].version, '1.40');
   assert.ok(listed.data.tourTargets.includes('history'));
+});
+
+test('the Android app has a short download address on our own site', async t => {
+  const f = await fixture(t);
+  for (const path of ['/download/android', '/download/android.apk']) {
+    const response = await fetch(`${f.url.replace(/\/api$/, '')}${path}`, { redirect: 'manual' });
+    assert.equal(response.status, 302);
+    assert.match(response.headers.get('location'), /^https:\/\/github\.com\/ssuryadeekshith-design\/.+\/releases\/latest\/download\/Shikhavertex-employee-workspace\.apk$/);
+  }
 });
