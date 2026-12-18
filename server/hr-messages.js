@@ -1,12 +1,16 @@
 // Messages that HR sends to employees, such as "Friday 25 December is a holiday".
 // A message can be about a calendar date and can go to everyone or to chosen departments.
 // Employees see it on their home screen (Android, iPhone and web) until the date has passed.
-const { HttpError, indiaDate } = require('./security');
+const { HttpError, digest, indiaDate } = require('./security');
 
 const KINDS = new Set(['holiday', 'announcement', 'reminder']);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const UNDATED_DAYS = 14;
 const MAX_READS = 300;
+const TOKEN = /^[\w:.\-]{20,4096}$/;
+// Firebase answers with these codes for phones that uninstalled the app or reset their token.
+const STALE_TOKEN = new Set(['messaging/registration-token-not-registered', 'messaging/invalid-registration-token', 'messaging/invalid-argument']);
+const KIND_LABEL = { holiday: 'Holiday', announcement: 'Announcement', reminder: 'Reminder' };
 
 const clean = (value, max) => typeof value === 'string' ? value.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, max) : '';
 const validDate = value => DATE.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
@@ -51,7 +55,42 @@ async function messagesFor(db, uid, user, now) {
         .slice(0, 20).map(message => forEmployee(message, read));
 }
 
-function registerHrMessages({ app, db, now, protectedRoute, employeeRoute, committee, asyncRoute, limit }) {
+// Sends the message as a phone notification to every registered phone in its audience.
+// Data-only and high priority, so the app shows it in its own "Messages from HR" channel even when closed.
+async function pushMessage({ db, messaging, message, now }) {
+    if (!messaging) return { sent: 0, failed: 0, phones: 0, unavailable: true };
+    const [tokens, directory, users] = await Promise.all([db.collection('PushTokens').get(), db.collection('Employees').get(),
+        message.departments.length ? db.collection('Users').get() : null]);
+    const employees = new Map(directory.docs.map(doc => doc.data()).filter(item => item.uid).map(item => [item.uid, item]));
+    const userDepartments = new Map((users?.docs || []).map(doc => [doc.id, doc.data().department]));
+    const wanted = new Set(message.departments.map(item => item.toLowerCase()));
+    const targets = tokens.docs.map(doc => ({ id: doc.id, ...doc.data() })).filter(device => {
+        const employee = employees.get(device.uid);
+        if (employee && employee.active === false) return false;
+        if (!wanted.size) return true;
+        return wanted.has(String(employee?.department || userDepartments.get(device.uid) || '').trim().toLowerCase());
+    });
+    const label = KIND_LABEL[message.kind] || 'Message';
+    const data = { type: 'hr-message', id: message.id, kind: message.kind, title: message.title, body: message.body, date: message.date || '',
+        heading: `${label} from HR` };
+    const ttl = Math.max(3600000, Math.min(28 * 86400000, Date.parse(`${message.showUntil}T23:59:59+05:30`) - now()));
+    let sent = 0, failed = 0;
+    for (let start = 0; start < targets.length; start += 500) {
+        const batch = targets.slice(start, start + 500);
+        try {
+            const result = await messaging.sendEachForMulticast({ tokens: batch.map(device => device.token), data, android: { priority: 'high', ttl } });
+            sent += result.successCount; failed += result.failureCount;
+            await Promise.all(result.responses.map((response, index) => !response.success && STALE_TOKEN.has(response.error?.code)
+                ? db.collection('PushTokens').doc(batch[index].id).delete() : null));
+        } catch (error) {
+            failed += batch.length;
+            console.error('HR message notification failed:', error.code || error.message);
+        }
+    }
+    return { sent, failed, phones: targets.length };
+}
+
+function registerHrMessages({ app, db, now, protectedRoute, employeeRoute, committee, asyncRoute, limit, messaging }) {
     const messages = () => db.collection('HrMessages');
 
     app.get('/api/messages', employeeRoute, asyncRoute(async (req, res) => {
@@ -72,6 +111,26 @@ function registerHrMessages({ app, db, now, protectedRoute, employeeRoute, commi
         res.json({ read: ids });
     }));
 
+    // Each phone registers its notification token after sign-in; one token belongs to one account.
+    app.post('/api/messages/devices', protectedRoute, asyncRoute(async (req, res) => {
+        limit(`push-token:${req.identity.uid}`, 20);
+        const token = String(req.body?.token || '');
+        const platform = req.body?.platform === 'ios' ? 'ios' : 'android';
+        if (!TOKEN.test(token)) throw new HttpError(400, 'This phone could not register for notifications.');
+        await db.collection('PushTokens').doc(digest(token)).set({ uid: req.identity.uid, token, platform, updatedAt: new Date(now()).toISOString() });
+        res.json({ registered: true });
+    }));
+
+    app.post('/api/messages/devices/remove', protectedRoute, asyncRoute(async (req, res) => {
+        const token = String(req.body?.token || '');
+        if (TOKEN.test(token)) {
+            const ref = db.collection('PushTokens').doc(digest(token));
+            const snapshot = await ref.get();
+            if (snapshot.exists && snapshot.data().uid === req.identity.uid) await ref.delete();
+        }
+        res.json({ removed: true });
+    }));
+
     app.get('/api/messages/admin', protectedRoute, committee, asyncRoute(async (_req, res) => {
         const [sent, reads] = await Promise.all([messages().get(), db.collection('HrMessageReads').get()]);
         const readCount = new Map();
@@ -88,7 +147,12 @@ function registerHrMessages({ app, db, now, protectedRoute, employeeRoute, commi
         const record = { id: ref.id, ...message, createdAt: new Date(now()).toISOString(), createdBy: req.email || null,
             createdByName: req.user?.fullName || null, withdrawnAt: null };
         await ref.set(record);
-        res.status(201).json(record);
+        const push = await pushMessage({ db, messaging, message: record, now }).catch(error => {
+            console.error('HR message notification failed:', error.message);
+            return { sent: 0, failed: 0, phones: 0, error: true };
+        });
+        await ref.set({ ...record, push });
+        res.status(201).json({ ...record, push });
     }));
 
     app.delete('/api/messages/admin/:id', protectedRoute, committee, asyncRoute(async (req, res) => {
@@ -101,4 +165,4 @@ function registerHrMessages({ app, db, now, protectedRoute, employeeRoute, commi
     }));
 }
 
-module.exports = { registerHrMessages, messagesFor, readMessage, visibleTo };
+module.exports = { registerHrMessages, messagesFor, readMessage, visibleTo, pushMessage };

@@ -213,6 +213,14 @@ class DailyAttendanceScreen(
         }
     }
 
+    /** HR messages also arrive as notifications: ask once for permission and link this phone to the account. */
+    private suspend fun registerForHrMessages() {
+        HrPush.askPermissionOnce(activity)
+        try { HrPush.register(activity, api, uid) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { /* Tried again on the next refresh; in-app messages still work. */ }
+    }
+
     private fun markMessageRead(message: JSONObject) {
         message.put("read", true); store.put(todayKey, today.toString()); home()
         scope.launch {
@@ -573,6 +581,7 @@ class DailyAttendanceScreen(
                 store.put(todayKey, today.toString()); feedback = ""
                 if (record()?.let { displayTimestamp(it, "checkIn") } != null) preferences.edit().putString("marked_date", today.getString("date")).apply()
                 store.get("flag-$uid")?.let { api.workday("/integrity", "POST", JSONObject().put("signal", it)); store.put("flag-$uid", null) }
+                registerForHrMessages()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { feedback = error.message ?: "Could not refresh attendance." }
             finally { working = false; home() }

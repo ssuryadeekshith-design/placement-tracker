@@ -13,6 +13,9 @@ export const longDate = date => at(date).toLocaleDateString('en-IN', { weekday: 
 const shortDate = date => at(date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
 const monthOf = date => date.slice(0, 7);
 const shiftMonth = (month, by) => { const [y, m] = month.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + by, 1)); return d.toISOString().slice(0, 7); };
+const phones = count => `${count} ${count === 1 ? 'phone' : 'phones'}`;
+const pushNote = push => !push || push.unavailable ? '' : push.error ? ' Phone notifications could not be sent; employees still see it in the app.'
+  : push.sent ? ` Notification delivered to ${phones(push.sent)}.` : ' No phones are registered for notifications yet; employees see it in the app.';
 const kindLabel = kind => KINDS.find(([key]) => key === kind)?.[1] || 'Message';
 
 function suggestion(kind, date) {
@@ -102,9 +105,9 @@ export default function HrMessages() {
       if (willMarkHoliday) {
         await api.put('/hr/attendance/calendar', { workDays: data.schedule.workDays, holidays: [...holidays, form.date].sort() });
       }
-      await api.post('/messages/admin', { kind: form.kind, title: form.title, body: form.body, date: form.date || null,
+      const { data: saved } = await api.post('/messages/admin', { kind: form.kind, title: form.title, body: form.body, date: form.date || null,
         departments: form.audience === 'departments' ? form.departments : [] });
-      setNotice(`Message sent to ${recipients} ${recipients === 1 ? 'employee' : 'employees'}.${willMarkHoliday ? ` ${shortDate(form.date)} is now an office holiday in attendance.` : ''}`);
+      setNotice(`Message sent to ${recipients} ${recipients === 1 ? 'employee' : 'employees'}.${pushNote(saved?.push)}${willMarkHoliday ? ` ${shortDate(form.date)} is now an office holiday in attendance.` : ''}`);
       setForm(blank); setConfirming(false);
       await load();
     } catch (failure) { setError(problem(failure)); } finally { setBusy(false); }
@@ -116,7 +119,7 @@ export default function HrMessages() {
   }
 
   return <div className="hr-messages">
-    <div className="hr-section-title"><div><h2>Messages to employees</h2><p>Tell everyone about a holiday, an event or a reminder. It appears on their home screen in the app and on the web.</p></div></div>
+    <div className="hr-section-title"><div><h2>Messages to employees</h2><p>Tell everyone about a holiday, an event or a reminder. It appears on their home screen and as a notification on their Android phone.</p></div></div>
     <form className="hr-panel hr-form hr-message-form" onSubmit={review} noValidate>
       <fieldset className="hr-message-kinds"><legend>What kind of message?</legend>
         {KINDS.map(([key, label, Icon]) => <label key={key} className={form.kind === key ? 'is-selected' : ''}>
@@ -163,7 +166,7 @@ export default function HrMessages() {
         return <li key={message.id}>
           <div><small>{kindLabel(message.kind)}{message.date ? ` · ${longDate(message.date)}` : ''} · <span className={`hr-message-status ${status.toLowerCase()}`}>{status}</span></small>
             <strong>{message.title}</strong><p>{message.body}</p>
-            <small>{message.departments?.length ? message.departments.join(', ') : 'Everyone'} · Sent {new Date(message.createdAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}{message.createdByName ? ` by ${message.createdByName}` : ''} · Read by {message.readCount}</small></div>
+            <small>{message.departments?.length ? message.departments.join(', ') : 'Everyone'} · Sent {new Date(message.createdAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}{message.createdByName ? ` by ${message.createdByName}` : ''} {message.push?.sent ? ` · Notified ${phones(message.push.sent)}` : ''} · Read by {message.readCount}</small></div>
           {status === 'Showing' && (withdrawing === message.id
             ? <div className="hr-actions"><button type="button" className="hr-danger" disabled={busy} onClick={() => withdraw(message.id)}>Yes, withdraw</button><button type="button" onClick={() => setWithdrawing(null)}>Keep</button></div>
             : <button type="button" onClick={() => setWithdrawing(message.id)}>Withdraw</button>)}

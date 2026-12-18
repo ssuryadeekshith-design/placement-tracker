@@ -12,10 +12,10 @@ const { indiaDate } = require('./security');
 
 async function start() {
     const config = loadConfig();
-    const { db, auth } = initializeFirebase();
+    const { db, auth, messaging } = initializeFirebase();
     await seedAllowedEmails(db);
     await seedEmployees(db);
-    const app = createApp({ db, auth, config });
+    const app = createApp({ db, auth, config, messaging });
     // One origin supports secure browser binding cookies and location over HTTPS.
     const build = path.join(__dirname, '../client/build');
     if (fs.existsSync(path.join(build, 'index.html'))) {

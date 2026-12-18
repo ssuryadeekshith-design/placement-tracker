@@ -58,7 +58,7 @@ async function fixture(t, extra = {}, venueOverrides = {}, access = { required: 
     venue: { address: '2nd floor, Srivari Arcade, Bengaluru', mapsUrl: 'https://maps.app.goo.gl/1t5uN5hefMxJEWKdA', configured: true, latitude: 12.9, longitude: 77.6, radiusMeters: 100, maxAccuracyMeters: 50, requiresRoomCode: true, ...venueOverrides },
     ...configOverrides,
   };
-  const server = createApp({ db, auth, config, now: () => clock }).listen(0, '127.0.0.1');
+  const server = createApp({ db, auth, config, now: () => clock, messaging: configOverrides.messaging || null }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
   const url = `http://127.0.0.1:${server.address().port}/api`;
@@ -1321,4 +1321,38 @@ test('HR sends a dated holiday message; employees see it until the date, can mar
   assert.deepEqual((await f.request('/messages', bob)).data.messages.map(m => m.title), ['Sales meeting'], 'dated messages disappear after their date');
   assert.equal((await f.request(`/messages/admin/${teamOnly.data.id}`, { ...admin, method: 'DELETE' })).status, 200);
   assert.deepEqual((await f.request('/messages', bob)).data.messages, [], 'withdrawn messages disappear');
+});
+
+test('a new HR message is pushed as a notification to the phones of its audience; stale phones are forgotten', async t => {
+  const pushes = [];
+  const messaging = { sendEachForMulticast: async request => {
+    pushes.push(request);
+    return { successCount: request.tokens.filter(token => !token.startsWith('gone')).length, failureCount: request.tokens.filter(token => token.startsWith('gone')).length,
+      responses: request.tokens.map(token => token.startsWith('gone') ? { success: false, error: { code: 'messaging/registration-token-not-registered' } } : { success: true }) };
+  } };
+  const f = await fixture(t, {}, {}, { required: false }, { workdayAttendance: true, wifi: { allowedBssids: [] }, messaging });
+  const alice = { cookie: (await f.session()).cookie };
+  const bob = { token: 'bob', cookie: (await f.session('bob')).cookie };
+  const admin = { cookie: (await f.session('committee')).cookie, token: 'committee' };
+  const aliceToken = 'alice-phone-token-1234567890', bobToken = 'bob-phone-token-1234567890', goneToken = 'gone-phone-token-1234567890';
+  assert.equal((await f.request('/messages/devices', { ...alice, body: { token: 'short' } })).status, 400);
+  for (const [who, token] of [[alice, aliceToken], [bob, bobToken], [alice, goneToken]]) {
+    assert.equal((await f.request('/messages/devices', { ...who, body: { token, platform: 'android' } })).status, 200);
+  }
+  const holiday = await f.request('/messages/admin', { ...admin, body: { kind: 'holiday', date: '2026-11-14', title: 'Office closed on Saturday', body: 'Enjoy the long weekend.' } });
+  assert.deepEqual(holiday.data.push, { sent: 2, failed: 1, phones: 3 });
+  assert.deepEqual(pushes[0].tokens.sort(), [aliceToken, bobToken, goneToken].sort());
+  assert.deepEqual(pushes[0].data, { type: 'hr-message', id: holiday.data.id, kind: 'holiday', title: 'Office closed on Saturday', body: 'Enjoy the long weekend.',
+    date: '2026-11-14', heading: 'Holiday from HR' });
+  assert.equal(pushes[0].android.priority, 'high');
+  assert.equal((await f.db.collection('PushTokens').get()).docs.length, 2, 'the uninstalled phone is removed');
+
+  await f.db.collection('Users').doc('bob').set({ ...(await f.db.collection('Users').doc('bob').get()).data(), department: 'Sales' });
+  await f.request('/messages/admin', { ...admin, body: { kind: 'announcement', title: 'Sales meeting', body: 'Monthly review at 4 pm.', departments: ['Sales'] } });
+  assert.deepEqual(pushes[1].tokens, [bobToken], 'department messages only reach that department');
+
+  assert.equal((await f.request('/messages/devices/remove', { ...bob, body: { token: aliceToken } })).status, 200);
+  assert.equal((await f.db.collection('PushTokens').get()).docs.length, 2, 'one account cannot remove another account’s phone');
+  await f.request('/messages/devices/remove', { ...alice, body: { token: aliceToken } });
+  assert.equal((await f.db.collection('PushTokens').get()).docs.length, 1, 'signing out stops notifications on that phone');
 });

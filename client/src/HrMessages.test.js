@@ -39,8 +39,9 @@ test('HR picks a date in the calendar, previews a holiday message, confirms, and
   expect(confirm).toHaveTextContent('2 employees');
   expect(confirm).toHaveTextContent('mark Friday, 25 December 2026 as an office holiday');
   expect(api.post).not.toHaveBeenCalled();
+  api.post.mockResolvedValueOnce({ data: { push: { sent: 2, failed: 0, phones: 2 } } });
   fireEvent.click(within(confirm).getByRole('button', { name: 'Yes, send' }));
-  expect(await screen.findByText(/Message sent to 2 employees/)).toBeInTheDocument();
+  expect(await screen.findByText(/Message sent to 2 employees\. Notification delivered to 2 phones\./)).toBeInTheDocument();
   expect(api.put).toHaveBeenCalledWith('/hr/attendance/calendar', { workDays: [1, 2, 3, 4, 5, 6], holidays: ['2026-12-25', '2026-12-31'] });
   expect(api.post).toHaveBeenCalledWith('/messages/admin', { kind: 'holiday', title: 'Christmas holiday',
     body: 'The office will be closed on Friday, 25 December 2026. Enjoy the day off!', date: '2026-12-25', departments: [] });
@@ -55,8 +56,9 @@ test('an announcement can go to chosen departments without touching the attendan
   fireEvent.click(screen.getByRole('checkbox', { name: 'Sales' }));
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
   expect(screen.getByRole('group', { name: 'Confirm sending' })).toHaveTextContent('1 employee?');
+  api.post.mockResolvedValueOnce({ data: { push: { sent: 0, failed: 0, phones: 0 } } });
   fireEvent.click(screen.getByRole('button', { name: 'Yes, send' }));
-  expect(await screen.findByText(/Message sent to 1 employee\./)).toBeInTheDocument();
+  expect(await screen.findByText(/Message sent to 1 employee\. No phones are registered/)).toBeInTheDocument();
   expect(api.put).not.toHaveBeenCalled();
   expect(api.post.mock.calls[0][1]).toMatchObject({ kind: 'announcement', date: null, departments: ['Sales'] });
 });
