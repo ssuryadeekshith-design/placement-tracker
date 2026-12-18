@@ -281,9 +281,9 @@ class DailyAttendanceScreen(
         if (pending) add("Pending sync. Attendance will sync when the phone reconnects.", 15f, true)
         if (legacy != null && !checkedIn && today.opt("eventId") !is String) add("Check-in hasn’t opened for today. Contact HR if you’re at the office.")
         val canMark = if (legacy == null) !checkedOut else !checkedIn
-        if (canMark && record?.optString("status") != "Leave") button(if (checkedIn) "\uD83D\uDC46  Mark check-out" else "\uD83D\uDC46  Tap here to mark your attendance today", true) {
+        if (canMark && record?.optString("status") != "Leave") button(if (checkedIn) "Mark check-out" else "Tap here to mark your attendance today", true) {
             requestMark(if (checkedIn) "out" else "in")
-        }.also { it.contentDescription = if (checkedIn) "Mark check-out" else "Tap here to mark your attendance today"; anchors[if (checkedIn) "check-out" else "check-in"] = it }.isEnabled = !working && !pending && phoneIssue == null
+        }.also { anchors[if (checkedIn) "check-out" else "check-in"] = it }.isEnabled = !working && !pending && phoneIssue == null
         if (feedback.contains("Wi-Fi", true) && !working) button("Connect to office Wi-Fi") {
             retryAfterWifiSettings = if (checkedIn) "out" else "in"
             activity.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
