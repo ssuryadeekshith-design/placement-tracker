@@ -24,6 +24,7 @@
   ],
   "1.41": [
     "A new maroon look across the app, with a large clock and a clear button to mark attendance.",
+    "Messages from HR, like an upcoming holiday, now appear on your home screen.",
     "HR Control stays on the home screen for HR, even while the app is reconnecting.",
     "HR can add the office Wi-Fi from the phone in HR Control → Settings.",
     "Clearer message when office Wi-Fi is required but hasn't been set up yet."

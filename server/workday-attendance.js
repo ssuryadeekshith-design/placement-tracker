@@ -1,4 +1,5 @@
 const { cellRef, markMonthChanged, monthRef, scheduleOf } = require('./attendance-register');
+const { messagesFor } = require('./hr-messages');
 const { HttpError, checkLocation, attendanceVenue, digest, distanceMeters, indiaDate, safeEqual } = require('./security');
 const { normalizeIp } = require('./wifi-attendance');
 const { readAttendanceProof } = require('./biometrics');
@@ -226,8 +227,10 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
             settings(), logRef(uid, date).get(), db.collection('Users').doc(uid).get(),
             employeeId ? cellRef(db, employeeId, date).get() : null,
         ]);
+        // HR messages ride along with today's status, so every app shows them without extra requests.
+        const messages = await messagesFor(db, uid, { ...req.user, ...data(user) }, now).catch(() => []);
         res.json({ date, serverTime: time, record: publicRecord(data(record), override?.data()?.status), photo: data(user)?.attendancePhoto || null,
-            shiftStart: policy.shiftStart, shiftEnd: policy.shiftEnd, holiday: policy.holidays.includes(date),
+            messages, shiftStart: policy.shiftStart, shiftEnd: policy.shiftEnd, holiday: policy.holidays.includes(date),
             offices: policy.offices.map(({ allowedIps, ...office }) => attendanceVenue(office)) });
     }));
     app.post('/api/workday/integrity', ...route, asyncRoute(async (req, res) => {

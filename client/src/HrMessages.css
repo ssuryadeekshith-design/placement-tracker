@@ -1,0 +1,67 @@
+.hr-messages { display:grid; gap:16px; }
+.hr-message-form { display:grid; gap:16px; }
+.hr-message-kinds { display:flex; flex-wrap:wrap; gap:8px; border:0; padding:0; margin:0; }
+.hr-message-kinds legend, .hr-message-step { font-weight:700; margin:0 0 8px; }
+.hr-message-kinds label { display:inline-flex; align-items:center; gap:8px; padding:10px 14px; border:1px solid var(--hr-edge, #d4d4d8); border-radius:12px; cursor:pointer; font-weight:600; }
+.hr-message-kinds label.is-selected { border-color:var(--hr-action, #9f1239); background:var(--hr-tint, #fdf2f8); box-shadow:inset 0 0 0 1px var(--hr-action, #9f1239); }
+.hr-message-kinds input { position:absolute; opacity:0; pointer-events:none; }
+.hr-message-kinds label:focus-within { outline:2px solid var(--hr-action, #9f1239); outline-offset:2px; }
+.hr-message-columns { display:grid; grid-template-columns:minmax(260px, 340px) 1fr; gap:20px; align-items:start; }
+.hr-message-columns > div { display:grid; gap:10px; align-content:start; }
+.hr-message-columns label { display:grid; gap:6px; font-weight:600; }
+@media (max-width: 760px) { .hr-message-columns { grid-template-columns:1fr; } }
+
+.hr-message-calendar { border:1px solid var(--hr-edge, #d4d4d8); border-radius:16px; padding:12px; }
+.hr-message-calendar-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
+.hr-message-calendar-head button { min-height:36px; min-width:36px; padding:0; display:grid; place-items:center; border-radius:10px; }
+.hr-message-grid { display:grid; grid-template-columns:repeat(7, 1fr); gap:4px; text-align:center; }
+.hr-message-weekday { font-size:12px; font-weight:700; opacity:.75; padding:4px 0; }
+.hr-message-grid button { min-height:40px; padding:0; border-radius:10px; font-weight:600; position:relative; }
+.hr-message-grid button:disabled { opacity:.35; }
+.hr-message-grid button.is-today { box-shadow:inset 0 0 0 2px var(--hr-faint, #a1a1aa); }
+.hr-message-grid button.is-holiday::after, .hr-message-grid button.has-message::before { content:""; position:absolute; bottom:5px; width:6px; height:6px; border-radius:50%; }
+.hr-message-grid button.is-holiday::after { left:calc(50% - 8px); background:#34d399; }
+.hr-message-grid button.has-message::before { left:calc(50% + 2px); background:#fbbf24; }
+.hr-message-grid button[aria-selected=true] { background:var(--hr-action, #9f1239); color:#fff; border-color:transparent; }
+.hr-message-legend { display:flex; gap:8px; align-items:center; font-size:12px; margin:8px 0 0; flex-wrap:wrap; }
+.hr-message-legend .dot { display:inline-block; width:8px; height:8px; border-radius:50%; }
+.hr-message-legend .dot.holiday { background:#34d399; } .hr-message-legend .dot.message { background:#fbbf24; margin-left:8px; }
+.hr-message-chosen { margin:0; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.hr-message-check { display:flex !important; gap:10px; align-items:flex-start; font-weight:500 !important; }
+.hr-message-check input { margin-top:3px; }
+.hr-message-audience { border:0; padding:0; margin:0; display:grid; gap:8px; }
+.hr-message-audience legend { font-weight:700; margin-bottom:6px; }
+.hr-message-audience > label { display:flex !important; align-items:center; gap:8px; font-weight:500 !important; }
+.hr-message-departments { display:flex; flex-wrap:wrap; gap:8px 14px; padding-left:24px; }
+.hr-message-departments label { display:flex !important; gap:6px; align-items:center; font-weight:500 !important; }
+.hr-message-confirm { border:1px solid var(--hr-action, #9f1239); border-radius:14px; padding:14px; display:grid; gap:10px; }
+.hr-message-confirm p { margin:0; }
+
+.hr-message-sent ul { list-style:none; margin:0; padding:0; display:grid; gap:10px; }
+.hr-message-sent li { display:flex; gap:12px; justify-content:space-between; align-items:flex-start; border-top:1px solid var(--hr-edge, #e4e4e7); padding-top:10px; }
+.hr-message-sent li > div:first-child { display:grid; gap:4px; }
+.hr-message-sent p { margin:0; white-space:pre-line; }
+.hr-message-status { font-weight:700; }
+.hr-message-status.showing { color:#6ee7b7; } .hr-message-status.withdrawn, .hr-message-status.ended { opacity:.75; }
+.hr-workspace button.hr-danger { background:#b91c1c; color:#fff; border-color:#b91c1c; }
+
+/* Employee message card (home screen and HR preview) */
+.employee-message { display:flex; gap:12px; align-items:flex-start; text-align:left; padding:14px; border-radius:18px;
+  background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.2); color:#fff; }
+.employee-message-icon { flex:none; display:grid; place-items:center; width:38px; height:38px; border-radius:12px; background:rgba(255,255,255,.14); color:#f9a8d4; }
+.employee-message.kind-holiday .employee-message-icon { color:#6ee7b7; }
+.employee-message.kind-reminder .employee-message-icon { color:#fcd34d; }
+.employee-message small { color:#f0c4d2; font-weight:600; }
+.employee-message h4 { margin:2px 0 4px; font-size:16px; }
+.employee-message p { margin:0; white-space:pre-line; line-height:1.45; }
+.employee-messages { display:grid; gap:10px; width:100%; }
+.employee-messages > h3 { margin:0; font-size:15px; text-align:left; }
+.employee-message .employee-message-actions { margin-top:10px; display:flex; gap:8px; }
+.employee-message .is-new { margin-left:6px; padding:1px 8px; border-radius:999px; background:#be185d; color:#fff; font-size:11px; }
+.employee-messages details summary { cursor:pointer; text-align:left; color:#f0c4d2; }
+.employee-messages details[open] { display:grid; gap:10px; }
+.hr-workspace .hr-messages fieldset { border:0; padding:0; margin:0; min-width:0; }
+.hr-workspace .hr-message-form, .hr-workspace .hr-message-sent { padding:18px; }
+.hr-workspace .hr-messages input[type=radio], .hr-workspace .hr-messages input[type=checkbox] { width:18px; height:18px; min-height:0; flex:none; padding:0; margin:0; box-shadow:none; }
+.hr-workspace .hr-message-audience > label, .hr-workspace .hr-message-departments label, .hr-workspace .hr-message-check { display:flex; grid-template-columns:none; }
+.hr-workspace .hr-message-sent h3 { margin:0 0 10px; }

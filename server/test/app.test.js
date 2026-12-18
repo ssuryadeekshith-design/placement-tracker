@@ -1291,3 +1291,34 @@ test('the Android app has a short download address on our own site', async t => 
     assert.match(response.headers.get('location'), /^https:\/\/github\.com\/ssuryadeekshith-design\/.+\/releases\/latest\/download\/Shikhavertex-employee-workspace\.apk$/);
   }
 });
+
+test('HR sends a dated holiday message; employees see it until the date, can mark it read, and HR can withdraw it', async t => {
+  const f = await fixture(t, {}, {}, { required: false }, { workdayAttendance: true, wifi: { allowedBssids: [] } });
+  const alice = { cookie: (await f.session()).cookie };
+  const bob = { token: 'bob', cookie: (await f.session('bob')).cookie };
+  const admin = { cookie: (await f.session('committee')).cookie, token: 'committee' };
+  const holiday = { kind: 'holiday', date: '2026-11-14', title: 'Office closed on Saturday', body: 'Saturday 14 November is a holiday for Children’s Day.' };
+  assert.equal((await f.request('/messages/admin', { ...alice, body: holiday })).status, 403, 'employees cannot send messages');
+  assert.equal((await f.request('/messages/admin', { ...admin, body: { ...holiday, date: '2026-11-01' } })).status, 400, 'past dates are refused');
+  assert.equal((await f.request('/messages/admin', { ...admin, body: { ...holiday, date: null } })).status, 400, 'a holiday needs a date');
+  const sent = await f.request('/messages/admin', { ...admin, body: holiday });
+  assert.equal(sent.status, 201);
+  await f.db.collection('Users').doc('bob').set({ ...(await f.db.collection('Users').doc('bob').get()).data(), department: 'Sales' });
+  const teamOnly = await f.request('/messages/admin', { ...admin, body: { kind: 'announcement', title: 'Sales meeting', body: 'Monthly review at 4 pm.', departments: ['sales'] } });
+  assert.equal(teamOnly.status, 201);
+
+  const today = (await f.request('/workday/today', alice)).data;
+  assert.deepEqual(today.messages.map(m => [m.title, m.date, m.read]), [['Office closed on Saturday', '2026-11-14', false]], 'Sales-only message is hidden from other departments');
+  const bobs = (await f.request('/messages', bob)).data.messages;
+  assert.deepEqual(bobs.map(m => m.title).sort(), ['Office closed on Saturday', 'Sales meeting']);
+
+  assert.equal((await f.request('/messages/read', { ...alice, body: { ids: [sent.data.id] } })).status, 200);
+  assert.equal((await f.request('/workday/today', alice)).data.messages[0].read, true);
+  const admin1 = (await f.request('/messages/admin', admin)).data.messages;
+  assert.equal(admin1.find(m => m.id === sent.data.id).readCount, 1);
+
+  f.advance(11 * 86400000); // 15 November: the holiday has passed
+  assert.deepEqual((await f.request('/messages', bob)).data.messages.map(m => m.title), ['Sales meeting'], 'dated messages disappear after their date');
+  assert.equal((await f.request(`/messages/admin/${teamOnly.data.id}`, { ...admin, method: 'DELETE' })).status, 200);
+  assert.deepEqual((await f.request('/messages', bob)).data.messages, [], 'withdrawn messages disappear');
+});
