@@ -21,6 +21,7 @@ import {
 import { CalendarDays, LogOut, MapPin, ShieldCheck, Mail, Eye, EyeOff } from 'lucide-react';
 import { auth, firebaseConfigured } from './firebase';
 import api from './api';
+import { unregisterIphonePush } from './iphonePush';
 import PhoneVerification, { useAttendanceVerification } from './PhoneVerification';
 import DailyReport from './DailyReport';
 import { EmployeeApplication, EmployeeAdministration } from './EmployeeRegistration';
@@ -249,6 +250,7 @@ function AccountApp() {
     setBusy(true); setError(''); setNotice('');
     try {
       const uid = auth.currentUser?.uid;
+      await unregisterIphonePush();
       await signOut(auth);
       setEmail('');
       window.webkit?.messageHandlers?.attendance?.postMessage({ action: 'clearWorkdayLocal', uid }).catch(() => {});

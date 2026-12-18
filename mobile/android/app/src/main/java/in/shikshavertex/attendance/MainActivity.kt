@@ -878,6 +878,8 @@ class MainActivity : FragmentActivity() {
             .setPositiveButton("Log out") { _, _ -> runAction {
                 if (TrackingService.status.current.collecting) stopDailySharing()?.join()
                 WorkdayReminder.cancel(this)
+                // Stop HR message notifications for this account on this phone (best effort, short wait).
+                kotlinx.coroutines.withTimeoutOrNull(5000) { runCatching { HrPush.unregister(this@MainActivity, api) } }
                 auth.currentUser?.uid?.let { SecureWorkdayStore(this).put("pending-$it", null); PendingWorkdaySync.cancel(this, it) }
                 auth.signOut(); session = null; dailyScreen = null; approvalPhoto = null; savedReceipts.clear()
                 lastDashboardModel = null; preferredAttendanceSession = ""; renderLogin()

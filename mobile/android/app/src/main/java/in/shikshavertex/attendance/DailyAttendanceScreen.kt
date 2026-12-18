@@ -186,6 +186,50 @@ class DailyAttendanceScreen(
     private fun serverTime() = System.currentTimeMillis() + offset
     private fun localDate() = Instant.ofEpochMilli(serverTime()).atZone(Workday.zone).toLocalDate().toString()
     private fun displayTimestamp(record: JSONObject, field: String) = (record.opt(field) as? String)?.let { raw -> runCatching { Instant.parse(raw) }.getOrNull() }
+    private val messageDate = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.ENGLISH)
+
+    /** Messages from HR (holidays, announcements, reminders) under the clock: new ones first, each with "Got it". */
+    private fun addHrMessages() {
+        val list = today.optJSONArray("messages") ?: return
+        val messages = (0 until list.length()).mapNotNull { list.optJSONObject(it) }.sortedBy { it.optBoolean("read") }
+        if (messages.isEmpty()) return
+        area.addView(label("Messages from HR", 15f, true).apply { gravity = Gravity.START },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        for (message in messages) {
+            val read = message.optBoolean("read")
+            val card = ui.column().apply {
+                background = ui.rounded(AttendanceUi.SURFACE, if (read) AttendanceUi.BORDER else AttendanceUi.FOCUS, 18)
+                setPadding(dp(14), dp(10), dp(14), dp(12))
+            }
+            area.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            val kind = when (message.optString("kind")) { "holiday" -> "Holiday"; "reminder" -> "Reminder"; else -> "Announcement" }
+            val date = message.optString("date").takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
+                ?.let { runCatching { java.time.LocalDate.parse(it).format(messageDate) }.getOrNull() }
+            val heading = listOfNotNull("$kind from HR", date, if (read) null else "New").joinToString(" · ")
+            card.addView(label(heading, 12f, true).apply { gravity = Gravity.START; setTextColor(AttendanceUi.MUTED) })
+            card.addView(label(message.optString("title"), 16f, true).apply { gravity = Gravity.START })
+            card.addView(label(message.optString("body"), 14f).apply { gravity = Gravity.START })
+            if (!read) button("Got it") { markMessageRead(message) }.also { area.removeView(it); card.addView(it) }
+        }
+    }
+
+    /** HR messages also arrive as notifications: ask once for permission and link this phone to the account. */
+    private suspend fun registerForHrMessages() {
+        HrPush.askPermissionOnce(activity)
+        try { HrPush.register(activity, api, uid) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { /* Tried again on the next refresh; in-app messages still work. */ }
+    }
+
+    private fun markMessageRead(message: JSONObject) {
+        message.put("read", true); store.put(todayKey, today.toString()); home()
+        scope.launch {
+            try { api.json("/messages/read", "POST", JSONObject().put("ids", JSONArray().put(message.optString("id")))) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { message.put("read", false); store.put(todayKey, today.toString()); home() }
+        }
+    }
+
     private fun home() {
         if (onHistory) return
         anchors.clear()
@@ -262,6 +306,7 @@ class DailyAttendanceScreen(
         dayView = label(dateFormat.format(instant), 16f, true).apply { setTextColor(AttendanceUi.MUTED) }.also(clockCard::addView)
         clockView = label(timeFormat.format(instant), 38f, true).also(clockCard::addView)
         clockCard.addView(label("India time", 12f).apply { setTextColor(AttendanceUi.MUTED) })
+        addHrMessages()
         passkeyPanel = ui.column().apply { area.addView(this, LinearLayout.LayoutParams(-1, -2)) }
         renderPasskeySetup()
         if (record != null && checkedIn) {
@@ -536,6 +581,7 @@ class DailyAttendanceScreen(
                 store.put(todayKey, today.toString()); feedback = ""
                 if (record()?.let { displayTimestamp(it, "checkIn") } != null) preferences.edit().putString("marked_date", today.getString("date")).apply()
                 store.get("flag-$uid")?.let { api.workday("/integrity", "POST", JSONObject().put("signal", it)); store.put("flag-$uid", null) }
+                registerForHrMessages()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { feedback = error.message ?: "Could not refresh attendance." }
             finally { working = false; home() }

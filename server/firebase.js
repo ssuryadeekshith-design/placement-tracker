@@ -11,7 +11,7 @@ function initializeFirebase() {
             : admin.credential.applicationDefault();
         admin.initializeApp({ credential, ...(process.env.GCLOUD_PROJECT ? { projectId: process.env.GCLOUD_PROJECT } : {}) });
     }
-    return { db: admin.firestore(), auth: admin.auth() };
+    return { db: admin.firestore(), auth: admin.auth(), messaging: admin.messaging() };
 }
 
 module.exports = { initializeFirebase };

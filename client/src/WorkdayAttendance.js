@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Check, Clock } from 'lucide-react';
 import { startAuthentication } from '@simplewebauthn/browser';
 import api from './api';
+import EmployeeMessages from './EmployeeMessages';
+import { registerIphonePush } from './iphonePush';
 import { auth } from './firebase';
 import { attendanceCsvText, downloadAttendanceCsv } from './attendanceReport';
 import { indiaDay, shiftMonth } from './AttendanceHistory';
@@ -47,6 +49,7 @@ export default function WorkdayAttendance({ user, onRecorded, onLogOut }) {
   const [needsPasskey, setNeedsPasskey] = useState(false);
   const load = useCallback(async () => setToday({ ...(await api.get('/workday/today')).data, receivedAt: Date.now() }), []);
   const refresh = useCallback(() => load().catch(e => setError(message(e))), [load]);
+  useEffect(() => { if (today && user?.uid) registerIphonePush(user.uid); }, [Boolean(today), user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [refresh]);
   const currentDay = indiaDay(now);
   useEffect(() => { refresh(); }, [currentDay, refresh]);
@@ -133,6 +136,7 @@ export default function WorkdayAttendance({ user, onRecorded, onLogOut }) {
         {user.employeeId && <p>{user.employeeId}</p>}
       </div>
       <div className="workday-clock"><span>{dateLabel(serverClock)}</span><strong>{timeLabel(serverClock)}</strong><small>India time</small></div>
+      <EmployeeMessages messages={today?.messages} />
       {record?.checkIn && <div className="workday-result" role="status"><strong>Attendance marked</strong><p>{dateLabel(record.checkIn)} · {timeLabel(record.checkIn)}</p><span className="workday-status" data-status={record.status}>{record.status === 'Present' ? 'On time' : record.status}</span>
         {record.checkInVerification && <p>Check-in: {record.checkInVerification}</p>}
         {record.halfDayLeave && <p>{record.halfDayLeave === 'morning' ? 'Morning' : 'Afternoon'} half-day leave</p>}

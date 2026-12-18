@@ -16,6 +16,7 @@ const { registerBiometricRoutes, readAttendanceProof } = require('./biometrics')
 const { HttpError, digest, normalizeEmail, hmac, safeEqual, readDevice, checkLocation, attendanceVenue, checkEvent, indiaDate } = require('./security');
 const { recordAppVersion } = require('./app-version');
 const { registerReleaseHighlights } = require('./release-highlights');
+const { registerHrMessages } = require('./hr-messages');
 
 const asyncRoute = handler => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 const snapshotData = snapshot => snapshot.exists ? snapshot.data() : null;
@@ -26,7 +27,7 @@ const eventView = doc => {
 const profile = (user, token, access = {}) => ({ uid: token.uid, email: normalizeEmail(token.email), fullName: user.fullName || '', role: access.viewerOnly ? 'attendance-viewer' : token.committee === true ? 'committee' : 'student', canViewAllAttendance: token.committee === true || access.viewer === true, canViewLiveAttendance: !access.viewerOnly && canViewLiveAttendance(token, normalizeEmail(token.email)), employeeId: user.employeeId || null, designation: user.designation || '', department: user.department || '', team: user.team || '' });
 const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
 
-function createApp({ db, auth, config, now = Date.now }) {
+function createApp({ db, auth, config, now = Date.now, messaging = null, apns = null }) {
     const app = express();
     app.disable('x-powered-by');
     if (config.trustProxy) app.set('trust proxy', config.trustProxy);
@@ -133,6 +134,7 @@ function createApp({ db, auth, config, now = Date.now }) {
     registerEmployeeRoutes({ app, db, auth, config, now, interactiveRoute, committee, asyncRoute, limit });
     registerGuidedTour({ app, db, now, protectedRoute, employeeRoute, committee, asyncRoute, limit });
     registerReleaseHighlights({ app, db, now, protectedRoute, committee, asyncRoute, limit });
+    registerHrMessages({ app, db, now, protectedRoute, employeeRoute, committee, asyncRoute, limit, messaging, apns });
 
     app.get('/api/app-updates/ios', (_req, res) => res.json(config.ios?.store || null));
     app.get('/api/health', (req, res) => res.json({ status: 'ok', venueConfigured: config.venue.configured, deploymentCommit: config.deploymentCommit || null }));

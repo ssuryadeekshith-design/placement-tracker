@@ -1,7 +1,8 @@
 import { useGuidedTour } from './GuidedTour';
 import GuidedTourSettings from './GuidedTourSettings';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, CalendarDays, ChevronLeft, ChevronRight, ClipboardCheck, Download, FileSpreadsheet, LayoutDashboard, Plus, Search, Settings, Users, X } from 'lucide-react';
+import { Bell, CalendarDays, ChevronLeft, ChevronRight, ClipboardCheck, Download, FileSpreadsheet, LayoutDashboard, Megaphone, Plus, Search, Settings, Users, X } from 'lucide-react';
+import HrMessages from './HrMessages';
 import api from './api';
 import { auth } from './firebase';
 import { hrNative, isAndroidHr } from './hrNative';
@@ -14,7 +15,7 @@ const base = '/hr/attendance';
 const legend = { P: 'Present', L: 'Late', HD: 'Half Day', A: 'Absent', LV: 'Leave', H: 'Holiday', WO: 'Weekly Off' };
 const editStatuses = ['Present', 'Half Day', 'Absent', 'Leave', 'Holiday'];
 const totals = [['present', 'Present'], ['halfDay', 'Half days'], ['absent', 'Absent'], ['leave', 'Leaves'], ['late', 'Late']];
-const tabs = [['today', 'Today', LayoutDashboard], ['register', 'Register', CalendarDays], ['employees', 'Employees', Users], ['requests', 'Requests', ClipboardCheck], ['reports', 'Monthly Reports', FileSpreadsheet], ['settings', 'Settings', Settings]];
+const tabs = [['today', 'Today', LayoutDashboard], ['register', 'Register', CalendarDays], ['employees', 'Employees', Users], ['requests', 'Requests', ClipboardCheck], ['reports', 'Monthly Reports', FileSpreadsheet], ['messages', 'Messages', Megaphone], ['settings', 'Settings', Settings]];
 const dayLabel = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 const shortDay = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const timeLabel = new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
@@ -374,6 +375,7 @@ export default function HrAttendance({ children }) {
       if (tab === 'employees') return get('/employees');
       if (tab === 'requests') return api.get('/workday/admin').then(response => response.data.corrections);
       if (tab === 'settings') return get('/calendar');
+      if (tab === 'messages') return {};
       const selector = await get('/months');
       const selected = month && selector.months.some(item => item.month === month) ? month : selector.current;
       if (tab === 'reports') return { ...selector, roster: await get('/employees') };
@@ -427,6 +429,7 @@ export default function HrAttendance({ children }) {
     {data && tab === 'employees' && <Employees roster={data} onChanged={refresh} />}
     {data && tab === 'requests' && <Requests requests={data} onChanged={refresh} />}
     {data && tab === 'reports' && <Reports months={data.months} sheet={month ? { month } : null} roster={data.roster} today={new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })} onDownload={exportExcel} busy={busy} />}
+    {data && tab === 'messages' && <HrMessages />}
     {data && tab === 'settings' && <><div className="hr-section-title"><h2>Settings</h2></div><CalendarSettings schedule={data} onChanged={refresh} /><GuidedTourSettings />{children}</>}
     {edit && <CellEditor edit={edit} busy={busy} error={editError} close={() => setEdit(null)} submit={saveCell} />}
   </section>;

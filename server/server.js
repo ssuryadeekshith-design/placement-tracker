@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const express = require('express');
 const cron = require('node-cron');
 const { createApp } = require('./app');
+const { createApns } = require('./apns');
 const { loadConfig } = require('./config');
 const { initializeFirebase } = require('./firebase');
 const { seedEmployees } = require('./scripts/seed-employees');
@@ -12,10 +13,13 @@ const { indiaDate } = require('./security');
 
 async function start() {
     const config = loadConfig();
-    const { db, auth } = initializeFirebase();
+    const { db, auth, messaging } = initializeFirebase();
     await seedAllowedEmails(db);
     await seedEmployees(db);
-    const app = createApp({ db, auth, config });
+    // iPhone notifications are off until the APNs key from the Apple Developer account is configured.
+    const apns = createApns({ keyId: process.env.APNS_KEY_ID, teamId: process.env.APNS_TEAM_ID, privateKey: process.env.APNS_PRIVATE_KEY,
+        bundleId: process.env.APNS_BUNDLE_ID || 'in.shikshavertex.attendance' });
+    const app = createApp({ db, auth, config, messaging, apns });
     // One origin supports secure browser binding cookies and location over HTTPS.
     const build = path.join(__dirname, '../client/build');
     if (fs.existsSync(path.join(build, 'index.html'))) {
