@@ -58,7 +58,7 @@ async function fixture(t, extra = {}, venueOverrides = {}, access = { required: 
     venue: { address: '2nd floor, Srivari Arcade, Bengaluru', mapsUrl: 'https://maps.app.goo.gl/1t5uN5hefMxJEWKdA', configured: true, latitude: 12.9, longitude: 77.6, radiusMeters: 100, maxAccuracyMeters: 50, requiresRoomCode: true, ...venueOverrides },
     ...configOverrides,
   };
-  const server = createApp({ db, auth, config, now: () => clock, messaging: configOverrides.messaging || null }).listen(0, '127.0.0.1');
+  const server = createApp({ db, auth, config, now: () => clock, messaging: configOverrides.messaging || null, apns: configOverrides.apns || null }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
   const url = `http://127.0.0.1:${server.address().port}/api`;
@@ -1355,4 +1355,23 @@ test('a new HR message is pushed as a notification to the phones of its audience
   assert.equal((await f.db.collection('PushTokens').get()).docs.length, 2, 'one account cannot remove another account’s phone');
   await f.request('/messages/devices/remove', { ...alice, body: { token: aliceToken } });
   assert.equal((await f.db.collection('PushTokens').get()).docs.length, 1, 'signing out stops notifications on that phone');
+});
+
+test('iPhones registered for notifications get HR messages through Apple push; deleted apps are forgotten', async t => {
+  const sends = [];
+  const apns = { send: async (devices, notification) => { sends.push({ devices, notification }); return devices.map(d => d.token.startsWith('dead') ? { ok: false, stale: true } : { ok: true }); } };
+  const f = await fixture(t, {}, {}, { required: false }, { workdayAttendance: true, wifi: { allowedBssids: [] }, apns });
+  const alice = { cookie: (await f.session()).cookie };
+  const admin = { cookie: (await f.session('committee')).cookie, token: 'committee' };
+  const live = 'a'.repeat(64), dead = 'dead' + 'b'.repeat(60);
+  assert.equal((await f.request('/messages/devices', { ...alice, body: { token: 'not-hex-token-1234567890', platform: 'ios' } })).status, 400);
+  await f.request('/messages/devices', { ...alice, body: { token: live, platform: 'ios', environment: 'sandbox' } });
+  await f.request('/messages/devices', { ...alice, body: { token: dead, platform: 'ios' } });
+  await f.request('/messages/devices', { ...alice, body: { token: 'android-only-token-1234567890', platform: 'android' } });
+  const sent = await f.request('/messages/admin', { ...admin, body: { kind: 'reminder', title: 'Submit timesheets', body: 'Please submit by Friday.' } });
+  assert.deepEqual(sent.data.push, { sent: 1, failed: 1, phones: 2 }, 'without Firebase messaging only iPhones are counted');
+  assert.deepEqual(sends[0].devices.map(d => [d.token, d.environment]).sort(), [[live, 'sandbox'], [dead, 'production']]);
+  assert.deepEqual(sends[0].notification.aps.alert, { title: 'Submit timesheets', subtitle: 'Reminder from HR', body: 'Please submit by Friday.' });
+  const left = (await f.db.collection('PushTokens').get()).docs.map(doc => doc.data().token).sort();
+  assert.deepEqual(left, [live, 'android-only-token-1234567890']);
 });

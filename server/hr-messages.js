@@ -57,8 +57,8 @@ async function messagesFor(db, uid, user, now) {
 
 // Sends the message as a phone notification to every registered phone in its audience.
 // Data-only and high priority, so the app shows it in its own "Messages from HR" channel even when closed.
-async function pushMessage({ db, messaging, message, now }) {
-    if (!messaging) return { sent: 0, failed: 0, phones: 0, unavailable: true };
+async function pushMessage({ db, messaging, apns, message, now }) {
+    if (!messaging && !apns) return { sent: 0, failed: 0, phones: 0, unavailable: true };
     const [tokens, directory, users] = await Promise.all([db.collection('PushTokens').get(), db.collection('Employees').get(),
         message.departments.length ? db.collection('Users').get() : null]);
     const employees = new Map(directory.docs.map(doc => doc.data()).filter(item => item.uid).map(item => [item.uid, item]));
@@ -75,22 +75,33 @@ async function pushMessage({ db, messaging, message, now }) {
         heading: `${label} from HR` };
     const ttl = Math.max(3600000, Math.min(28 * 86400000, Date.parse(`${message.showUntil}T23:59:59+05:30`) - now()));
     let sent = 0, failed = 0;
-    for (let start = 0; start < targets.length; start += 500) {
-        const batch = targets.slice(start, start + 500);
+    const forget = device => db.collection('PushTokens').doc(device.id).delete();
+    const iphones = targets.filter(device => device.platform === 'ios');
+    if (iphones.length && apns) {
+        const expiresAt = Math.floor((now() + ttl) / 1000);
+        const results = await apns.send(iphones, { aps: { alert: { title: message.title, subtitle: data.heading, body: message.body }, sound: 'default',
+            'thread-id': 'hr-messages' }, type: 'hr-message', id: message.id }, expiresAt);
+        results.forEach(result => { if (result?.ok) sent += 1; else failed += 1; });
+        await Promise.all(results.map((result, index) => result?.stale ? forget(iphones[index]) : null));
+    }
+    const androids = messaging ? targets.filter(device => device.platform !== 'ios') : [];
+    for (let start = 0; start < androids.length; start += 500) {
+        const batch = androids.slice(start, start + 500);
         try {
             const result = await messaging.sendEachForMulticast({ tokens: batch.map(device => device.token), data, android: { priority: 'high', ttl } });
             sent += result.successCount; failed += result.failureCount;
             await Promise.all(result.responses.map((response, index) => !response.success && STALE_TOKEN.has(response.error?.code)
-                ? db.collection('PushTokens').doc(batch[index].id).delete() : null));
+                ? forget(batch[index]) : null));
         } catch (error) {
             failed += batch.length;
             console.error('HR message notification failed:', error.code || error.message);
         }
     }
-    return { sent, failed, phones: targets.length };
+    const phones = (messaging ? targets.filter(device => device.platform !== 'ios').length : 0) + (apns ? iphones.length : 0);
+    return { sent, failed, phones };
 }
 
-function registerHrMessages({ app, db, now, protectedRoute, employeeRoute, committee, asyncRoute, limit, messaging }) {
+function registerHrMessages({ app, db, now, protectedRoute, employeeRoute, committee, asyncRoute, limit, messaging, apns }) {
     const messages = () => db.collection('HrMessages');
 
     app.get('/api/messages', employeeRoute, asyncRoute(async (req, res) => {
@@ -116,8 +127,11 @@ function registerHrMessages({ app, db, now, protectedRoute, employeeRoute, commi
         limit(`push-token:${req.identity.uid}`, 20);
         const token = String(req.body?.token || '');
         const platform = req.body?.platform === 'ios' ? 'ios' : 'android';
-        if (!TOKEN.test(token)) throw new HttpError(400, 'This phone could not register for notifications.');
-        await db.collection('PushTokens').doc(digest(token)).set({ uid: req.identity.uid, token, platform, updatedAt: new Date(now()).toISOString() });
+        if (!TOKEN.test(token) || (platform === 'ios' && !/^[0-9a-f]{64,200}$/.test(token))) throw new HttpError(400, 'This phone could not register for notifications.');
+        // iPhone test builds use Apple's sandbox; TestFlight and App Store builds use production.
+        const environment = platform === 'ios' && req.body?.environment === 'sandbox' ? 'sandbox' : 'production';
+        await db.collection('PushTokens').doc(digest(token)).set({ uid: req.identity.uid, token, platform, ...(platform === 'ios' ? { environment } : {}),
+            updatedAt: new Date(now()).toISOString() });
         res.json({ registered: true });
     }));
 
@@ -147,7 +161,7 @@ function registerHrMessages({ app, db, now, protectedRoute, employeeRoute, commi
         const record = { id: ref.id, ...message, createdAt: new Date(now()).toISOString(), createdBy: req.email || null,
             createdByName: req.user?.fullName || null, withdrawnAt: null };
         await ref.set(record);
-        const push = await pushMessage({ db, messaging, message: record, now }).catch(error => {
+        const push = await pushMessage({ db, messaging, apns, message: record, now }).catch(error => {
             console.error('HR message notification failed:', error.message);
             return { sent: 0, failed: 0, phones: 0, error: true };
         });

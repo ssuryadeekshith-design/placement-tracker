@@ -119,7 +119,7 @@ export default function HrMessages() {
   }
 
   return <div className="hr-messages">
-    <div className="hr-section-title"><div><h2>Messages to employees</h2><p>Tell everyone about a holiday, an event or a reminder. It appears on their home screen and as a notification on their Android phone.</p></div></div>
+    <div className="hr-section-title"><div><h2>Messages to employees</h2><p>Tell everyone about a holiday, an event or a reminder. It appears on their home screen and as a notification on their phone.</p></div></div>
     <form className="hr-panel hr-form hr-message-form" onSubmit={review} noValidate>
       <fieldset className="hr-message-kinds"><legend>What kind of message?</legend>
         {KINDS.map(([key, label, Icon]) => <label key={key} className={form.kind === key ? 'is-selected' : ''}>

@@ -243,6 +243,13 @@ private extension WorkspaceController {
             Task { try? await configureReminder(nil) }
             reply(NSNull(), nil); return
         }
+        if action == "pushToken" {
+            Task { @MainActor in
+                do { reply(["token": try await PushDelegate.token(), "environment": PushDelegate.environment], nil) }
+                catch { reply(nil, error.localizedDescription) }
+            }
+            return
+        }
         if action == "officeSettings" {
             UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
             reply(["status": 200], nil); return

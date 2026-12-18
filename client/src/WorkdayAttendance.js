@@ -5,6 +5,7 @@ import { Check, Clock } from 'lucide-react';
 import { startAuthentication } from '@simplewebauthn/browser';
 import api from './api';
 import EmployeeMessages from './EmployeeMessages';
+import { registerIphonePush } from './iphonePush';
 import { auth } from './firebase';
 import { attendanceCsvText, downloadAttendanceCsv } from './attendanceReport';
 import { indiaDay, shiftMonth } from './AttendanceHistory';
@@ -48,6 +49,7 @@ export default function WorkdayAttendance({ user, onRecorded, onLogOut }) {
   const [needsPasskey, setNeedsPasskey] = useState(false);
   const load = useCallback(async () => setToday({ ...(await api.get('/workday/today')).data, receivedAt: Date.now() }), []);
   const refresh = useCallback(() => load().catch(e => setError(message(e))), [load]);
+  useEffect(() => { if (today && user?.uid) registerIphonePush(user.uid); }, [Boolean(today), user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [refresh]);
   const currentDay = indiaDay(now);
   useEffect(() => { refresh(); }, [currentDay, refresh]);
