@@ -111,7 +111,8 @@ function verifyOfficeWifi(wifi, office, capturedAt, time, ip) {
     const fresh = Number.isFinite(wifi?.observedAt) && Math.abs(wifi.observedAt - capturedAt) <= 30000 &&
         time - wifi.observedAt <= maxEvidenceAge && wifi.observedAt <= time + 5000;
     if (office.requireWifi) {
-        if (!office.bssids.length) throw new HttpError(503, 'HR must configure approved Wi-Fi BSSIDs for this office.');
+        // A settings problem, not an outage: 409 keeps the app from showing "Connecting to the server".
+        if (!office.bssids.length) throw new HttpError(409, 'Office Wi-Fi is required, but HR has not added the office Wi-Fi yet. Ask HR to add it in Settings.');
         if (!matched || (office.allowedIps?.length && !office.allowedIps.includes(normalizeIp(ip)))) {
             throw new HttpError(403, "You're not connected to the office Wi-Fi.");
         }
@@ -422,4 +423,4 @@ function registerWorkdayRoutes({ app, db, config, now, interactiveRoute, committ
     };
 }
 
-module.exports = { registerWorkdayRoutes, registerProfilePhotoRoutes, validAttendancePhoto, durationSeconds, workdayVerification, defaults };
+module.exports = { registerWorkdayRoutes, registerProfilePhotoRoutes, validAttendancePhoto, durationSeconds, workdayVerification, defaults, verifyOfficeWifi };

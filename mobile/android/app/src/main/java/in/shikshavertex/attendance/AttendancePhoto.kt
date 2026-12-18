@@ -57,7 +57,7 @@ internal object AttendancePhoto {
         val dialog = Dialog(context, android.R.style.Theme_Material_NoActionBar)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val body = ui.column().apply {
-            setBackgroundColor(Color.rgb(17, 24, 39))
+            background = AttendanceUi.backdrop()
             setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
             gravity = Gravity.CENTER_HORIZONTAL
         }
@@ -90,7 +90,7 @@ internal object AttendancePhoto {
                 ui.button(row, label, action = action).apply {
                     layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = ui.dp(5); topMargin = ui.dp(5) }
                     if (label == "Use photo") {
-                        background = ui.rounded(Color.rgb(37, 99, 235), Color.rgb(37, 99, 235))
+                        background = ui.surface(primary = true)
                         setTextColor(Color.WHITE)
                     }
                 }

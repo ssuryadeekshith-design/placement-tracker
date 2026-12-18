@@ -13,7 +13,7 @@ class AttendanceFeedbackPanel(context: Context, parent: LinearLayout, retry: () 
     private val icon = AttendanceOutcomeView(context)
     private val title = ui.text("", 20f, AttendanceUi.HEADING, true).apply { gravity = android.view.Gravity.CENTER }
     private val detail = ui.text("", 13f, AttendanceUi.MUTED).apply { gravity = android.view.Gravity.CENTER }
-    private val diagnostics = ui.column().apply { background = ui.rounded(AttendanceUi.CANVAS); setPadding(ui.dp(12),ui.dp(12),ui.dp(12),ui.dp(12)) }
+    private val diagnostics = ui.column().apply { background = ui.rounded(AttendanceUi.SURFACE); setPadding(ui.dp(12),ui.dp(12),ui.dp(12),ui.dp(12)) }
     private val gps = ui.text("", 13f)
     private val connection = ui.text("", 13f)
     private val retryButton = ui.button(root,"Re-verify Office Location",action=retry)

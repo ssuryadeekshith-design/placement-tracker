@@ -91,7 +91,7 @@ class EmployeeDashboardScreen(
     private val sticky = ui.column()
     private val message = ui.text("", 14f, AttendanceUi.RED)
     private val dataNotice = ui.text(context.getString(R.string.dashboard_refresh_needed), 12f, AttendanceUi.AMBER).apply {
-        background = ui.rounded(Color.rgb(255, 251, 235), Color.rgb(254, 243, 199))
+        background = ui.rounded(AttendanceUi.WARNING_BG, AttendanceUi.WARNING_BG)
         setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10)); visibility = View.GONE
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
@@ -117,7 +117,7 @@ class EmployeeDashboardScreen(
 
 
     val root: View = ui.column().apply {
-        setBackgroundColor(AttendanceUi.CANVAS)
+        background = AttendanceUi.backdrop()
         fitsSystemWindows = true
         addView(ScrollView(context).apply {
             isFillViewport = true
@@ -227,7 +227,7 @@ class EmployeeDashboardScreen(
         identity.addView(ui.text(initials, 18f, Color.WHITE, true).apply {
             gravity = android.view.Gravity.CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(AttendanceUi.HEADING) }
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(AttendanceUi.ACCENT) }
         }, LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)).apply { marginEnd = ui.dp(12) })
         val details = ui.column()
         details.addView(ui.text(model.employeeName.ifBlank { "Your employee profile" }, 20f, AttendanceUi.INK, true))
@@ -293,7 +293,7 @@ class EmployeeDashboardScreen(
             view.text = if(signal.state==ReadinessState.READY) ready else "$pending · ${signal.detail}"
             val color = when(signal.state) { ReadinessState.READY -> AttendanceUi.GREEN; ReadinessState.FAILED -> AttendanceUi.RED; else -> AttendanceUi.AMBER }
             view.setTextColor(color)
-            view.background = ui.rounded(when(signal.state) { ReadinessState.READY -> Color.rgb(236,253,245); ReadinessState.FAILED -> Color.rgb(254,242,242); else -> Color.rgb(255,251,235) },Color.TRANSPARENT,8)
+            view.background = ui.rounded(when(signal.state) { ReadinessState.READY -> AttendanceUi.SUCCESS_BG; ReadinessState.FAILED -> AttendanceUi.DANGER_BG; else -> AttendanceUi.WARNING_BG },Color.TRANSPARENT,8)
         }
         show(gpsPill,gpsSignal,"Venue GPS Ready","Venue GPS")
         show(connectionPill,connectionSignal,"Connected to Shikshavertex_5G","Office connection")
@@ -319,7 +319,7 @@ class EmployeeDashboardScreen(
         val line = ui.row()
         line.addView(ui.text(number, 12f, AttendanceUi.ACCENT, true).apply {
             gravity = android.view.Gravity.CENTER
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(247, 247, 247)) }
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(AttendanceUi.SURFACE) }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)).apply { marginEnd = ui.dp(10) })
         line.addView(ui.text(title, 15f, AttendanceUi.INK, true), LinearLayout.LayoutParams(0, -2, 1f))
@@ -387,7 +387,7 @@ class EmployeeDashboardScreen(
     }
 
     private fun buildStickyAction() {
-        sticky.setBackgroundColor(Color.WHITE)
+        sticky.background = ui.rounded(AttendanceUi.SURFACE_SOLID, AttendanceUi.BORDER, 0)
         sticky.elevation = ui.dp(7).toFloat()
         sticky.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), ui.dp(12))
         submitHelp = ui.text("", 12f, AttendanceUi.MUTED)

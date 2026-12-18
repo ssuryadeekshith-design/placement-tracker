@@ -2,9 +2,6 @@ package `in`.shikshavertex.attendance
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.res.ColorStateList
-import android.graphics.Color
-import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
@@ -44,11 +41,8 @@ internal fun showExitConfirmation(activity: Activity, markingAttendance: Boolean
     }
     ui.button(actions, "No") { dialog.dismiss() }.layoutParams =
         LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = ui.dp(8) }
-    val blue = Color.rgb(37, 99, 235)
     ui.button(actions, "Yes, exit", primary = true) { dialog.dismiss(); exit() }.apply {
         layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        setTextColor(Color.WHITE)
-        background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), ui.rounded(blue, blue), null)
     }
     dialog.show()
 }

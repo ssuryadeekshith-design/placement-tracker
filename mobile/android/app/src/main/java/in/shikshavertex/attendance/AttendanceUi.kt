@@ -22,15 +22,24 @@ enum class Tone { NEUTRAL, SUCCESS, WARNING, DANGER }
 /** Shared native design tokens. Views remain regular accessible Android controls. */
 class AttendanceUi(private val context: Context) {
     companion object {
-        val INK = Color.rgb(32, 32, 32)
-        val MUTED = Color.rgb(88, 88, 88)
-        val ACCENT = Color.rgb(40, 40, 40)
-        val HEADING = Color.rgb(22, 22, 22)
-        val GREEN = Color.rgb(4, 120, 87)
-        val AMBER = Color.rgb(146, 64, 14)
-        val RED = Color.rgb(185, 28, 28)
-        val CANVAS = Color.WHITE
-        val BORDER = Color.rgb(210, 210, 210)
+        // Maroon workspace: deep maroon backdrop, translucent glass cards, white text.
+        val INK = Color.WHITE
+        val MUTED = Color.rgb(240, 196, 210)
+        val ACCENT = Color.rgb(190, 24, 93)
+        val FOCUS = Color.rgb(249, 168, 212)
+        val HEADING = Color.WHITE
+        val GREEN = Color.rgb(110, 231, 183)
+        val AMBER = Color.rgb(252, 211, 77)
+        val RED = Color.rgb(253, 164, 175)
+        val CANVAS = Color.rgb(61, 10, 24)
+        val SURFACE = Color.argb(30, 255, 255, 255)
+        val SURFACE_SOLID = Color.rgb(84, 18, 38)
+        val BORDER = Color.argb(60, 255, 255, 255)
+        val SUCCESS_BG = Color.argb(60, 16, 185, 129)
+        val WARNING_BG = Color.argb(60, 245, 158, 11)
+        val DANGER_BG = Color.argb(70, 239, 68, 68)
+        fun backdrop() = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.rgb(112, 17, 46), Color.rgb(74, 11, 30), Color.rgb(36, 5, 14)))
         private var font: Typeface? = null
     }
     fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
@@ -45,22 +54,22 @@ class AttendanceUi(private val context: Context) {
     fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     fun row() = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
     fun canvas() = column().apply {
-        setBackgroundColor(CANVAS)
+        background = backdrop()
         setPadding(dp(18), dp(20), dp(18), dp(18))
         layoutParams = ViewGroup.LayoutParams(-1, -1)
     }
-    fun rounded(color: Int = Color.WHITE, border: Int = BORDER, radius: Int = 12) = GradientDrawable().apply {
+    fun rounded(color: Int = SURFACE, border: Int = BORDER, radius: Int = 12) = GradientDrawable().apply {
         setColor(color); cornerRadius = dp(radius).toFloat(); setStroke(dp(1).coerceAtLeast(1), border)
     }
     fun card(parent: LinearLayout): LinearLayout = column().apply {
-        background = rounded(radius = 20); elevation = dp(1).toFloat(); setPadding(dp(20), dp(20), dp(20), dp(20))
+        background = rounded(radius = 20); elevation = 0f; setPadding(dp(20), dp(20), dp(20), dp(20))
         parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
     }
     private fun colors(tone: Tone): Pair<Int, Int> = when (tone) {
-        Tone.SUCCESS -> Color.rgb(236, 253, 245) to GREEN
-        Tone.WARNING -> Color.rgb(255, 251, 235) to AMBER
-        Tone.DANGER -> Color.rgb(254, 242, 242) to RED
-        Tone.NEUTRAL -> Color.WHITE to INK
+        Tone.SUCCESS -> SUCCESS_BG to GREEN
+        Tone.WARNING -> WARNING_BG to AMBER
+        Tone.DANGER -> DANGER_BG to RED
+        Tone.NEUTRAL -> SURFACE to INK
     }
     fun chip(parent: LinearLayout, text: String, tone: Tone = Tone.NEUTRAL): TextView {
         val (bg, fg) = colors(tone)
@@ -73,16 +82,19 @@ class AttendanceUi(private val context: Context) {
         text = label; textSize = 14f; typeface = face(650); isAllCaps = false; minHeight = dp(52)
         setPadding(dp(16), dp(12), dp(16), dp(12))
         val states = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf())
-        setTextColor(ColorStateList(states, intArrayOf(MUTED, if (primary) HEADING else INK)))
-        val surface = rounded(radius = 13).apply {
-            setColor(ColorStateList(states, intArrayOf(Color.rgb(246, 246, 246), Color.WHITE)))
-            val width = if (primary) dp(2) else dp(1)
-            setStroke(width.coerceAtLeast(1), ColorStateList(states, intArrayOf(BORDER, if (primary) ACCENT else BORDER)))
-        }
-        background = RippleDrawable(ColorStateList.valueOf(Color.rgb(222, 222, 222)), surface, null)
+        setTextColor(ColorStateList(states, intArrayOf(Color.argb(150, 255, 255, 255), Color.WHITE)))
+        background = RippleDrawable(ColorStateList.valueOf(Color.argb(70, 255, 255, 255)), surface(primary), null)
         stateListAnimator = null
         setOnClickListener { action() }
         parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+    }
+    /** Filled maroon for the main action, glass for the rest; both dim when disabled. */
+    fun surface(primary: Boolean, radius: Int = 14) = StateListDrawable().apply {
+        addState(intArrayOf(-android.R.attr.state_enabled), rounded(Color.argb(16, 255, 255, 255), Color.argb(30, 255, 255, 255), radius))
+        addState(intArrayOf(), if (primary) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.rgb(184, 30, 76), Color.rgb(128, 18, 48))).apply {
+            cornerRadius = dp(radius).toFloat(); setStroke(dp(1).coerceAtLeast(1), Color.argb(80, 255, 255, 255))
+        } else rounded(SURFACE, BORDER, radius))
     }
     fun field(parent: LinearLayout, label: String, value: String = ""): EditText {
         parent.addView(text(label, 12f, MUTED, true), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7); topMargin = dp(10) })
@@ -91,8 +103,8 @@ class AttendanceUi(private val context: Context) {
             setTextColor(INK); setHintTextColor(MUTED); isSingleLine = true; minHeight = dp(52)
             setPadding(dp(14), dp(13), dp(14), dp(13))
             background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), rounded(Color.WHITE, ACCENT, 12))
-                addState(intArrayOf(), rounded(Color.WHITE, BORDER, 12))
+                addState(intArrayOf(android.R.attr.state_focused), rounded(Color.argb(40, 255, 255, 255), FOCUS, 12))
+                addState(intArrayOf(), rounded(SURFACE, BORDER, 12))
             }
             parent.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
@@ -107,7 +119,7 @@ class AttendanceUi(private val context: Context) {
         addView(ImageView(context).apply {
             setImageResource(R.drawable.shikshavertex_launcher)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            background = rounded(Color.WHITE, Color.WHITE, 13); clipToOutline = true
+            background = rounded(Color.WHITE, Color.WHITE, 13); clipToOutline = true // logo keeps its white tile
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(13) })
         addView(column().apply {
@@ -125,7 +137,7 @@ class AttendanceUi(private val context: Context) {
             toggle.contentDescription = "$title, ${if (expanded) "expanded" else "collapsed"}"
         }.apply {
             minHeight = dp(48); textSize = 12f; gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            background = RippleDrawable(ColorStateList.valueOf(Color.rgb(229, 229, 229)), rounded(radius = 11), null)
+            background = RippleDrawable(ColorStateList.valueOf(Color.argb(70, 255, 255, 255)), rounded(radius = 11), null)
             contentDescription = "$title, collapsed"
         }
         parent.addView(details, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })

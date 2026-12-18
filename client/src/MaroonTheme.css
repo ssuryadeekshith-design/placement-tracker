@@ -1,0 +1,121 @@
+/* Maroon workspace theme: deep maroon backdrop, translucent glass cards, white text.
+   Loaded after every other stylesheet (see index.js), so it only changes colours and surfaces. */
+:root {
+  --maroon-1:#70112e; --maroon-2:#4a0b1e; --maroon-3:#24050e;
+  --glass:rgba(255,255,255,.08); --glass-strong:rgba(255,255,255,.13); --glass-line:rgba(255,255,255,.2);
+  --pink:#f9a8d4; --pink-soft:#f0c4d2; --pink-faint:#d9a3b3;
+  --primary-1:#b81e4c; --primary-2:#80122f;
+  --ink:#fff; --muted:#f0c4d2; --action:#f9a8d4; --indigo:#fff; --line:rgba(255,255,255,.18);
+  --light:rgba(255,255,255,.08); --canvas:transparent; --green:#6ee7b7; --amber:#fcd34d; --red:#fda4af;
+  --update-blue:#be185d; --update-blue-deep:#80122f; --update-sheet:#4a0b1e; --update-card:rgba(255,255,255,.09);
+  --update-ink:#fff; --update-muted:#f0c4d2; --update-track:rgba(255,255,255,.2);
+  color-scheme:dark;
+}
+@media(prefers-color-scheme: dark) {
+  :root { --update-blue:#be185d; --update-blue-deep:#80122f; --update-sheet:#4a0b1e; --update-card:rgba(255,255,255,.09);
+    --update-ink:#fff; --update-muted:#f0c4d2; --update-track:rgba(255,255,255,.2); }
+}
+html { background:var(--maroon-2); }
+body { background:linear-gradient(160deg,var(--maroon-1) 0%,var(--maroon-2) 55%,var(--maroon-3) 100%) fixed; color:#fff; color-scheme:dark; min-height:100vh; }
+.app-shell, footer { background:transparent; color:var(--muted); }
+h1,h2,h3,h4,h5,h6,strong,dd,th,td,label,legend,summary { color:inherit; }
+p, li { color:inherit; }
+.field-help, small, .eyebrow, .page-intro>p:last-child, .section-heading p { color:var(--muted); }
+a { color:var(--pink); }
+
+/* Header and navigation */
+.app-header { background:rgba(36,5,14,.45); border-bottom:1px solid var(--glass-line); box-shadow:none; backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); color:#fff; }
+.brand strong, .brand { color:#fff; }
+.role-badge { background:var(--glass); color:#fff; border-color:var(--glass-line); }
+.workspace-nav { background:var(--glass); border-color:var(--glass-line); box-shadow:none; backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); }
+.workspace-nav .workspace-nav-links>a, .workspace-nav>a { color:#fff; }
+.workspace-nav .workspace-nav-links>a:hover, .workspace-nav>a:hover { background:var(--glass-strong); }
+.workspace-nav .workspace-nav-links>a.is-active { background:var(--glass-strong); border-color:var(--glass-line); box-shadow:inset 3px 0 var(--pink); }
+
+/* Glass cards and panels */
+.card, .auth-layout>.onboarding, .workday-shell, .workday-admin, .cc-modal, .workday-overlay section, .approval-request,
+.cc-calendar, .report-totals>div, .attendance-filters, .cc-history-filters, .privacy-note, .venue-banner, .cc-session-list,
+.movement-panel .report-results, .workforce-avatar, .onboarding li::before {
+  background:var(--glass); color:#fff; border-color:var(--glass-line); box-shadow:0 10px 30px rgba(20,2,8,.25);
+  backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+}
+.cc-modal, .workday-overlay section { background:#541226; }
+.cc-modal-backdrop, .workday-overlay { background:rgba(20,2,8,.6); }
+.section-heading, .workforce-panel-heading { border-bottom-color:var(--glass-line); }
+.icon-box, .section-heading .icon-box { background:var(--glass-strong); color:var(--pink); border-color:var(--glass-line); }
+.icon-box.logo-box, .brand-mark, .onboarding-art img { background:#fff; }
+.report-totals dd { color:#fff; }
+.report-totals>div::before { background:var(--pink); }
+
+/* Buttons */
+button, .secondary, button.secondary, .header-button, .workday-shell button, .workday-admin button, .hr-workspace button {
+  background:var(--glass); color:#fff; border:1px solid var(--glass-line); box-shadow:none;
+}
+button:not(:disabled):hover, .secondary:not(:disabled):hover, button.secondary:not(:disabled):hover { background:var(--glass-strong); box-shadow:none; }
+button.primary, .workday-shell .workday-primary, .hr-workspace button.hr-primary, button.app-update-primary, button.update-shine {
+  background:linear-gradient(90deg,var(--primary-1),var(--primary-2)); color:#fff; border:1px solid rgba(255,255,255,.3);
+  box-shadow:0 8px 22px rgba(20,2,8,.35);
+}
+button.primary:hover:not(:disabled), .workday-shell .workday-primary:hover:not(:disabled) { background:linear-gradient(90deg,#c9285a,#8d1636); }
+button:disabled, button.primary:disabled, .workday-shell button:disabled { background:rgba(255,255,255,.05); color:rgba(255,255,255,.55); border-color:rgba(255,255,255,.12); box-shadow:none; opacity:1; }
+.workday-shell .workday-primary { min-height:60px; font-size:16px; border-radius:18px; }
+.workday-shell .workday-primary::before { content:"\1F446"; margin-right:8px; }
+.workday-shell button[aria-pressed=true], .tabs button.active { background:var(--glass-strong); color:#fff; box-shadow:inset 0 -2px var(--pink); }
+.tabs, .hr-tabs { background:rgba(0,0,0,.18); }
+.text-button, .auth-card .text-button, button.update-link { background:transparent; border:0; color:var(--pink); box-shadow:none; }
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible,textarea:focus-visible { outline-color:var(--pink); }
+
+/* Form fields */
+input:not([type=checkbox]):not([type=radio]), select, textarea, .hr-workspace :is(input, select, textarea), .hr-search {
+  background:rgba(255,255,255,.07); color:#fff; border-color:var(--glass-line);
+}
+input:not([type=checkbox]):not([type=radio]):focus, select:focus, textarea:focus { background:rgba(255,255,255,.12); border-color:var(--pink); box-shadow:0 0 0 3px rgba(249,168,212,.18); }
+input::placeholder, textarea::placeholder { color:var(--pink-faint); }
+option, optgroup { background:#4a0b1e; color:#fff; }
+input[type=checkbox], input[type=radio] { accent-color:var(--primary-1); }
+input[type=date], input[type=month], input[type=time] { color-scheme:dark; }
+
+/* Tables */
+.report-table-wrap, .cc-table-wrap, .workday-table { border-color:var(--glass-line); }
+.report-table thead th, .cc-record-table thead th, .workday-table th, .hr-workspace th { background:rgba(255,255,255,.1); color:var(--pink-soft); }
+.report-table td, .cc-record-table td, .workday-table td, .hr-workspace td { border-bottom-color:rgba(255,255,255,.1); color:#fff; }
+.report-table tbody tr:hover, .cc-record-table tbody tr:hover { background:rgba(255,255,255,.06); }
+
+/* Messages: soft tinted glass, readable on maroon */
+.alert, .callout, .workday-result, .workday-notice, .workforce-notice, .hr-notice, .app-update-banner, .verified-mail, .approval-state, .cc-saved-notice {
+  background:rgba(255,255,255,.1); color:#fff; border-color:var(--glass-line);
+}
+.alert.error, .alert-error, .hr-error { background:rgba(239,68,68,.22); color:#fecdd3; border-color:rgba(253,164,175,.45); }
+.alert.success, .alert-success { background:rgba(16,185,129,.2); color:#d1fae5; border-color:rgba(110,231,183,.4); }
+
+/* Employee home: avatar ring, clock card */
+.workday-shell, .workday-admin { --surface:transparent; --text:#fff; --soft:rgba(255,255,255,.1); --line:rgba(255,255,255,.2); --accent:#f9a8d4; }
+.workday-avatar { padding:5px; border-radius:50%; background:conic-gradient(#ec4899,#be185d,#80122f,#ec4899); box-shadow:0 0 0 4px rgba(255,255,255,.06); }
+.workday-avatar img { border:3px solid #4a0b1e; background:#fff; }
+.workday-avatar > span { background:#059669; color:#fff; border-color:#fff; }
+.workday-clock { background:var(--glass); border:1px solid var(--glass-line); border-radius:22px; padding:18px; }
+.workday-clock span, .workday-clock small { color:var(--pink-soft); }
+.workday-status { background:rgba(255,255,255,.1); color:#fff; }
+.workday-status[data-status=Present] { background:rgba(16,185,129,.28); color:#d1fae5; }
+.workday-status[data-status=Late], .workday-status[data-status="Half Day"] { background:rgba(245,158,11,.28); color:#fef3c7; }
+.workday-status[data-status=Absent] { background:rgba(239,68,68,.28); color:#fee2e2; }
+.workday-summary > div { background:var(--glass); }
+
+/* HR workspace (web and Android HR Control) */
+.hr-workspace { --hr-surface:rgba(255,255,255,.07); --hr-bg:transparent; --hr-text:#fff; --hr-faint:#f0c4d2; --hr-edge:rgba(255,255,255,.18); --hr-action:#be185d; --hr-tint:rgba(255,255,255,.12); }
+.hr-dialog { background:#541226; }
+.hr-tabs button[aria-current], .hr-metric-0, .hr-avatar { color:#fff; }
+.hr-tabs button[aria-current] { box-shadow:inset 0 -2px var(--pink); }
+.hr-metric-0 strong, .hr-metric-0 b { color:var(--pink); }
+.hr-search input:not([type=checkbox]) { background:transparent; border:0; box-shadow:none; }
+
+/* Update card */
+.app-update-dialog { background:#4a0b1e; color:#fff; border-color:var(--glass-line); }
+.app-update-dialog::backdrop, .update-sheet::backdrop { background:rgba(20,2,8,.6); }
+
+/* Guided tour bubbles */
+.tour-launcher > svg, .tour-dock button.tour-mini { color:var(--pink); }
+.tour-dock, .tour-layer, .tour-load-error { --tour-ink:#fff; --tour-note:#f0c4d2; --tour-paper:#541226; --tour-soft:#3d0a18; --tour-line:rgba(255,255,255,.2); --tour-action:#be185d; --tour-glow:#ec4899; }
+
+@media print { body { background:#fff; color:#000; } }
+.text-button:disabled, .auth-card .text-button:disabled { color:rgba(255,255,255,.5); }

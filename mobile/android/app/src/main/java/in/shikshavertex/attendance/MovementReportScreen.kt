@@ -108,7 +108,7 @@ class MovementReportScreen(
     private var busy = false
 
     val root: View = ui.column().apply {
-        setBackgroundColor(AttendanceUi.CANVAS)
+        background = AttendanceUi.backdrop()
         fitsSystemWindows = true
         addView(ScrollView(context).apply {
             isFillViewport = true
@@ -117,7 +117,7 @@ class MovementReportScreen(
         }, LinearLayout.LayoutParams(-1, 0, 1f))
         val footer = ui.column().apply {
             setPadding(ui.dp(20), ui.dp(10), ui.dp(20), ui.dp(12))
-            background = ui.rounded(Color.WHITE, AttendanceUi.BORDER, 0)
+            background = ui.rounded(AttendanceUi.SURFACE_SOLID, AttendanceUi.BORDER, 0)
         }
         refresh = action(footer, "Refresh movement report", true, actions.onRefresh)
         addView(footer, LinearLayout.LayoutParams(-1, -2))

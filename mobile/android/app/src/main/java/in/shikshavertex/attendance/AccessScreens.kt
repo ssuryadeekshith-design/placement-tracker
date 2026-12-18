@@ -53,7 +53,7 @@ private class AccessFrame(context: Context, title: String, subtitle: String, wor
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     val root: View = ScrollView(context).apply {
-        setBackgroundColor(AttendanceUi.CANVAS); isFillViewport = true; clipToPadding = false
+        background = AttendanceUi.backdrop(); isFillViewport = true; clipToPadding = false
         addView(body)
     }
 
@@ -189,7 +189,7 @@ class AuthScreen(context: Context, private val actions: AuthActions) {
         registration = register; clearPassword(); email.error = null; password.error = null; frame.showMessage("")
         for ((tab, selected) in listOf(signInTab to !register, registrationTab to register)) {
             tab.isSelected = selected
-            tab.background = ui.rounded(if (selected) AttendanceUi.ACCENT else AttendanceUi.CANVAS, if (selected) AttendanceUi.ACCENT else AttendanceUi.BORDER)
+            tab.background = ui.rounded(if (selected) AttendanceUi.ACCENT else AttendanceUi.SURFACE, if (selected) AttendanceUi.ACCENT else AttendanceUi.BORDER)
             tab.setTextColor(if (selected) Color.WHITE else AttendanceUi.INK)
         }
         helper.visibility = if (register) View.VISIBLE else View.GONE
@@ -199,7 +199,7 @@ class AuthScreen(context: Context, private val actions: AuthActions) {
         // The standard newPassword hint is recognized by autofill providers; View exposes only password.
         password.setAutofillHints(if (register) "newPassword" else View.AUTOFILL_HINT_PASSWORD)
         if (register) {
-            helper.setTextColor(AttendanceUi.AMBER); helper.background = ui.rounded(Color.rgb(255, 251, 235), Color.rgb(254, 243, 199))
+            helper.setTextColor(AttendanceUi.AMBER); helper.background = ui.rounded(AttendanceUi.WARNING_BG, AttendanceUi.WARNING_BG)
             helper.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
         } else { helper.setTextColor(AttendanceUi.MUTED); helper.background = null; helper.setPadding(0, 0, 0, 0) }
         submit.text = if (register) "Register & send verification email" else "Sign in"
@@ -275,7 +275,7 @@ class VerificationScreen(context: Context, email: String, resendWaitSeconds: Int
         verified = false
         status.setText(R.string.verification_pending)
         status.setTextColor(AttendanceUi.AMBER)
-        status.background = frame.ui.rounded(Color.rgb(255, 251, 235), Color.rgb(255, 251, 235), 8)
+        status.background = frame.ui.rounded(AttendanceUi.WARNING_BG, AttendanceUi.WARNING_BG, 8)
         guidance.setText(R.string.verification_pending_help)
         updateCooldown(waitSeconds)
     }
@@ -283,7 +283,7 @@ class VerificationScreen(context: Context, email: String, resendWaitSeconds: Int
         verified = true
         status.setText(R.string.verification_confirmed)
         status.setTextColor(AttendanceUi.GREEN)
-        status.background = frame.ui.rounded(Color.rgb(236, 253, 245), Color.rgb(236, 253, 245), 8)
+        status.background = frame.ui.rounded(AttendanceUi.SUCCESS_BG, AttendanceUi.SUCCESS_BG, 8)
         guidance.setText(R.string.verification_access_help)
         updateCooldown(waitSeconds)
     }

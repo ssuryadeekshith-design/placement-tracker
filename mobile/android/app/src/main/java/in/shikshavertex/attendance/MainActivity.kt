@@ -296,7 +296,7 @@ class MainActivity : FragmentActivity() {
         val ui=AttendanceUi(this)
         val host=ui.column()
         val banner=ui.text(ServerConnectionGate.MESSAGE,14f,AttendanceUi.AMBER).apply {
-            background=ui.rounded(android.graphics.Color.rgb(255,251,235))
+            background=ui.rounded(AttendanceUi.WARNING_BG)
             setPadding(dp(16),dp(12),dp(16),dp(12))
             visibility=if(connectingToServer) View.VISIBLE else View.GONE
             accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -572,8 +572,18 @@ class MainActivity : FragmentActivity() {
             },
             onSignOut = ::signOutAccount,
             onExit = ::requestExit,
-            onHrControl = if (session != null && canOpenLiveAttendance(employee)) ({ replay ->
-                runAction { if (legacy == null) openHrWorkspace(employee, replay) else renderDashboard(legacyControls = true, replayHrTour = replay) }
+            // HR keeps the HR Control button even while the saved screen is shown; tapping it reconnects first.
+            onHrControl = if (canOpenLiveAttendance(employee)) ({ replay ->
+                runAction {
+                    if (session == null) establishSession()
+                    val live = session?.optJSONObject("user")
+                    when {
+                        live == null -> android.widget.Toast.makeText(this@MainActivity, "Still connecting to the server. HR Control opens once it responds – try again in a moment.", android.widget.Toast.LENGTH_LONG).show()
+                        !canOpenLiveAttendance(live) -> android.widget.Toast.makeText(this@MainActivity, "This account no longer has HR access.", android.widget.Toast.LENGTH_LONG).show()
+                        legacy == null -> openHrWorkspace(live, replay)
+                        else -> renderDashboard(legacyControls = true, replayHrTour = replay)
+                    }
+                }
             }) else null,
             verifyCheckIn = { request, network ->
                 verifyAttendanceBiometrics { api.workday("/passkey/options", "POST", request, network) }
@@ -626,7 +636,7 @@ class MainActivity : FragmentActivity() {
             signOut = ::signOutAccount, replayTour = replayTour)
         hrWorkspace = workspace
         val ui = AttendanceUi(this)
-        val body = ui.column().apply { setBackgroundColor(AttendanceUi.CANVAS) }
+        val body = ui.column().apply { background = AttendanceUi.backdrop() }
         val host = android.widget.FrameLayout(this).apply { addView(body, android.widget.FrameLayout.LayoutParams(-1, -1)) }
         ui.button(body, "My attendance", action = personal)
         body.addView(workspace.view, LinearLayout.LayoutParams(-1, 0, 1f))

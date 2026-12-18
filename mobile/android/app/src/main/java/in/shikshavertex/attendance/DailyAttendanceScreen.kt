@@ -90,7 +90,7 @@ class DailyAttendanceScreen(
     }
     private val preferences = activity.getSharedPreferences("workday_settings", 0)
     private val ink = AttendanceUi.INK
-    private val canvas = AttendanceUi.CANVAS
+    private val canvas = AttendanceUi.SURFACE
     private var today = initial
     private var month = YearMonth.parse(today.getString("date").take(7))
     private var offset = initial.optLong("serverTime", System.currentTimeMillis()) - initial.optLong("receivedAt", System.currentTimeMillis())
@@ -114,7 +114,7 @@ class DailyAttendanceScreen(
     private var clockView: TextView? = null
     private var dayView: TextView? = null
     private val area = ui.column().apply { setPadding(dp(18), dp(20), dp(18), dp(20)); gravity = Gravity.CENTER_HORIZONTAL }
-    private val scroll = ScrollView(activity).apply { isFillViewport = true; setBackgroundColor(canvas); addView(area) }
+    private val scroll = ScrollView(activity).apply { isFillViewport = true; background = AttendanceUi.backdrop(); addView(area) }
     private val shell = ui.column().apply { addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f)) }
     val root = FrameLayout(activity).apply { addView(shell, FrameLayout.LayoutParams(-1, -1)) }
     private val anchors = mutableMapOf<String, View>()
@@ -175,9 +175,10 @@ class DailyAttendanceScreen(
     private fun add(text: String, size: Float = 15f, bold: Boolean = false) = label(text, size, bold).also(area::addView)
     private fun button(text: String, primary: Boolean = false, action: () -> Unit): Button = Button(activity).apply {
         this.text = text; isAllCaps = false; minHeight = dp(if (primary) 60 else 48); setPadding(dp(10), dp(8), dp(10), dp(8))
-        setTextColor(ink)
-        if (primary) setTypeface(typeface, android.graphics.Typeface.BOLD)
-        background = ui.rounded(canvas, if (primary) AttendanceUi.ACCENT else AttendanceUi.BORDER, 12)
+        setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+            intArrayOf(android.graphics.Color.argb(150, 255, 255, 255), ink)))
+        if (primary) { setTypeface(typeface, android.graphics.Typeface.BOLD); textSize = 16f }
+        background = ui.surface(primary, if (primary) 18 else 14); stateListAnimator = null
         setOnClickListener { action() }
         area.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
     }
@@ -200,7 +201,11 @@ class DailyAttendanceScreen(
         val record = record()
         val checkedIn = record != null && displayTimestamp(record, "checkIn") != null
         val checkedOut = record != null && displayTimestamp(record, "checkOut") != null
-        val avatar = FrameLayout(activity).apply { clipChildren = false; clipToPadding = false }
+        val avatar = FrameLayout(activity).apply {
+            clipChildren = false; clipToPadding = false; setPadding(dp(5), dp(5), dp(5), dp(5))
+            // Maroon-to-pink ring around the photo, as on the home screen design.
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(AttendanceUi.SURFACE); setStroke(dp(3), android.graphics.Color.rgb(236, 72, 153)) }
+        }
         val photo = currentPhoto()
         val bitmap = photoBitmap(photo)
         val face = ImageView(activity).apply {
@@ -224,8 +229,8 @@ class DailyAttendanceScreen(
             contentDescription = "Uploading profile picture"
         }, FrameLayout.LayoutParams(-1, -1))
         val tick = label("✓", 18f, true).apply {
-            setTextColor(AttendanceUi.GREEN); background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL; setColor(Color.WHITE); setStroke(dp(1).coerceAtLeast(1), AttendanceUi.GREEN)
+            setTextColor(Color.WHITE); background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(android.graphics.Color.rgb(5, 150, 105)); setStroke(dp(2), Color.WHITE)
             }
             contentDescription = if (checkedIn) "Attendance marked" else "Example attendance tick"
             visibility = if (checkedIn || tourStep == "confirmation") View.VISIBLE else View.INVISIBLE
@@ -248,9 +253,15 @@ class DailyAttendanceScreen(
         }
         (employee.opt("employeeId") as? String)?.takeIf(String::isNotBlank)?.let { profile.addView(label(it)) }
         val instant = Instant.ofEpochMilli(serverTime())
-        dayView = add(dateFormat.format(instant), 16f, true)
-        clockView = add(timeFormat.format(instant), 32f, true)
-        add("India time", 12f)
+        // Glass clock card: pink date, large time.
+        val clockCard = ui.column().apply {
+            gravity = Gravity.CENTER_HORIZONTAL; background = ui.rounded(AttendanceUi.SURFACE, AttendanceUi.BORDER, 24)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+        area.addView(clockCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14); bottomMargin = dp(6) })
+        dayView = label(dateFormat.format(instant), 16f, true).apply { setTextColor(AttendanceUi.MUTED) }.also(clockCard::addView)
+        clockView = label(timeFormat.format(instant), 38f, true).also(clockCard::addView)
+        clockCard.addView(label("India time", 12f).apply { setTextColor(AttendanceUi.MUTED) })
         passkeyPanel = ui.column().apply { area.addView(this, LinearLayout.LayoutParams(-1, -2)) }
         renderPasskeySetup()
         if (record != null && checkedIn) {
@@ -270,9 +281,9 @@ class DailyAttendanceScreen(
         if (pending) add("Pending sync. Attendance will sync when the phone reconnects.", 15f, true)
         if (legacy != null && !checkedIn && today.opt("eventId") !is String) add("Check-in hasn’t opened for today. Contact HR if you’re at the office.")
         val canMark = if (legacy == null) !checkedOut else !checkedIn
-        if (canMark && record?.optString("status") != "Leave") button(if (checkedIn) "Mark check-out" else "Tap here to mark your attendance today", true) {
+        if (canMark && record?.optString("status") != "Leave") button(if (checkedIn) "\uD83D\uDC46  Mark check-out" else "\uD83D\uDC46  Tap here to mark your attendance today", true) {
             requestMark(if (checkedIn) "out" else "in")
-        }.also { anchors[if (checkedIn) "check-out" else "check-in"] = it }.isEnabled = !working && !pending && phoneIssue == null
+        }.also { it.contentDescription = if (checkedIn) "Mark check-out" else "Tap here to mark your attendance today"; anchors[if (checkedIn) "check-out" else "check-in"] = it }.isEnabled = !working && !pending && phoneIssue == null
         if (feedback.contains("Wi-Fi", true) && !working) button("Connect to office Wi-Fi") {
             retryAfterWifiSettings = if (checkedIn) "out" else "in"
             activity.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
@@ -369,7 +380,7 @@ class DailyAttendanceScreen(
         val required = office.optBoolean("requireWifi", true)
         val bssids = office.getJSONArray("bssids").strings().toSet()
         if (bssids.isEmpty()) {
-            check(!required) { "HR must configure approved Wi-Fi BSSIDs for this office." }
+            check(!required) { "Office Wi-Fi is required, but HR has not added the office Wi-Fi yet. Ask HR to add it in Settings." }
             return null
         }
         feedback = if (required) "Checking office Wi-Fi..." else "Checking for optional office Wi-Fi..."
@@ -741,7 +752,7 @@ class DailyAttendanceScreen(
                 val status = if (day?.opt("halfDayLeave") is String) "Half Day" else day?.optString("status")
                 val tile = label(if (day == null) "" else day.getString("date").takeLast(2) + "\n" + statusLabel(day), 9f, true)
                 if (!status.isNullOrEmpty()) {
-                    val shade = when (status) { "Present" -> 0xffc9f1dc.toInt(); "Late", "Half Day" -> 0xffffe5af.toInt(); "Absent" -> 0xffffd1d0.toInt(); else -> AttendanceUi.CANVAS }
+                    val shade = when (status) { "Present" -> AttendanceUi.SUCCESS_BG; "Late", "Half Day" -> AttendanceUi.WARNING_BG; "Absent" -> AttendanceUi.DANGER_BG; else -> AttendanceUi.SURFACE }
                     tile.background = ui.rounded(shade); tile.setTextColor(ink)
                 }
                 row.addView(tile, LinearLayout.LayoutParams(0, dp(52), 1f).apply { setMargins(dp(1), dp(1), dp(1), dp(1)) })
